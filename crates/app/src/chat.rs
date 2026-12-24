@@ -150,6 +150,16 @@ impl ChatViewModel {
         &self.blocks
     }
 
+    /// The most recent assistant block text, for run-trace excerpts.
+    #[must_use]
+    pub fn last_assistant_text(&self) -> Option<String> {
+        self.blocks
+            .iter()
+            .rev()
+            .find(|b| b.kind == BlockKind::Assistant)
+            .map(|b| b.text.clone())
+    }
+
     /// Consumes the completed-turn outcome recorded since the last user
     /// prompt: `(ok, error message)`. `None` while a turn is still open.
     pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
@@ -254,6 +264,11 @@ impl ChatHub {
 
     pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
         self.vm.take_turn_outcome()
+    }
+
+    #[must_use]
+    pub fn last_assistant_text(&self) -> Option<String> {
+        self.vm.last_assistant_text()
     }
 
     #[must_use]

@@ -24,12 +24,13 @@ impl RunService {
         Self { journal }
     }
 
-    #[instrument(skip(self), name = "runsvc.start")]
+    #[instrument(skip(self, prompt), name = "runsvc.start")]
     pub fn start_run(
         &self,
         kernel: &str,
         cwd: &Path,
         session_file: Option<PathBuf>,
+        prompt: &str,
     ) -> Result<u64> {
         let id = now_ms();
         self.journal.append(&RunRecord {
@@ -42,12 +43,19 @@ impl RunService {
             session_file: session_file.map(|p| p.display().to_string()),
             status: RunStatus::Running,
             message: None,
+            trace: vec![format!("用户：{prompt}")],
         })?;
         Ok(id)
     }
 
-    #[instrument(skip(self), name = "runsvc.finish")]
-    pub fn finish_run(&self, id: u64, status: RunStatus, message: Option<String>) -> Result<()> {
+    #[instrument(skip(self, reply), name = "runsvc.finish")]
+    pub fn finish_run(
+        &self,
+        id: u64,
+        status: RunStatus,
+        message: Option<String>,
+        reply: Option<String>,
+    ) -> Result<()> {
         // Load the existing record so the finish preserves start metadata.
         let records = self.journal.load(usize::MAX)?;
         let mut updated = records
@@ -63,10 +71,17 @@ impl RunService {
                 session_file: None,
                 status,
                 message: None,
+                trace: Vec::new(),
             });
         updated.finished_at = Some(now_ms());
         updated.status = status;
         updated.message = message;
+        if let Some(reply) = reply
+            && !reply.trim().is_empty()
+        {
+            let excerpt: String = reply.chars().take(400).collect();
+            updated.trace.push(format!("助手：{excerpt}"));
+        }
         self.journal.update(&updated)
     }
 
@@ -116,13 +131,16 @@ mod tests {
     #[test]
     fn start_then_finish_updates_status() {
         let service = RunService::new(Arc::new(MemoryJournal(Mutex::new(Vec::new()))));
-        let id = service.start_run("pi", Path::new("/tmp"), None).unwrap();
+        let id = service
+            .start_run("pi", Path::new("/tmp"), None, "你好")
+            .unwrap();
         service
-            .finish_run(id, RunStatus::Ok, Some("done".into()))
+            .finish_run(id, RunStatus::Ok, Some("done".into()), Some("回复".into()))
             .unwrap();
         let recent = service.recent(10);
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].status, RunStatus::Ok);
         assert_eq!(recent[0].message.as_deref(), Some("done"));
+        assert_eq!(recent[0].trace, vec!["用户：你好", "助手：回复"]);
     }
 }

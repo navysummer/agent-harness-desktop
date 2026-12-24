@@ -14,6 +14,7 @@ pub struct AppState {
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
     active_run: std::sync::Mutex<Option<u64>>,
+    runs_cache: std::sync::Mutex<Vec<ah_domain::RunRecord>>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
@@ -43,6 +44,7 @@ impl AppState {
             settings,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
+            runs_cache: std::sync::Mutex::new(Vec::new()),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir,
@@ -80,10 +82,25 @@ impl AppState {
     }
 
     /// Records a new run and makes it the active one.
-    pub fn start_run(&self, kernel: &str) -> Option<u64> {
-        let id = self.runs.start_run(kernel, &self.project_dir, None).ok()?;
+    pub fn start_run(&self, kernel: &str, prompt: &str) -> Option<u64> {
+        let id = self
+            .runs
+            .start_run(kernel, &self.project_dir, None, prompt)
+            .ok()?;
         *self.active_run.lock().ok()? = Some(id);
         Some(id)
+    }
+
+    /// Stores the recent-run listing for the detail view.
+    pub fn set_runs_cache(&self, records: Vec<ah_domain::RunRecord>) {
+        if let Ok(mut cache) = self.runs_cache.lock() {
+            *cache = records;
+        }
+    }
+
+    #[must_use]
+    pub fn run_at(&self, index: usize) -> Option<ah_domain::RunRecord> {
+        self.runs_cache.lock().ok()?.get(index).cloned()
     }
 
     #[must_use]

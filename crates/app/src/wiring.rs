@@ -563,7 +563,7 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                     Err(e) => Err(e.to_string()),
                 };
                 if result.is_ok() {
-                    state.start_run(state.current_kernel().0.as_str());
+                    state.start_run(state.current_kernel().0.as_str(), text.as_str());
                 }
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
@@ -597,10 +597,12 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
                 let state2 = Arc::clone(&state);
                 std::thread::spawn(move || {
                     if let Some(id) = state2.take_active_run() {
-                        let _ =
-                            state2
-                                .runs()
-                                .finish_run(id, ah_domain::RunStatus::Interrupted, None);
+                        let _ = state2.runs().finish_run(
+                            id,
+                            ah_domain::RunStatus::Interrupted,
+                            None,
+                            None,
+                        );
                     }
                 });
                 let _ = slint::invoke_from_event_loop(move || {
@@ -645,6 +647,11 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .ok()
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
+                let reply = state
+                    .chat
+                    .lock()
+                    .ok()
+                    .and_then(|hub| hub.last_assistant_text());
                 if let Some((ok, message)) = outcome {
                     let state = Arc::clone(&state);
                     std::thread::spawn(move || {
@@ -659,6 +666,7 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                                         ah_domain::RunStatus::Failed
                                     },
                                     message,
+                                    reply,
                                 )
                                 .is_ok()
                         });
@@ -1044,12 +1052,14 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let records = state.runs().recent(50);
+                state.set_runs_cache(records.clone());
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     let rows: Vec<RunRow> = records
                         .iter()
                         .rev()
-                        .map(|r| {
+                        .enumerate()
+                        .map(|(index, r)| {
                             let started = humantime_millis(r.started_at);
                             let detail = format!(
                                 "{} · {}{}",
@@ -1063,6 +1073,7 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
                                 started: started.into(),
                                 status: r.status_label().into(),
                                 detail: detail.into(),
+                                index: i32::try_from(index).unwrap_or(-1),
                             }
                         })
                         .collect();
@@ -1077,6 +1088,17 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
                     );
                 });
             });
+        }
+    });
+    app.on_show_run_detail({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let record = state.run_at(usize::try_from(index).unwrap_or(usize::MAX));
+            if let Some(record) = record {
+                app.set_run_detail(run_detail_text(&record).into());
+            }
         }
     });
 }
@@ -1208,4 +1230,29 @@ fn wire_language(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
+}
+
+/// Builds the human-readable detail text for one cached run record.
+fn run_detail_text(record: &ah_domain::RunRecord) -> String {
+    let finished = record
+        .finished_at
+        .map_or_else(|| "—".to_owned(), humantime_millis);
+    let mut out = format!(
+        "{} · {} · {}\n内核：{}\n目录：{}\n结束：{}",
+        humantime_millis(record.started_at),
+        record.status_label(),
+        record.model.as_deref().unwrap_or("-"),
+        record.kernel,
+        record.cwd,
+        finished,
+    );
+    if let Some(message) = &record.message {
+        out.push_str("\n信息：");
+        out.push_str(message);
+    }
+    for line in &record.trace {
+        out.push('\n');
+        out.push_str(line);
+    }
+    out
 }

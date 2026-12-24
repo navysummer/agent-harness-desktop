@@ -93,6 +93,7 @@ export struct RunRow {
     started: string,
     status: string,
     detail: string,
+    index: int,
 }
 
 export struct ChatBlock {
@@ -221,7 +222,9 @@ export component AppWindow inherits Window {
     // Runs page
     in-out property <[RunRow]> run-rows;
     in-out property <string> runs-status;
+    in-out property <string> run-detail;
     callback refresh-runs();
+    callback show-run-detail(int);
 
     // Language
     callback set-language(string);
@@ -711,9 +714,12 @@ export component AppWindow inherits Window {
                                 }
                                 RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-runs(); } }
                             }
-                            ListView {
+                            HorizontalLayout {
                                 vertical-stretch: 1;
-                                for run in root.run-rows: Rectangle {
+                                spacing: 12px;
+                                ListView {
+                                    horizontal-stretch: 1;
+                                    for run in root.run-rows: Rectangle {
                                     height: 34px;
                                     border-radius: 6px;
                                     HorizontalLayout {
@@ -740,6 +746,26 @@ export component AppWindow inherits Window {
                                             overflow: elide;
                                             horizontal-stretch: 1;
                                             vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        clicked => { root.show-run-detail(run.index); }
+                                    }
+                                }
+                                }
+                                Rectangle {
+                                    width: 380px;
+                                    background: Theme.background;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    Flickable {
+                                        padding: 8px;
+                                        Text {
+                                            text: root.run-detail == "" ? "点击一条运行查看详情" : root.run-detail;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            wrap: word-wrap;
                                         }
                                     }
                                 }
