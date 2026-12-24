@@ -4,16 +4,28 @@
 use ah_domain::{KernelDetection, KernelId, ProviderProfile};
 use ah_services::KernelService;
 
+use crate::chat::ChatHub;
+
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
     current_kernel: std::sync::RwLock<KernelId>,
+    /// One live chat session (controller + event stream + view model).
+    pub chat: std::sync::Mutex<ChatHub>,
+    /// Working directory sessions run in (a project picker arrives in M3).
+    pub project_dir: std::path::PathBuf,
 }
 
 impl AppState {
-    pub fn new(kernel: std::sync::Arc<KernelService>, default_kernel: KernelId) -> Self {
+    pub fn new(
+        kernel: std::sync::Arc<KernelService>,
+        default_kernel: KernelId,
+        project_dir: std::path::PathBuf,
+    ) -> Self {
         Self {
             kernel,
             current_kernel: std::sync::RwLock::new(default_kernel),
+            chat: std::sync::Mutex::new(ChatHub::new()),
+            project_dir,
         }
     }
 

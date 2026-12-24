@@ -17,6 +17,11 @@ export struct ProviderRow {
     probe: string,
 }
 
+export struct ChatBlock {
+    kind: string, // "user" | "assistant" | "thinking" | "tool" | "error"
+    text: string,
+}
+
 // M0 skeleton page container; real panels land in M1+ (workspace pages).
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -93,6 +98,17 @@ export component AppWindow inherits Window {
     callback remove-provider(string);
     callback probe-provider(string);
     callback add-provider();
+
+    // ---- Chat workspace ----
+    in-out property <[ChatBlock]> chat-blocks;
+    in-out property <bool> chat-running;
+    in-out property <string> prompt-input;
+    in-out property <string> project-dir;
+    in-out property <string> session-status: "未启动";
+
+    callback start-session();
+    callback send-prompt();
+    callback abort-session();
 
     HorizontalLayout {
         // ---- Sidebar ----
@@ -182,11 +198,94 @@ export component AppWindow inherits Window {
                         border-width: 1px;
                         border-color: Theme.border;
                         vertical-stretch: 1;
-                        Text {
-                            text: "M2 交付：对话工作区（流式输出、思考、工具调用、会话恢复）";
-                            color: Theme.text-dim;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+
+                        VerticalLayout {
+                            spacing: 0;
+
+                            // Session toolbar
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                Text {
+                                    text: root.project-dir;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.session-status;
+                                    color: root.chat-running ? Theme.warning : Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                                RowButton {
+                                    label: "新建会话";
+                                    primary: true;
+                                    clicked => { root.start-session(); }
+                                }
+                                RowButton {
+                                    label: "中断";
+                                    primary: false;
+                                    clicked => { root.abort-session(); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Transcript
+                            Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 6px;
+                                    for block in root.chat-blocks: Rectangle {
+                                        background: block.kind == "user" ? Theme.accent-soft
+                                            : block.kind == "tool" ? Theme.panel-raised
+                                            : block.kind == "error" ? Theme.danger
+                                            : transparent;
+                                        opacity: block.kind == "thinking" ? 0.8 : 1.0;
+                                        border-radius: Theme.radius;
+                                        border-width: block.kind == "tool" ? 1px : 0;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            padding-top: block.kind == "assistant" || block.kind == "user" ? 8px : 4px;
+                                            padding-bottom: block.kind == "assistant" || block.kind == "user" ? 8px : 4px;
+                                            Text {
+                                                text: block.text;
+                                                color: block.kind == "error" ? white : Theme.text;
+                                                font-size: block.kind == "thinking" || block.kind == "tool" ? Theme.font-small : Theme.font-body;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: top;
+                                            }
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Composer
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                LineEdit {
+                                    text <=> root.prompt-input;
+                                    placeholder-text: root.chat-running ? "运行中…（点击中断停止）" : "输入消息，回车发送";
+                                    accepted => { root.send-prompt(); }
+                                    horizontal-stretch: 1;
+                                }
+                                RowButton {
+                                    label: "发送";
+                                    primary: true;
+                                    clicked => { root.send-prompt(); }
+                                }
+                            }
                         }
                     }
 

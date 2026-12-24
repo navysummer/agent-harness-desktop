@@ -42,6 +42,25 @@ impl KernelService {
             .map_err(|e| ah_domain::Error::InvalidProfile(e.to_string()))
     }
 
+    /// Starts a session on the active kernel in `cwd`, injecting the active
+    /// provider's keyring-backed environment (ADR-0003).
+    pub fn start_session(
+        &self,
+        cwd: &std::path::Path,
+    ) -> Result<(KernelId, Box<dyn ah_ports::KernelSession>)> {
+        let adapter = self
+            .active()
+            .ok_or_else(|| ah_domain::Error::UnknownKernel("未选择内核".into()))?;
+        let id = adapter.id();
+        let options = ah_ports::SessionOptions {
+            cwd: cwd.to_path_buf(),
+            extra_env: self.session_env(&id),
+        };
+        let session = adapter.start_session(&options)?;
+        tracing::info!(kernel = %id, cwd = %cwd.display(), "session started");
+        Ok((id, session))
+    }
+
     #[must_use]
     pub fn detect_all(&self) -> Vec<KernelDetection> {
         self.registry

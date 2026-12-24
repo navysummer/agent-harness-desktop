@@ -1,0 +1,351 @@
+//! Chat presentation state: the view model (pure, unit-tested) and the hub
+//! that owns one live session (controller + event stream + view model).
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use ah_domain::KernelEvent;
+use ah_ports::KernelSession;
+use ah_services::KernelService;
+
+/// One rendered block in the transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatBlockData {
+    pub kind: BlockKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockKind {
+    User,
+    Assistant,
+    Thinking,
+    Tool,
+    Error,
+}
+
+/// Pure view model: applies kernel events to transcript blocks. No I/O, no
+/// threading — fully unit-testable.
+#[derive(Debug, Default)]
+pub struct ChatViewModel {
+    blocks: Vec<ChatBlockData>,
+    running: bool,
+    open_assistant: Option<usize>,
+    open_thinking: Option<usize>,
+    tool_blocks: HashMap<String, usize>,
+}
+
+impl ChatViewModel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_user(&mut self, text: &str) {
+        // A new user message closes any open streaming blocks.
+        self.open_assistant = None;
+        self.open_thinking = None;
+        self.blocks.push(ChatBlockData {
+            kind: BlockKind::User,
+            text: text.to_owned(),
+        });
+        self.running = true;
+    }
+
+    pub fn apply(&mut self, event: &KernelEvent) {
+        match event {
+            KernelEvent::TextDelta(delta) => self.append_delta(BlockKind::Assistant, delta),
+            KernelEvent::ThinkingDelta(delta) => self.append_delta(BlockKind::Thinking, delta),
+            KernelEvent::ToolCallStarted { id, name, .. } => {
+                self.open_assistant = None;
+                let index = self.blocks.len();
+                self.blocks.push(ChatBlockData {
+                    kind: BlockKind::Tool,
+                    text: format!("▶ {name}"),
+                });
+                self.tool_blocks.insert(id.clone(), index);
+            }
+            KernelEvent::ToolCallFinished {
+                id,
+                ok,
+                output_summary,
+            } => {
+                if let Some(&index) = self.tool_blocks.get(id) {
+                    let mark = if *ok { "✓" } else { "✗" };
+                    let block = &mut self.blocks[index];
+                    let name = block.text.trim_start_matches('▶').trim().to_owned();
+                    block.text = if output_summary.is_empty() {
+                        format!("▶ {name} {mark}")
+                    } else {
+                        format!("▶ {name} {mark}  {output_summary}")
+                    };
+                }
+            }
+            KernelEvent::Error { message } => {
+                self.blocks.push(ChatBlockData {
+                    kind: BlockKind::Error,
+                    text: message.clone(),
+                });
+            }
+            KernelEvent::TurnFinished => {
+                self.running = false;
+            }
+            KernelEvent::Exited { code, .. } => {
+                self.running = false;
+                self.blocks.push(ChatBlockData {
+                    kind: BlockKind::Error,
+                    text: match code {
+                        Some(c) if *c != 0 => format!("内核进程退出（code {c}）"),
+                        _ => "内核进程已退出".to_owned(),
+                    },
+                });
+            }
+            KernelEvent::SessionStarted(_) | KernelEvent::FileChange { .. } => {}
+        }
+    }
+
+    /// Appends a delta to the currently open streaming block of `kind`,
+    /// opening a new one when none is open (or the open one is of another
+    /// kind, which happens when the model interleaves thinking and text).
+    fn append_delta(&mut self, kind: BlockKind, delta: &str) {
+        let slot = match kind {
+            BlockKind::Assistant => &mut self.open_assistant,
+            _ => &mut self.open_thinking,
+        };
+        if let Some(index) = *slot
+            && self.blocks.get(index).is_some_and(|b| b.kind == kind)
+        {
+            self.blocks[index].text.push_str(delta);
+            return;
+        }
+        let index = self.blocks.len();
+        self.blocks.push(ChatBlockData {
+            kind,
+            text: delta.to_owned(),
+        });
+        *slot = Some(index);
+    }
+
+    /// Stops the run marker without emitting events (used when a command
+    /// fails before reaching the kernel).
+    pub fn force_stop(&mut self) {
+        self.running = false;
+        self.open_assistant = None;
+        self.open_thinking = None;
+    }
+
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
+    #[must_use]
+    pub fn blocks(&self) -> &[ChatBlockData] {
+        &self.blocks
+    }
+}
+
+/// Owns one live session: the control side, the event stream and the view
+/// model it feeds. Shared behind a mutex in `AppState`.
+pub struct ChatHub {
+    controller: SessionController,
+    receiver: Option<std::sync::mpsc::Receiver<KernelEvent>>,
+    vm: ChatViewModel,
+}
+
+impl ChatHub {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            controller: SessionController::new(),
+            receiver: None,
+            vm: ChatViewModel::new(),
+        }
+    }
+
+    /// Starts a session on the active kernel. The previous session (if any)
+    /// is shut down first.
+    pub fn start(&mut self, service: &KernelService, cwd: &Path) -> Result<(), String> {
+        self.receiver = None;
+        self.controller.stop();
+        let rx = self.controller.start(service, cwd)?;
+        self.receiver = Some(rx);
+        self.vm = ChatViewModel::new();
+        Ok(())
+    }
+
+    pub fn prompt(&mut self, text: &str) -> Result<(), String> {
+        self.vm.push_user(text);
+        match self.controller.prompt(text) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                // The user block stays; surface the failure and stop running.
+                self.vm.force_stop();
+                self.vm.apply(&KernelEvent::Error { message: e.clone() });
+                Err(e)
+            }
+        }
+    }
+
+    pub fn abort(&self) -> Result<(), String> {
+        self.controller.abort()
+    }
+
+    /// Drains pending events into the view model; returns whether anything
+    /// changed. Called from the UI thread's poll timer.
+    pub fn poll(&mut self) -> bool {
+        let Some(receiver) = &self.receiver else {
+            return false;
+        };
+        let mut changed = false;
+        while let Ok(event) = receiver.try_recv() {
+            self.vm.apply(&event);
+            changed = true;
+        }
+        changed
+    }
+
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.vm.is_running() || self.controller.is_active()
+    }
+
+    #[must_use]
+    pub fn blocks(&self) -> &[ChatBlockData] {
+        self.vm.blocks()
+    }
+}
+
+/// Control side wrapper keeping the port type out of the rest of the app.
+struct SessionController {
+    session: Option<Box<dyn KernelSession>>,
+}
+
+impl SessionController {
+    fn new() -> Self {
+        Self { session: None }
+    }
+
+    fn start(
+        &mut self,
+        service: &KernelService,
+        cwd: &Path,
+    ) -> Result<std::sync::mpsc::Receiver<KernelEvent>, String> {
+        let (_kernel, session) = service.start_session(cwd).map_err(|e| e.to_string())?;
+        // Subscribe before the first prompt so no early event is missed.
+        let receiver = session.subscribe().map_err(|e| e.to_string())?;
+        self.session = Some(session);
+        Ok(receiver)
+    }
+
+    fn prompt(&self, message: &str) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session
+                .prompt(message.to_owned())
+                .map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn abort(&self) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session.abort().map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut session) = self.session.take() {
+            session.shutdown();
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.session.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blocks(vm: &ChatViewModel) -> Vec<(BlockKind, String)> {
+        vm.blocks()
+            .iter()
+            .map(|b| (b.kind, b.text.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn deltas_accumulate_in_one_assistant_block() {
+        let mut vm = ChatViewModel::new();
+        vm.push_user("hi");
+        vm.apply(&KernelEvent::TextDelta("Hello ".into()));
+        vm.apply(&KernelEvent::TextDelta("world".into()));
+        let b = blocks(&vm);
+        assert_eq!(
+            b,
+            vec![
+                (BlockKind::User, "hi".into()),
+                (BlockKind::Assistant, "Hello world".into()),
+            ]
+        );
+        assert!(vm.is_running());
+    }
+
+    #[test]
+    fn thinking_and_text_split_into_separate_blocks() {
+        let mut vm = ChatViewModel::new();
+        vm.push_user("q");
+        vm.apply(&KernelEvent::ThinkingDelta("pondering".into()));
+        vm.apply(&KernelEvent::TextDelta("answer".into()));
+        vm.apply(&KernelEvent::ThinkingDelta("more".into()));
+        let b = blocks(&vm);
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[1], (BlockKind::Thinking, "ponderingmore".into()));
+        assert_eq!(b[2], (BlockKind::Assistant, "answer".into()));
+    }
+
+    #[test]
+    fn tool_lifecycle_updates_the_same_block() {
+        let mut vm = ChatViewModel::new();
+        vm.push_user("do it");
+        vm.apply(&KernelEvent::ToolCallStarted {
+            id: "t1".into(),
+            name: "bash".into(),
+            summary: String::new(),
+        });
+        vm.apply(&KernelEvent::ToolCallFinished {
+            id: "t1".into(),
+            ok: true,
+            output_summary: "total 48".into(),
+        });
+        let b = blocks(&vm);
+        assert_eq!(
+            b.last(),
+            Some(&(BlockKind::Tool, "▶ bash ✓  total 48".into()))
+        );
+    }
+
+    #[test]
+    fn turn_finish_clears_running() {
+        let mut vm = ChatViewModel::new();
+        vm.push_user("q");
+        vm.apply(&KernelEvent::TurnFinished);
+        assert!(!vm.is_running());
+    }
+
+    #[test]
+    fn exit_reports_nonzero_code() {
+        let mut vm = ChatViewModel::new();
+        vm.apply(&KernelEvent::Exited {
+            code: Some(2),
+            message: String::new(),
+        });
+        assert_eq!(
+            blocks(&vm).last().map(|(_, t)| t.clone()),
+            Some("内核进程退出（code 2）".into())
+        );
+        assert!(!vm.is_running());
+    }
+}

@@ -11,7 +11,7 @@ use ah_domain::KernelId;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::state::AppState;
-use crate::{AppWindow, KernelRow, ProviderRow};
+use crate::{AppWindow, ChatBlock, KernelRow, ProviderRow};
 
 pub fn wire(app: &AppWindow, state: Arc<AppState>) {
     refresh_kernels(app, &state);
@@ -23,7 +23,8 @@ pub fn wire(app: &AppWindow, state: Arc<AppState>) {
     wire_activate_provider(app, Arc::clone(&state));
     wire_remove_provider(app, Arc::clone(&state));
     wire_probe_provider(app, Arc::clone(&state));
-    wire_add_provider(app, state);
+    wire_add_provider(app, Arc::clone(&state));
+    wire_session(app, state);
 }
 
 fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
@@ -218,4 +219,158 @@ fn refresh_all(app: &AppWindow, state: &AppState) {
     refresh_kernels(app, state);
     refresh_providers(app, state);
     app.set_kernel_status(state.status_line().into());
+}
+
+// ---- Chat workspace wiring (M2) ----
+
+fn wire_session(app: &AppWindow, state: Arc<AppState>) {
+    app.set_project_dir(state.project_dir.display().to_string().into());
+    wire_start_session(app, Arc::clone(&state));
+    wire_send_prompt(app, Arc::clone(&state));
+    wire_abort_session(app, Arc::clone(&state));
+    start_chat_poll(app, state);
+}
+
+fn wire_start_session(app: &AppWindow, state: Arc<AppState>) {
+    app.on_start_session({
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = &result {
+                        app.set_session_status(format!("启动失败：{e}").into());
+                    }
+                    sync_chat(&app, &state);
+                });
+            });
+        }
+    });
+}
+
+fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
+    app.on_send_prompt({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let text = app.get_prompt_input().to_string();
+            if text.trim().is_empty() {
+                return;
+            }
+            let running = match state.chat.lock() {
+                Ok(hub) => hub.is_running(),
+                Err(_) => true,
+            };
+            if running {
+                app.set_session_status("正在运行，请先中断或等待完成".into());
+                return;
+            }
+            app.set_prompt_input("".into());
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => hub.prompt(text.as_str()),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = &result {
+                        app.set_session_status(format!("发送失败：{e}").into());
+                    }
+                    sync_chat(&app, &state);
+                });
+            });
+        }
+    });
+}
+
+fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
+    app.on_abort_session({
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(hub) => hub.abort(),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = &result {
+                        app.set_session_status(format!("中断失败：{e}").into());
+                    }
+                    sync_chat(&app, &state);
+                });
+            });
+        }
+    });
+}
+
+/// Polls the session's event stream on the UI thread and refreshes the
+/// transcript model when something changed.
+fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
+    // `slint::Timer` is not `Sync`; the poll timer lives on the UI thread,
+    // which is the only thread that ever touches it.
+    thread_local! {
+        static TIMER: std::cell::RefCell<Option<slint::Timer>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    let weak = app.as_weak();
+    TIMER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let timer = slot.get_or_insert_with(slint::Timer::default);
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(60),
+            move || {
+                let Some(app) = weak.upgrade() else { return };
+                let changed = state.chat.lock().is_ok_and(|mut hub| hub.poll());
+                if changed {
+                    sync_chat(&app, &state);
+                }
+            },
+        );
+    });
+}
+
+fn sync_chat(app: &AppWindow, state: &AppState) {
+    let hub = state.chat.lock().expect("poisoned chat hub");
+    let rows: Vec<ChatBlock> = hub
+        .blocks()
+        .iter()
+        .map(|b| ChatBlock {
+            kind: chat_kind_name(b.kind).into(),
+            text: b.text.clone().into(),
+        })
+        .collect();
+    app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(rows))));
+    app.set_chat_running(hub.is_running());
+    app.set_session_status(
+        if hub.blocks().is_empty() {
+            "未启动"
+        } else if hub.is_running() {
+            "运行中…"
+        } else {
+            "空闲"
+        }
+        .into(),
+    );
+}
+
+fn chat_kind_name(kind: crate::chat::BlockKind) -> &'static str {
+    match kind {
+        crate::chat::BlockKind::User => "user",
+        crate::chat::BlockKind::Assistant => "assistant",
+        crate::chat::BlockKind::Thinking => "thinking",
+        crate::chat::BlockKind::Tool => "tool",
+        crate::chat::BlockKind::Error => "error",
+    }
 }

@@ -2,6 +2,7 @@
 //! (architecture.md §2, rule 1). Everything below this file works against
 //! traits.
 
+mod chat;
 mod state;
 mod wiring;
 
@@ -38,11 +39,20 @@ fn main() {
     let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
     let kernel_service = Arc::new(KernelService::new(registry, providers, secrets, probe));
 
-    let app_state = Arc::new(AppState::new(kernel_service, default_kernel));
+    let app_state = Arc::new(AppState::new(kernel_service, default_kernel, project_dir()));
 
     let app = AppWindow::new().expect("failed to create main window");
     wiring::wire(&app, Arc::clone(&app_state));
     app.run().expect("Slint event loop exited unexpectedly");
+}
+
+/// Working directory for sessions; overridable for tests and until the M3
+/// project picker lands.
+fn project_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("AH_PROJECT_DIR") {
+        return std::path::PathBuf::from(dir);
+    }
+    std::env::var_os("HOME").map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from)
 }
 
 /// Default config root follows the XDG-ish convention per platform; refined
