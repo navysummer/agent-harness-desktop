@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Ports layer: trait definitions for kernels, config and secrets"
+description = "Ports layer: trait definitions for kernels, config, secrets and probing"
 
 [dependencies]
 ah-domain.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

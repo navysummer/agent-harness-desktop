@@ -1,44 +1,99 @@
-//! UI-facing application state (view-model seam). UI callbacks will call
-//! into `ah-services` use cases through this type from M1 on; for now it
-//! carries the kernel detection snapshot and the status-line text.
+//! UI-facing application state: owns the kernel service and renders its
+//! snapshots into plain data the Slint layer maps onto its models.
 
-use ah_domain::{KernelDetection, KernelId};
+use ah_domain::{KernelDetection, KernelId, ProviderProfile};
+use ah_services::KernelService;
 
 pub struct AppState {
-    default_kernel: KernelId,
-    detections: Vec<KernelDetection>,
+    kernel: std::sync::Arc<KernelService>,
+    current_kernel: std::sync::RwLock<KernelId>,
 }
 
 impl AppState {
-    pub fn new(default_kernel: KernelId, detections: Vec<KernelDetection>) -> Self {
+    pub fn new(kernel: std::sync::Arc<KernelService>, default_kernel: KernelId) -> Self {
         Self {
-            default_kernel,
-            detections,
+            kernel,
+            current_kernel: std::sync::RwLock::new(default_kernel),
         }
     }
 
-    /// One-line summary for the status bar / settings placeholder.
     #[must_use]
-    pub fn kernel_status_text(&self) -> String {
+    pub fn kernel(&self) -> &std::sync::Arc<KernelService> {
+        &self.kernel
+    }
+
+    #[must_use]
+    pub fn current_kernel(&self) -> KernelId {
+        self.current_kernel.read().expect("poisoned").clone()
+    }
+
+    pub fn set_current_kernel(&self, id: KernelId) {
+        *self.current_kernel.write().expect("poisoned") = id;
+    }
+
+    /// `(id, display_name, status_text, is_active)` per detected kernel.
+    #[must_use]
+    pub fn kernel_rows(&self) -> Vec<(String, String, String, bool)> {
+        self.kernel
+            .detect_all()
+            .iter()
+            .map(|d: &KernelDetection| {
+                let status = if d.installed {
+                    match (&d.version, d.fully_supported) {
+                        (Some(v), true) => format!("已安装 · v{v}"),
+                        (Some(_), false) => "已安装 · 实验支持".to_owned(),
+                        (None, true) => "已安装".to_owned(),
+                        (None, false) => "已安装 · 实验支持（内核依赖受限）".to_owned(),
+                    }
+                } else {
+                    "未检测到".to_owned()
+                };
+                let current = self.current_kernel();
+                (d.id.0.clone(), d.id.0.clone(), status, d.id == current)
+            })
+            .collect()
+    }
+
+    /// `(id, name, base_url, model, is_active)` per provider profile.
+    #[must_use]
+    pub fn provider_rows(&self, kernel: &KernelId) -> Vec<(String, String, String, String, bool)> {
+        let Ok(set) = self.kernel.list_providers(kernel) else {
+            return Vec::new();
+        };
+        set.profiles
+            .iter()
+            .map(|p: &ProviderProfile| {
+                (
+                    p.id.clone(),
+                    p.name.clone(),
+                    p.base_url.clone(),
+                    p.model.clone(),
+                    p.active,
+                )
+            })
+            .collect()
+    }
+
+    /// One-line summary for the status bar.
+    #[must_use]
+    pub fn status_line(&self) -> String {
+        let current = self.current_kernel();
         let installed: Vec<String> = self
-            .detections
+            .kernel
+            .detect_all()
             .iter()
             .map(|d| {
                 if d.installed {
                     format!("{} ✓", d.id)
                 } else {
-                    format!("{} 未检测到", d.id)
+                    format!("{} ✗", d.id)
                 }
             })
             .collect();
         if installed.is_empty() {
-            format!("内核: {}（默认）· 未检测到任何内核", self.default_kernel)
+            format!("内核: {current} · 未检测到任何内核")
         } else {
-            format!(
-                "内核: {}（默认）· {}",
-                self.default_kernel,
-                installed.join(", ")
-            )
+            format!("内核: {current} · {}", installed.join(", "))
         }
     }
 }

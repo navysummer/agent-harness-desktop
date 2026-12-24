@@ -67,6 +67,11 @@ impl KernelRegistry {
     pub fn active(&self) -> Option<Arc<dyn KernelAdapter>> {
         self.active.as_ref().and_then(|id| self.get(id))
     }
+
+    #[must_use]
+    pub fn active_id(&self) -> Option<KernelId> {
+        self.active.clone()
+    }
 }
 
 #[cfg(test)]
@@ -88,6 +93,28 @@ mod tests {
             ah_domain::KernelDetection::not_installed(self.0.clone())
         }
         fn config_paths(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn start_session(
+            &self,
+            _options: &ah_ports::SessionOptions,
+        ) -> ah_domain::Result<Box<dyn ah_ports::KernelSession>> {
+            Err(ah_domain::Error::UnknownKernel("fake: no sessions".into()))
+        }
+        fn activate_provider(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: Option<&str>,
+        ) -> ah_domain::Result<()> {
+            Err(ah_domain::Error::UnknownKernel(
+                "fake: no provider writes".into(),
+            ))
+        }
+        fn session_env(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: &str,
+        ) -> Vec<(String, String)> {
             Vec::new()
         }
     }

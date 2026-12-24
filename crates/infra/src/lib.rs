@@ -1,11 +1,17 @@
 //! Infrastructure: implementations of the `ah-ports` traits.
 
 pub mod config_store;
+pub mod fs_util;
+pub mod keyring_store;
 pub mod logging;
+pub mod probe;
 pub mod secret_store;
 
 pub use config_store::FsConfigStore;
+pub use fs_util::{atomic_write_with_backup, read_optional};
+pub use keyring_store::KeyringSecretStore;
 pub use logging::init_tracing;
+pub use probe::HttpProviderProbe;
 pub use secret_store::InMemorySecretStore;
 
 /// Re-export so the composition root can initialize logging through infra

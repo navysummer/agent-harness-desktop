@@ -14,8 +14,11 @@ path = "src/main.rs"
 ah-domain.workspace = true
 ah-infra.workspace = true
 ah-kernel-pi.workspace = true
+ah-ports.workspace = true
 ah-services.workspace = true
 slint.workspace = true
+tokio.workspace = true
+tracing.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

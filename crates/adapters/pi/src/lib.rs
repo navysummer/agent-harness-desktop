@@ -1,44 +1,72 @@
-//! Pi coding agent kernel adapter (M0: detection + config metadata).
+//! Pi coding agent kernel adapter.
 //!
-//! Spawn and the JSONL event protocol land in M1 behind the same port.
+//! - Detection: PATH scan (`pi` / `pi.exe`).
+//! - Sessions: `pi --mode rpc --no-session`, JSONL in/out (docs/rpc.md).
+//! - Provider switching (ADR-0003): writes `models.json` + `settings.json`
+//!   in the agent directory (`~/.pi/agent` by default); the API key is
+//!   referenced by `$ENV` name and injected at spawn time from the keyring.
+
+mod config_writer;
+mod protocol;
+mod session;
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId};
-use ah_ports::KernelAdapter;
+use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result};
+use ah_ports::{KernelAdapter, KernelSession, SessionOptions};
 use tracing::instrument;
 
-/// Detects and drives the `pi` CLI. Search roots are injectable for tests.
+pub use config_writer::provider_env_name;
+
+use crate::session::RpcSession;
+
 pub struct PiKernelAdapter {
     search_paths: Vec<PathBuf>,
-    config_dir: PathBuf,
+    agent_dir: PathBuf,
+    runtime: tokio::runtime::Handle,
 }
 
 impl PiKernelAdapter {
-    /// Production constructor: search the system `PATH`.
+    /// Production constructor: search the system `PATH`, agent dir
+    /// `~/.pi/agent`, run sessions on `runtime`.
     #[must_use]
-    pub fn from_env() -> Self {
+    pub fn from_env(runtime: tokio::runtime::Handle) -> Self {
         let search_paths =
             std::env::var_os("PATH").map_or_default(|p| std::env::split_paths(&p).collect());
-        Self::new(search_paths, default_config_dir())
+        Self::new(runtime, search_paths, default_agent_dir())
     }
 
-    /// Test/sealed constructor with explicit search roots and config dir.
+    /// Test/sealed constructor with explicit search roots and agent dir.
     #[must_use]
-    pub fn new(search_paths: Vec<PathBuf>, config_dir: PathBuf) -> Self {
+    pub fn new(
+        runtime: tokio::runtime::Handle,
+        search_paths: Vec<PathBuf>,
+        agent_dir: PathBuf,
+    ) -> Self {
         Self {
             search_paths,
-            config_dir,
+            agent_dir,
+            runtime,
         }
+    }
+
+    fn find_executable(&self) -> Option<PathBuf> {
+        let exe_name = if cfg!(windows) { "pi.exe" } else { "pi" };
+        self.search_paths.iter().find_map(|dir| {
+            let candidate = dir.join(exe_name);
+            candidate.is_file().then_some(candidate)
+        })
     }
 }
 
-fn default_config_dir() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from(".pi"), |h| PathBuf::from(h).join(".pi"))
-}
-
-fn executable_name() -> &'static str {
-    if cfg!(windows) { "pi.exe" } else { "pi" }
+fn default_agent_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PI_CODING_AGENT_DIR") {
+        return PathBuf::from(dir);
+    }
+    std::env::var_os("HOME").map_or_else(
+        || PathBuf::from(".pi").join("agent"),
+        |h| PathBuf::from(h).join(".pi").join("agent"),
+    )
 }
 
 impl KernelAdapter for PiKernelAdapter {
@@ -52,20 +80,15 @@ impl KernelAdapter for PiKernelAdapter {
 
     #[instrument(skip(self), name = "kernel.detect")]
     fn detect(&self) -> KernelDetection {
-        let exe_name = executable_name();
-        let found = self.search_paths.iter().find_map(|dir| {
-            let candidate = dir.join(exe_name);
-            candidate.is_file().then_some(candidate)
-        });
-        match found {
+        match self.find_executable() {
             Some(executable) => {
                 tracing::info!(executable = %executable.display(), "pi kernel found");
                 KernelDetection {
                     id: self.id(),
                     installed: true,
-                    version: None, // `pi --version` probing arrives with M1
+                    version: None, // `pi --version` probing arrives with M2 polish
                     executable: Some(executable.to_string_lossy().into_owned()),
-                    // Node-based kernels on arm32 are best-effort (see plan §2.4).
+                    // Node-based kernels on arm32 are best-effort (plan §2.4).
                     fully_supported: !cfg!(all(target_os = "linux", target_arch = "arm")),
                 }
             }
@@ -74,9 +97,41 @@ impl KernelAdapter for PiKernelAdapter {
     }
 
     fn config_paths(&self) -> Vec<PathBuf> {
-        // Refined in M1 against the actual Pi config layout; the provider
-        // switcher writes only these files (atomic + backup, ADR-0003).
-        vec![self.config_dir.join("config.json")]
+        vec![
+            self.agent_dir.join("models.json"),
+            self.agent_dir.join("settings.json"),
+        ]
+    }
+
+    #[instrument(skip(self, options), name = "kernel.start_session")]
+    fn start_session(&self, options: &SessionOptions) -> Result<Box<dyn KernelSession>> {
+        let Some(executable) = self.find_executable() else {
+            return Err(ah_domain::Error::UnknownKernel(
+                "pi (not found on PATH)".into(),
+            ));
+        };
+        let args = vec![
+            "--mode".to_owned(),
+            "rpc".to_owned(),
+            "--no-session".to_owned(),
+        ];
+        let session = RpcSession::spawn(
+            self.runtime.clone(),
+            &executable.to_string_lossy(),
+            &args,
+            &options.cwd,
+            &options.extra_env,
+        )?;
+        Ok(Box::new(session))
+    }
+
+    #[instrument(skip(self, api_key), name = "kernel.activate_provider")]
+    fn activate_provider(&self, profile: &ProviderProfile, api_key: Option<&str>) -> Result<()> {
+        config_writer::activate(&self.agent_dir, profile, api_key)
+    }
+
+    fn session_env(&self, profile: &ProviderProfile, api_key: &str) -> Vec<(String, String)> {
+        vec![(provider_env_name(&profile.id), api_key.to_owned())]
     }
 }
 
@@ -86,7 +141,11 @@ mod tests {
 
     #[test]
     fn detect_reports_missing_kernel() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
         let adapter = PiKernelAdapter::new(
+            runtime.handle().clone(),
             vec![PathBuf::from("/nonexistent-ah-test")],
             PathBuf::from("/tmp"),
         );
@@ -97,12 +156,15 @@ mod tests {
 
     #[test]
     fn detect_finds_executable_in_search_path() {
-        // A regular file named like the executable is enough for detection.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
         let dir = std::env::temp_dir().join(format!("ah-pi-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
-        let exe = dir.join(executable_name());
+        let exe = dir.join(if cfg!(windows) { "pi.exe" } else { "pi" });
         std::fs::write(&exe, b"").expect("write fake exe");
-        let adapter = PiKernelAdapter::new(vec![dir.clone()], dir.clone());
+        let adapter =
+            PiKernelAdapter::new(runtime.handle().clone(), vec![dir.clone()], dir.clone());
         let detection = adapter.detect();
         assert!(detection.installed);
         assert_eq!(

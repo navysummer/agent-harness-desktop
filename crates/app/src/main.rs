@@ -3,10 +3,13 @@
 //! traits.
 
 mod state;
+mod wiring;
 
-use ah_infra::{FsConfigStore, InMemorySecretStore, init_tracing};
+use std::sync::Arc;
+
+use ah_infra::{FsConfigStore, HttpProviderProbe, KeyringSecretStore, init_tracing};
 use ah_kernel_pi::PiKernelAdapter;
-use ah_services::{KernelRegistry, ProviderService};
+use ah_services::{KernelRegistry, KernelService, ProviderService};
 use state::AppState;
 
 slint::include_modules!();
@@ -14,36 +17,50 @@ slint::include_modules!();
 fn main() {
     init_tracing();
 
-    // -- composition root wiring (grows each milestone) --
+    // -- composition root wiring --
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+
     let mut registry = KernelRegistry::new();
     registry
-        .register(PiKernelAdapter::from_env())
+        .register(PiKernelAdapter::from_env(runtime.handle().clone()))
         .expect("pi adapter must register once");
-    let detections = registry.detect_all();
-    let default_kernel = registry
-        .active()
-        .map_or_else(|| ah_domain::KernelId::new("pi"), |a| a.id());
+    let default_kernel = ah_domain::KernelId::new("pi");
 
-    let config_root = std::env::var_os("AH_CONFIG_DIR")
-        .map_or_else(default_config_root, std::path::PathBuf::from);
-    let _providers = ProviderService::new(
-        std::sync::Arc::new(FsConfigStore::new(config_root)),
-        std::sync::Arc::new(InMemorySecretStore::new()),
-    );
+    let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
+    let providers = Arc::new(ProviderService::new(
+        Arc::new(FsConfigStore::new(config_root())),
+        secrets.clone(),
+    ));
+    let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
+    let kernel_service = Arc::new(KernelService::new(registry, providers, secrets, probe));
 
-    let app_state = AppState::new(default_kernel, detections);
+    let app_state = Arc::new(AppState::new(kernel_service, default_kernel));
 
     let app = AppWindow::new().expect("failed to create main window");
-    app.set_current_page("sessions".into());
-    app.set_kernel_status(app_state.kernel_status_text().into());
+    wiring::wire(&app, Arc::clone(&app_state));
     app.run().expect("Slint event loop exited unexpectedly");
 }
 
 /// Default config root follows the XDG-ish convention per platform; refined
-/// in M1 together with the settings UI (`dirs` stays out until then).
-fn default_config_root() -> std::path::PathBuf {
-    std::env::var_os("HOME").map_or_else(
-        || std::path::PathBuf::from(".agent-harness"),
-        |h| std::path::PathBuf::from(h).join(".agent-harness"),
+/// in M2 together with project/workspace settings.
+fn config_root() -> std::path::PathBuf {
+    std::env::var_os("AH_CONFIG_DIR").map_or_else(
+        || {
+            std::env::var_os("HOME").map_or_else(
+                || std::path::PathBuf::from(".agent-harness"),
+                |h| std::path::PathBuf::from(h).join(".agent-harness"),
+            )
+        },
+        std::path::PathBuf::from,
     )
 }
+
+// The memory secret store stays the test/dev seam (see infra docs); the
+// composition root above wires the OS keyring backend.
+#[cfg(test)]
+#[allow(unused_imports)]
+use ah_infra::InMemorySecretStore as _;

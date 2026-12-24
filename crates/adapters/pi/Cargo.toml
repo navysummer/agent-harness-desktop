@@ -4,13 +4,20 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Kernel adapter for the Pi coding agent"
+description = "Kernel adapter for the Pi coding agent: RPC sessions and provider config"
 
 [dependencies]
 ah-domain.workspace = true
+ah-infra.workspace = true
 ah-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

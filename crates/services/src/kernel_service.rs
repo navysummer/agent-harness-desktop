@@ -1,0 +1,157 @@
+//! Orchestrates the cc-switch flow end to end: profile CRUD in the app's
+//! own store, one-click activation into the kernel's native config, and
+//! connectivity probing. This is the single entry point the UI consumes.
+
+use std::sync::{Arc, RwLock};
+
+use ah_domain::{KernelDetection, KernelId, KernelProviders, ProviderProfile, Result};
+use ah_ports::{KernelAdapter, ProbeOutcome, ProviderProbe, SecretStore};
+use tracing::instrument;
+
+use crate::kernel_registry::KernelRegistry;
+use crate::provider_service::ProviderService;
+
+pub struct KernelService {
+    registry: RwLock<KernelRegistry>,
+    providers: Arc<ProviderService>,
+    secrets: Arc<dyn SecretStore>,
+    probe: Arc<dyn ProviderProbe>,
+}
+
+impl KernelService {
+    #[must_use]
+    pub fn new(
+        registry: KernelRegistry,
+        providers: Arc<ProviderService>,
+        secrets: Arc<dyn SecretStore>,
+        probe: Arc<dyn ProviderProbe>,
+    ) -> Self {
+        Self {
+            registry: RwLock::new(registry),
+            providers,
+            secrets,
+            probe,
+        }
+    }
+
+    pub fn register(&self, adapter: impl KernelAdapter + 'static) -> Result<()> {
+        self.registry
+            .write()
+            .expect("poisoned registry")
+            .register(adapter)
+            .map_err(|e| ah_domain::Error::InvalidProfile(e.to_string()))
+    }
+
+    #[must_use]
+    pub fn detect_all(&self) -> Vec<KernelDetection> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .detect_all()
+    }
+
+    /// Switches the kernel the workspace drives (settings page).
+    pub fn set_active_kernel(&self, id: &KernelId) -> Result<Arc<dyn KernelAdapter>> {
+        let mut registry = self.registry.write().expect("poisoned registry");
+        registry.set_active(id)?;
+        let adapter = registry.get(id).expect("registered above");
+        tracing::info!(kernel = %id, "active kernel switched");
+        Ok(adapter)
+    }
+
+    #[must_use]
+    pub fn active(&self) -> Option<Arc<dyn KernelAdapter>> {
+        self.registry.read().expect("poisoned registry").active()
+    }
+
+    #[must_use]
+    pub fn active_id(&self) -> Option<KernelId> {
+        self.registry.read().expect("poisoned registry").active_id()
+    }
+
+    #[must_use]
+    pub fn providers(&self) -> Arc<ProviderService> {
+        Arc::clone(&self.providers)
+    }
+
+    #[instrument(skip(self, api_key), name = "kernel.add_provider")]
+    pub fn add_provider(
+        &self,
+        kernel: &KernelId,
+        profile: ProviderProfile,
+        api_key: Option<&str>,
+    ) -> Result<KernelProviders> {
+        self.providers.add(kernel, profile, api_key)
+    }
+
+    pub fn list_providers(&self, kernel: &KernelId) -> Result<KernelProviders> {
+        self.providers.list(kernel)
+    }
+
+    pub fn remove_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<KernelProviders> {
+        self.providers.remove(kernel, profile_id)
+    }
+
+    /// One-click switch: mark active in the app store, resolve the key from
+    /// the keyring, then let the kernel adapter write its native config.
+    #[instrument(skip(self), name = "kernel.activate_provider")]
+    pub fn activate_provider(
+        &self,
+        kernel: &KernelId,
+        profile_id: &str,
+    ) -> Result<KernelProviders> {
+        let set = self.providers.activate(kernel, profile_id)?;
+        let adapter = self
+            .registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?;
+        let profile = set
+            .profiles
+            .iter()
+            .find(|p| p.id == profile_id)
+            .expect("activate() validated the id");
+        let api_key = self.secrets.get(&profile.api_key_ref)?;
+        adapter.activate_provider(profile, api_key.as_deref())?;
+        if api_key.is_none() {
+            tracing::warn!(kernel = %kernel, profile = %profile_id, "no API key stored; kernel will use its own auth");
+        }
+        Ok(set)
+    }
+
+    /// Connectivity probe; call from a non-UI thread (`ports::ProviderProbe`).
+    #[instrument(skip(self), name = "kernel.probe_provider")]
+    pub fn probe_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<ProbeOutcome> {
+        let set = self.providers.list(kernel)?;
+        let profile = set
+            .profiles
+            .iter()
+            .find(|p| p.id == profile_id)
+            .ok_or_else(|| {
+                ah_domain::Error::UnknownProvider(profile_id.to_string(), kernel.0.clone())
+            })?;
+        let api_key = self.secrets.get(&profile.api_key_ref)?;
+        self.probe.probe(profile, api_key.as_deref())
+    }
+
+    /// Environment the adapter needs at spawn time to reach the active
+    /// provider (keyring value → env, per ADR-0003).
+    #[must_use]
+    pub fn session_env(&self, kernel: &KernelId) -> Vec<(String, String)> {
+        let Ok(set) = self.providers.list(kernel) else {
+            return Vec::new();
+        };
+        let Some(profile) = set.active() else {
+            return Vec::new();
+        };
+        let Ok(Some(api_key)) = self.secrets.get(&profile.api_key_ref) else {
+            return Vec::new();
+        };
+        let adapter = self.registry.read().expect("poisoned registry").get(kernel);
+        match adapter {
+            Some(adapter) => adapter.session_env(profile, &api_key),
+            None => Vec::new(),
+        }
+    }
+}

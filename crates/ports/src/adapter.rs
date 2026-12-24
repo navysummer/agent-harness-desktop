@@ -6,7 +6,19 @@
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId};
+use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result};
+
+use crate::session::KernelSession;
+
+/// Parameters for starting a kernel session in a working directory.
+///
+/// `extra_env` carries, among other things, the provider API key injected
+/// from the keyring when the kernel's config refers to it by `$NAME`.
+#[derive(Debug, Clone, Default)]
+pub struct SessionOptions {
+    pub cwd: PathBuf,
+    pub extra_env: Vec<(String, String)>,
+}
 
 pub trait KernelAdapter: Send + Sync {
     fn id(&self) -> KernelId;
@@ -19,6 +31,19 @@ pub trait KernelAdapter: Send + Sync {
     /// by the provider switcher (cc-switch style, see ADR-0003).
     fn config_paths(&self) -> Vec<PathBuf>;
 
-    // Spawn / session lifecycle / event streaming arrive in M1; the trait
-    // shape is fixed here so adapters can be built against it now.
+    /// Start a live session: spawn the kernel process and begin translating
+    /// its event stream. The returned [`KernelSession`] is the control side;
+    /// its `subscribe()` yields the event side.
+    fn start_session(&self, options: &SessionOptions) -> Result<Box<dyn KernelSession>>;
+
+    /// Environment variables the kernel needs at spawn time to reach this
+    /// provider. Implementations decide how the key travels (env reference
+    /// resolved from the keyring, never plaintext on disk).
+    fn session_env(&self, profile: &ProviderProfile, api_key: &str) -> Vec<(String, String)>;
+
+    /// Write one provider profile into this kernel's native config files
+    /// (atomic + backup). `api_key` is the secret fetched from the keyring;
+    /// kernels that support environment references must not write it in
+    /// plaintext.
+    fn activate_provider(&self, profile: &ProviderProfile, api_key: Option<&str>) -> Result<()>;
 }

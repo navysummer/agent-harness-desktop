@@ -24,12 +24,22 @@ impl ProviderService {
         self.config.load_kernel_providers(kernel)
     }
 
-    /// Adds a profile. Validation happens here, in the use case, so both the
-    /// UI and any future CLI go through the same gate.
-    #[instrument(skip(self, profile), name = "providers.add", fields(kernel = %kernel))]
-    pub fn add(&self, kernel: &KernelId, mut profile: ProviderProfile) -> Result<KernelProviders> {
+    /// Adds a profile; a non-empty `api_key` is stored in the keyring under
+    /// the profile's reference, never in the JSON store.
+    #[instrument(skip(self, api_key), name = "providers.add", fields(kernel = %kernel))]
+    pub fn add(
+        &self,
+        kernel: &KernelId,
+        mut profile: ProviderProfile,
+        api_key: Option<&str>,
+    ) -> Result<KernelProviders> {
         profile.validate()?;
         profile.api_key_ref = format!("ah/{}/{}", kernel.0, profile.id);
+        if let Some(key) = api_key
+            && !key.trim().is_empty()
+        {
+            self.secrets.set(&profile.api_key_ref, key)?;
+        }
         let mut set = self.config.load_kernel_providers(kernel)?;
         if set.profiles.iter().any(|p| p.id == profile.id) {
             return Err(Error::InvalidProfile(format!(
@@ -145,10 +155,11 @@ mod tests {
     fn add_then_activate_then_remove_roundtrip() {
         let kernel = KernelId::new("pi");
         let svc = service();
-        svc.add(&kernel, profile("a")).expect("add a");
-        svc.add(&kernel, profile("b")).expect("add b");
+        svc.add(&kernel, profile("a"), None).expect("add a");
+        svc.add(&kernel, profile("b"), Some("sk-test"))
+            .expect("add b");
         assert!(
-            svc.add(&kernel, profile("a")).is_err(),
+            svc.add(&kernel, profile("a"), None).is_err(),
             "duplicate id rejected"
         );
 
