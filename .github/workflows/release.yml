@@ -66,6 +66,8 @@ jobs:
           </dict></plist>
           PLIST
           zip -r agent-harness-${{ matrix.target }}.zip AgentHarness.app
+          hdiutil create -volname AgentHarness -srcfolder AgentHarness.app \
+            -format udzo -o agent-harness-${{ matrix.target }}.dmg
 
       - name: Bundle zip (Windows)
         if: matrix.bundle == 'zip'
@@ -95,6 +97,7 @@ jobs:
           name: agent-harness-${{ matrix.target }}
           path: |
             agent-harness-*.zip
+            agent-harness-*.dmg
             agent-harness-*.deb
             out/*
           if-no-files-found: error
