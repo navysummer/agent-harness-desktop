@@ -34,6 +34,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_git(app, state);
     wire_runs(app, state);
     wire_language(app, state);
+    wire_project_switch(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -61,7 +62,7 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
                     Ok(mut hub) => {
-                        hub.start(state.kernel(), &state.project_dir, Some(file.as_path()))
+                        hub.start(state.kernel(), &state.project_dir(), Some(file.as_path()))
                     }
                     Err(e) => Err(e.to_string()),
                 };
@@ -513,7 +514,7 @@ fn refresh_all(app: &AppWindow, state: &AppState) {
 // ---- Chat workspace wiring (M2) ----
 
 fn wire_session(app: &AppWindow, state: Arc<AppState>) {
-    app.set_project_dir(state.project_dir.display().to_string().into());
+    app.set_project_dir(state.project_dir().display().to_string().into());
     wire_start_session(app, Arc::clone(&state));
     wire_send_prompt(app, Arc::clone(&state));
     wire_abort_session(app, Arc::clone(&state));
@@ -528,7 +529,7 @@ fn wire_start_session(app: &AppWindow, state: Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir, None),
+                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir(), None),
                     Err(e) => Err(e.to_string()),
                 };
                 finish_session_start(state, weak, result);
@@ -726,7 +727,7 @@ fn file_row(entry: &ah_domain::FileEntry) -> FileRow {
 }
 
 fn wire_files(app: &AppWindow, state: Arc<AppState>) {
-    app.set_current_dir(state.project_dir.display().to_string().into());
+    app.set_current_dir(state.project_dir().display().to_string().into());
     app.set_files_status("".into());
     wire_open_entry(app, &state);
     wire_go_up(app, &state);
@@ -820,7 +821,7 @@ fn wire_go_up(app: &AppWindow, state: &Arc<AppState>) {
         move || {
             let Some(app) = weak.upgrade() else { return };
             let current = app.get_current_dir().to_string();
-            let root = state.project_dir.display().to_string();
+            let root = state.project_dir().display().to_string();
             let parent = std::path::Path::new(&current)
                 .parent()
                 .map(|p| p.display().to_string())
@@ -880,7 +881,7 @@ fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
                             app.set_files_status(
                                 state.text().msg_save_ok.replace("{e}", &path).into(),
                             );
-                            if state.git().is_repo(&state.project_dir) {
+                            if state.git().is_repo(&state.project_dir()) {
                                 refresh_git_view(&app, &state);
                             }
                         }
@@ -912,7 +913,8 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
             let weak = weak.clone();
             let path = path.to_string();
             std::thread::spawn(move || {
-                let result = state.git().stage(&state.project_dir, &[&path]);
+                let dir = state.project_dir();
+                let result = state.git().stage(&dir, &[&path]);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -936,7 +938,8 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
             let state = Arc::clone(&state);
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let result = state.git().stage(&state.project_dir, &["."]);
+                let dir = state.project_dir();
+                let result = state.git().stage(&dir, &["."]);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -966,7 +969,8 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
             let state = Arc::clone(&state);
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let result = state.git().commit(&state.project_dir, &message);
+                let dir = state.project_dir();
+                let result = state.git().commit(&dir, &message);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -992,7 +996,8 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
 }
 
 fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
-    let repo = &state.project_dir;
+    let repo = state.project_dir();
+    let repo = repo.as_path();
     if !state.git().is_repo(repo) {
         app.set_is_git_repo(false);
         app.set_git_status_text(state.text().msg_not_a_repo.into());
@@ -1161,7 +1166,7 @@ fn wire_show_diff(app: &AppWindow, state: &Arc<AppState>) {
             std::thread::spawn(move || {
                 let diff = state
                     .git()
-                    .diff(&state.project_dir, Some(&path))
+                    .diff(&state.project_dir(), Some(&path))
                     .map(|text| {
                         text.lines()
                             .map(|line| DiffRow {
@@ -1255,4 +1260,42 @@ fn run_detail_text(record: &ah_domain::RunRecord) -> String {
         out.push_str(line);
     }
     out
+}
+
+// ---------------------------------------------------------------- project
+
+fn wire_project_switch(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_switch_project({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let path = path.to_string();
+            std::thread::spawn(move || {
+                let dir = std::path::PathBuf::from(path.trim());
+                let switched = state.set_project_dir(&dir).map(|()| dir);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match switched {
+                        Ok(dir) => {
+                            app.set_project_dir(dir.display().to_string().into());
+                            app.set_current_dir(dir.display().to_string().into());
+                            app.set_file_rows(ModelRc::default());
+                            app.set_git_diff_rows(ModelRc::default());
+                            app.set_run_detail("".into());
+                            app.set_editor_path("".into());
+                            app.set_editor_text("".into());
+                            app.set_editor_dirty(false);
+                            app.set_editor_preview(false);
+                            app.set_session_status("已切换项目，请新建会话".into());
+                            refresh_git_view(&app, &state);
+                            sync_chat(&app, &state);
+                        }
+                        Err(e) => app.set_session_status(format!("切换失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
 }

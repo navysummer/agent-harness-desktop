@@ -27,6 +27,8 @@ pub struct UiTexts {
     pub btn_import: &'static str,
     pub btn_delete: &'static str,
     pub btn_preview: &'static str,
+    pub btn_switch: &'static str,
+    pub ph_project: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -104,6 +106,8 @@ const ZH: UiTexts = UiTexts {
     btn_import: "导入",
     btn_delete: "删除",
     btn_preview: "预览",
+    btn_switch: "切换",
+    ph_project: "项目目录路径",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -181,6 +185,8 @@ const EN: UiTexts = UiTexts {
     btn_import: "Import",
     btn_delete: "Delete",
     btn_preview: "Preview",
+    btn_switch: "Switch",
+    ph_project: "Project directory path",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -268,6 +274,8 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_import(t.btn_import.into());
     global.set_btn_delete(t.btn_delete.into());
     global.set_btn_preview(t.btn_preview.into());
+    global.set_btn_switch(t.btn_switch.into());
+    global.set_ph_project(t.ph_project.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

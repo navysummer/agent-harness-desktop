@@ -19,7 +19,7 @@ pub struct AppState {
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
     /// Working directory sessions run in (a project picker arrives in M3).
-    pub project_dir: std::path::PathBuf,
+    project_dir: std::sync::RwLock<std::path::PathBuf>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -47,7 +47,7 @@ impl AppState {
             runs_cache: std::sync::Mutex::new(Vec::new()),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
-            project_dir,
+            project_dir: std::sync::RwLock::new(project_dir),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
     }
@@ -65,6 +65,25 @@ impl AppState {
     #[must_use]
     pub fn runs(&self) -> &std::sync::Arc<ah_services::RunService> {
         &self.runs
+    }
+
+    /// Snapshot of the current project directory.
+    #[must_use]
+    pub fn project_dir(&self) -> std::path::PathBuf {
+        self.project_dir
+            .read()
+            .expect("poisoned project_dir")
+            .clone()
+    }
+
+    /// Switches the project directory; fails on non-directories.
+    pub fn set_project_dir(&self, dir: &std::path::Path) -> Result<(), String> {
+        if !dir.is_dir() {
+            return Err(format!("不是目录：{}", dir.display()));
+        }
+        *self.project_dir.write().expect("poisoned project_dir") = dir.to_path_buf();
+        self.refresh_sessions();
+        Ok(())
     }
 
     #[must_use]
@@ -85,7 +104,7 @@ impl AppState {
     pub fn start_run(&self, kernel: &str, prompt: &str) -> Option<u64> {
         let id = self
             .runs
-            .start_run(kernel, &self.project_dir, None, prompt)
+            .start_run(kernel, &self.project_dir(), None, prompt)
             .ok()?;
         *self.active_run.lock().ok()? = Some(id);
         Some(id)
@@ -115,7 +134,7 @@ impl AppState {
 
     /// Reloads the persisted-session list for the current kernel.
     pub fn refresh_sessions(&self) {
-        let list = self.kernel.list_sessions(&self.project_dir);
+        let list = self.kernel.list_sessions(&self.project_dir());
         *self.sessions.write().expect("poisoned sessions") = list;
     }
 

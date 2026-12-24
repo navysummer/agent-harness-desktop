@@ -42,6 +42,8 @@ export global Texts {
     in-out property <string> status-idle: "空闲";
     in-out property <string> editor-unopened: "未打开文件";
     in-out property <string> btn-preview: "预览";
+    in-out property <string> btn-switch: "切换";
+    in-out property <string> ph-project: "项目目录路径";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -228,6 +230,10 @@ export component AppWindow inherits Window {
 
     // Language
     callback set-language(string);
+
+    // Project
+    in-out property <string> project-input;
+    callback switch-project(string);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -806,6 +812,25 @@ export component AppWindow inherits Window {
                                     font-size: Theme.font-body;
                                     font-weight: 600;
                                     color: Theme.text;
+                                }
+                                Text {
+                                    text: root.project-dir;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                    overflow: elide;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        text <=> root.project-input;
+                                        placeholder-text: Texts.ph-project;
+                                        horizontal-stretch: 1;
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-switch;
+                                        primary: false;
+                                        clicked => { root.switch-project(root.project-input); }
+                                    }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
