@@ -53,7 +53,7 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
             let index = app.get_history_index();
             let Some(file) = state.session_file_at(usize::try_from(index).unwrap_or(usize::MAX))
             else {
-                app.set_session_status("没有可恢复的会话".into());
+                app.set_session_status(state.text().msg_no_session.into());
                 return;
             };
             let state = Arc::clone(&state);
@@ -105,7 +105,13 @@ fn wire_model_controls(app: &AppWindow, state: &Arc<AppState>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = result {
-                        app.set_session_status(format!("切换模型失败：{e}").into());
+                        app.set_session_status(
+                            state
+                                .text()
+                                .msg_model_failed
+                                .replace("{e}", &e.clone())
+                                .into(),
+                        );
                     }
                 });
             });
@@ -134,7 +140,13 @@ fn wire_model_controls(app: &AppWindow, state: &Arc<AppState>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = result {
-                        app.set_session_status(format!("设置思考等级失败：{e}").into());
+                        app.set_session_status(
+                            state
+                                .text()
+                                .msg_thinking_failed
+                                .replace("{e}", &e.clone())
+                                .into(),
+                        );
                     }
                 });
             });
@@ -151,7 +163,13 @@ fn finish_session_start(
     let _ = slint::invoke_from_event_loop(move || {
         let Some(app) = weak.upgrade() else { return };
         if let Err(e) = &result {
-            app.set_session_status(format!("启动失败：{e}").into());
+            app.set_session_status(
+                state
+                    .text()
+                    .msg_start_failed
+                    .replace("{e}", &e.clone())
+                    .into(),
+            );
         }
         sync_chat(&app, &state);
         // Models + history load on a second thread to keep the UI snappy.
@@ -225,7 +243,13 @@ fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
                             state.set_current_kernel(KernelId(kernel_id));
                             refresh_all(&app, &state);
                         }
-                        Err(e) => app.set_probe_status(format!("切换内核失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_switch_kernel_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -247,10 +271,16 @@ fn wire_activate_provider(app: &AppWindow, state: Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(_) => {
-                            app.set_probe_status("已写入内核配置".into());
+                            app.set_probe_status(state.text().msg_written.into());
                             refresh_all(&app, &state);
                         }
-                        Err(e) => app.set_probe_status(format!("启用失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_activate_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -276,7 +306,7 @@ fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
             app.set_new_url(base_url.into());
             app.set_new_model(model.into());
             app.set_new_key("".into());
-            app.set_probe_status(format!("正在编辑 {id}，改完点“保存修改”").into());
+            app.set_probe_status(state.text().msg_editing.replace("{id}", id.as_str()).into());
         }
     });
 }
@@ -295,10 +325,16 @@ fn wire_adopt_native(app: &AppWindow, state: Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(_) => {
-                            app.set_probe_status("已导入，可编辑后启用".into());
+                            app.set_probe_status(state.text().msg_imported.into());
                             refresh_all(&app, &state);
                         }
-                        Err(e) => app.set_probe_status(format!("导入失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_import_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -320,7 +356,13 @@ fn wire_remove_provider(app: &AppWindow, state: Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(_) => refresh_all(&app, &state),
-                        Err(e) => app.set_probe_status(format!("删除失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_delete_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -337,7 +379,7 @@ fn wire_probe_provider(app: &AppWindow, state: Arc<AppState>) {
             let kernel = state.current_kernel();
             let profile_id = id.to_string();
             if let Some(app) = weak.upgrade() {
-                app.set_probe_status(format!("正在检测 {profile_id} …").into());
+                app.set_probe_status(state.text().msg_probing.replace("{id}", &profile_id).into());
             }
             std::thread::spawn(move || {
                 let result = state.kernel().probe_provider(&kernel, &profile_id);
@@ -346,10 +388,21 @@ fn wire_probe_provider(app: &AppWindow, state: Arc<AppState>) {
                     match result {
                         Ok(outcome) => {
                             app.set_probe_status(
-                                format!("{profile_id}：{}", outcome.message).into(),
+                                state
+                                    .text()
+                                    .msg_probe_result
+                                    .replace("{id}", &profile_id)
+                                    .replace("{e}", &outcome.message)
+                                    .into(),
                             );
                         }
-                        Err(e) => app.set_probe_status(format!("检测失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_probe_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -372,7 +425,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                 app.get_new_key().to_string(),
             );
             if name.trim().is_empty() || url.trim().is_empty() {
-                app.set_probe_status("名称与 Base URL 必填".into());
+                app.set_probe_status(state.text().msg_name_url_required.into());
                 return;
             }
             let profile = ah_domain::ProviderProfile {
@@ -402,10 +455,16 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                             app.set_new_model("".into());
                             app.set_new_key("".into());
                             app.set_editing_id("".into());
-                            app.set_probe_status("已保存".into());
+                            app.set_probe_status(state.text().msg_saved.into());
                             refresh_providers(&app, &state);
                         }
-                        Err(e) => app.set_probe_status(format!("添加失败：{e}").into()),
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_add_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -492,7 +551,7 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                 Err(_) => true,
             };
             if running {
-                app.set_session_status("正在运行，请先中断或等待完成".into());
+                app.set_session_status(state.text().msg_still_running.into());
                 return;
             }
             app.set_prompt_input("".into());
@@ -509,7 +568,13 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = &result {
-                        app.set_session_status(format!("发送失败：{e}").into());
+                        app.set_session_status(
+                            state
+                                .text()
+                                .msg_send_failed
+                                .replace("{e}", &e.clone())
+                                .into(),
+                        );
                     }
                     sync_chat(&app, &state);
                 });
@@ -541,7 +606,13 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = &result {
-                        app.set_session_status(format!("中断失败：{e}").into());
+                        app.set_session_status(
+                            state
+                                .text()
+                                .msg_abort_failed
+                                .replace("{e}", &e.clone())
+                                .into(),
+                        );
                     }
                     sync_chat(&app, &state);
                 });
@@ -728,7 +799,7 @@ fn open_text_file(app: &AppWindow, state: &Arc<AppState>, path: &str) {
                 app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
                 app.set_files_status("".into());
             } else {
-                app.set_files_status("打开失败：文件不可读".into());
+                app.set_files_status(state.text().msg_file_unreadable.into());
             }
         });
     });
@@ -760,7 +831,7 @@ fn wire_go_up(app: &AppWindow, state: &Arc<AppState>) {
                             app.set_file_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
                             app.set_current_dir(parent.into());
                         } else {
-                            app.set_files_status("打开失败：目录不可读".into());
+                            app.set_files_status(state.text().msg_dir_unreadable.into());
                         }
                     });
                 });
@@ -798,12 +869,20 @@ fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
                     match result {
                         Ok(()) => {
                             app.set_editor_dirty(false);
-                            app.set_files_status(format!("已保存 {path}").into());
+                            app.set_files_status(
+                                state.text().msg_save_ok.replace("{e}", &path).into(),
+                            );
                             if state.git().is_repo(&state.project_dir) {
                                 refresh_git_view(&app, &state);
                             }
                         }
-                        Err(e) => app.set_files_status(format!("保存失败：{e}").into()),
+                        Err(e) => app.set_files_status(
+                            state
+                                .text()
+                                .msg_save_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -815,20 +894,7 @@ fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
 
 fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
     app.set_commit_message("".into());
-    app.on_refresh_git({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move || {
-            let state = Arc::clone(&state);
-            let weak = weak.clone();
-            std::thread::spawn(move || {
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(app) = weak.upgrade() else { return };
-                    refresh_git_view(&app, &state);
-                });
-            });
-        }
-    });
+    wire_git_refresh(app, state);
     wire_show_diff(app, state);
     app.on_stage_file({
         let state = Arc::clone(state);
@@ -843,7 +909,13 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(()) => refresh_git_view(&app, &state),
-                        Err(e) => app.set_git_status_text(format!("暂存失败：{e}").into()),
+                        Err(e) => app.set_git_status_text(
+                            state
+                                .text()
+                                .msg_stage_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -861,7 +933,13 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(()) => refresh_git_view(&app, &state),
-                        Err(e) => app.set_git_status_text(format!("暂存失败：{e}").into()),
+                        Err(e) => app.set_git_status_text(
+                            state
+                                .text()
+                                .msg_stage_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -874,7 +952,7 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             let message = app.get_commit_message().trim().to_string();
             if message.is_empty() {
-                app.set_git_status_text("提交信息不能为空".into());
+                app.set_git_status_text(state.text().msg_commit_empty.into());
                 return;
             }
             let state = Arc::clone(&state);
@@ -886,10 +964,18 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
                     match result {
                         Ok(hash) => {
                             app.set_commit_message("".into());
-                            app.set_git_status_text(format!("已提交 {hash}").into());
+                            app.set_git_status_text(
+                                state.text().msg_commit_ok.replace("{e}", &hash).into(),
+                            );
                             refresh_git_view(&app, &state);
                         }
-                        Err(e) => app.set_git_status_text(format!("提交失败：{e}").into()),
+                        Err(e) => app.set_git_status_text(
+                            state
+                                .text()
+                                .msg_commit_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
@@ -901,7 +987,7 @@ fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
     let repo = &state.project_dir;
     if !state.git().is_repo(repo) {
         app.set_is_git_repo(false);
-        app.set_git_status_text("当前目录不是 Git 仓库".into());
+        app.set_git_status_text(state.text().msg_not_a_repo.into());
         app.set_git_rows(ModelRc::default());
         app.set_git_log(ModelRc::default());
         return;
@@ -926,13 +1012,23 @@ fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
             app.set_git_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
             app.set_git_log(ModelRc::from(Rc::new(VecModel::from(lines))));
             let count = changes.len();
+            let texts = state.text();
             app.set_git_status_text(if count == 0 {
-                "工作区干净".into()
+                texts.msg_tree_clean.into()
             } else {
-                format!("{count} 处变更").into()
+                texts
+                    .msg_change_count
+                    .replace("{e}", &count.to_string())
+                    .into()
             });
         }
-        (Err(e), _) | (_, Err(e)) => app.set_git_status_text(format!("git 失败：{e}").into()),
+        (Err(e), _) | (_, Err(e)) => app.set_git_status_text(
+            state
+                .text()
+                .msg_git_failed
+                .replace("{e}", &e.to_string())
+                .into(),
+        ),
     }
 }
 
@@ -972,7 +1068,13 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
                         .collect();
                     let count = rows.len();
                     app.set_run_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
-                    app.set_runs_status(format!("最近 {count} 条运行记录").into());
+                    app.set_runs_status(
+                        state
+                            .text()
+                            .msg_runs_count
+                            .replace("{e}", &count.to_string())
+                            .into(),
+                    );
                 });
             });
         }
@@ -1009,6 +1111,23 @@ fn humantime_millis(ms: u64) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
+fn wire_git_refresh(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_refresh_git({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    refresh_git_view(&app, &state);
+                });
+            });
+        }
+    });
+}
+
 fn wire_show_diff(app: &AppWindow, state: &Arc<AppState>) {
     app.on_show_diff({
         let state = Arc::clone(state);
@@ -1035,7 +1154,13 @@ fn wire_show_diff(app: &AppWindow, state: &Arc<AppState>) {
                         Ok(rows) => {
                             app.set_git_diff_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
                         }
-                        Err(e) => app.set_git_status_text(format!("diff 失败：{e}").into()),
+                        Err(e) => app.set_git_status_text(
+                            state
+                                .text()
+                                .msg_diff_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
                     }
                 });
             });
