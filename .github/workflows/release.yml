@@ -15,7 +15,7 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-darwin, native: true, bundle: app }
           - { os: macos-latest, target: x86_64-apple-darwin, native: true, bundle: app }
           # Windows x64 zip (NSIS/ARM64 packaging tracked in M5 follow-up)
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, native: true, bundle: zip }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, native: true, bundle: nsis }
           - { os: windows-latest, target: aarch64-pc-windows-msvc, native: false, bundle: none }
           # Linux native packages
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, native: true, bundle: deb }
@@ -69,12 +69,27 @@ jobs:
           hdiutil create -volname AgentHarness -srcfolder AgentHarness.app \
             -format udzo -o agent-harness-${{ matrix.target }}.dmg
 
-      - name: Bundle zip (Windows)
-        if: matrix.bundle == 'zip'
+      - name: Bundle NSIS installer (Windows x64)
+        if: matrix.bundle == 'nsis'
         shell: pwsh
         run: |
-          Compress-Archive -Path target/release/agent-harness.exe `
-            -DestinationPath agent-harness-${{ matrix.target }}.zip
+          choco install nsis -y --no-progress
+          $version = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}".Substring(1) } else { "0.0.0" }
+          @'
+          Name "AgentHarness"
+          OutFile "agent-harness-installer.exe"
+          InstallDir "$LOCALAPPDATA\AgentHarness"
+          RequestExecutionLevel user
+          Page directory
+          Page instfiles
+          Section
+            SetOutPath "$INSTDIR"
+            File "target\release\agent-harness.exe"
+            CreateShortcut "$DESKTOP\AgentHarness.lnk" "$INSTDIR\agent-harness.exe"
+          SectionEnd
+          '@ | Set-Content -Path installer.nsi -Encoding ASCII
+          & "C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi
+          Move-Item agent-harness-installer.exe "agent-harness-${{ matrix.target }}-setup.exe"
 
       - name: Bundle deb (Linux x64)
         if: matrix.bundle == 'deb'
@@ -97,6 +112,7 @@ jobs:
           name: agent-harness-${{ matrix.target }}
           path: |
             agent-harness-*.zip
+            agent-harness-*-setup.exe
             agent-harness-*.dmg
             agent-harness-*.deb
             out/*
