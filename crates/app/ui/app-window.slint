@@ -41,6 +41,7 @@ export global Texts {
     in-out property <string> status-running: "运行中…";
     in-out property <string> status-idle: "空闲";
     in-out property <string> editor-unopened: "未打开文件";
+    in-out property <string> btn-preview: "预览";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -72,6 +73,15 @@ export struct GitRow {
     path: string,
     status: string,
     staged: bool,
+}
+
+export struct CodeToken {
+    text: string,
+    kind: string,
+}
+
+export struct CodeLine {
+    tokens: [CodeToken],
 }
 
 export struct DiffRow {
@@ -187,6 +197,9 @@ export component AppWindow inherits Window {
     in-out property <string> editor-path;
     in-out property <string> editor-text;
     in-out property <bool> editor-dirty;
+    in-out property <bool> editor-preview: false;
+    in-out property <[CodeLine]> code-lines;
+    callback toggle-preview();
     in-out property <string> files-status;
     callback open-entry(string);
     callback go-up();
@@ -515,6 +528,11 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                     }
                                     RowButton {
+                                        label: root.editor-preview ? Texts.btn-edit : Texts.btn-preview;
+                                        primary: true;
+                                        clicked => { root.toggle-preview(); }
+                                    }
+                                    RowButton {
                                         label: Texts.btn-save;
                                         primary: true;
                                         clicked => { root.save-file(); }
@@ -524,13 +542,36 @@ export component AppWindow inherits Window {
                                     height: 1px;
                                     background: Theme.border;
                                 }
-                                TextInput {
+                                if !root.editor-preview: TextInput {
                                     text <=> root.editor-text;
                                     single-line: false;
                                     font-size: Theme.font-body;
                                     color: Theme.text;
                                     vertical-stretch: 1;
                                     edited => { root.editor-dirty = true; }
+                                }
+                                if root.editor-preview: Rectangle {
+                                    vertical-stretch: 1;
+                                    background: Theme.background;
+                                    border-radius: Theme.radius;
+                                    ListView {
+                                        for code-line in root.code-lines: HorizontalLayout {
+                                            height: 18px;
+                                            spacing: 0;
+                                            for token in code-line.tokens: Text {
+                                                text: token.text;
+                                                font-family: "Menlo";
+                                                font-size: Theme.font-body;
+                                                color: token.kind == "kw" ? Theme.accent
+                                                    : token.kind == "str" ? Theme.success
+                                                    : token.kind == "num" ? Theme.warning
+                                                    : token.kind == "comment" ? Theme.text-dim
+                                                    : token.kind == "fn" ? Theme.danger
+                                                    : Theme.text;
+                                                wrap: no-wrap;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

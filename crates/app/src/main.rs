@@ -3,6 +3,7 @@
 //! traits.
 
 mod chat;
+mod highlight;
 mod state;
 mod text;
 mod wiring;

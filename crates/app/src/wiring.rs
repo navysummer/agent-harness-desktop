@@ -651,6 +651,7 @@ fn wire_files(app: &AppWindow, state: Arc<AppState>) {
     app.set_files_status("".into());
     wire_open_entry(app, &state);
     wire_go_up(app, &state);
+    wire_preview_toggle(app);
     wire_save_file(app, state);
 }
 
@@ -692,13 +693,39 @@ fn open_text_file(app: &AppWindow, state: &Arc<AppState>, path: &str) {
     let weak = app.as_weak();
     let path = path.to_string();
     std::thread::spawn(move || {
-        let read = state.files().read_text(&path).map_err(|e| e.to_string());
+        let read = state
+            .files()
+            .read_text(&path)
+            .map(|text| {
+                let extension = std::path::Path::new(&path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                (crate::highlight::highlight(&extension, &text), text)
+            })
+            .map_err(|e| e.to_string());
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
-            if let Ok(text) = read {
+            if let Ok((lines, text)) = read {
                 app.set_editor_path(path.into());
                 app.set_editor_text(text.into());
                 app.set_editor_dirty(false);
+                let rows: Vec<crate::CodeLine> = lines
+                    .into_iter()
+                    .map(|tokens| crate::CodeLine {
+                        tokens: ModelRc::from(Rc::new(VecModel::from(
+                            tokens
+                                .into_iter()
+                                .map(|(kind, text)| crate::CodeToken {
+                                    kind: kind.into(),
+                                    text: text.into(),
+                                })
+                                .collect::<Vec<_>>(),
+                        ))),
+                    })
+                    .collect();
+                app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
                 app.set_files_status("".into());
             } else {
                 app.set_files_status("打开失败：文件不可读".into());
@@ -738,6 +765,16 @@ fn wire_go_up(app: &AppWindow, state: &Arc<AppState>) {
                     });
                 });
             }
+        }
+    });
+}
+
+fn wire_preview_toggle(app: &AppWindow) {
+    app.on_toggle_preview({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_editor_preview(!app.get_editor_preview());
         }
     });
 }

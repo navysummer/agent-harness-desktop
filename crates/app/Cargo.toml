@@ -17,6 +17,7 @@ ah-kernel-pi.workspace = true
 ah-ports.workspace = true
 ah-services.workspace = true
 slint.workspace = true
+syntect.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
