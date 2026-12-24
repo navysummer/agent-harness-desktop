@@ -1,0 +1,33 @@
+// App-wide theme: single source of truth for colors, dark/light switchable.
+
+export global Theme {
+    in-out property <bool> dark: true;
+
+    // Surfaces
+    out property <color> background: dark ? #14161a : #f5f6f8;
+    out property <color> panel: dark ? #1c1f25 : #ffffff;
+    out property <color> panel-raised: dark ? #24272e : #ffffff;
+    out property <color> border: dark ? #2e323a : #e2e4e9;
+
+    // Text
+    out property <color> text: dark ? #e8eaed : #1f2328;
+    out property <color> text-dim: dark ? #9aa0a8 : #6a7280;
+
+    // Accent
+    out property <color> accent: #4c8dff;
+    out property <color> accent-soft: dark ? #243b5e : #dce9ff;
+
+    // Semantic
+    out property <color> success: #3fb96f;
+    out property <color> warning: #e2a03f;
+    out property <color> danger: #e05252;
+
+    // Nav
+    out property <color> nav-active: dark ? #2a2e36 : #eceef2;
+
+    // Type scale
+    out property <length> font-title: 20px;
+    out property <length> font-body: 14px;
+    out property <length> font-small: 12px;
+    out property <length> radius: 8px;
+}

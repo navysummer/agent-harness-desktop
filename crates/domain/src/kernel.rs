@@ -1,0 +1,81 @@
+//! Kernel identity and the unified event model adapters emit.
+
+use serde::{Deserialize, Serialize};
+
+/// Stable identifier of a kernel, e.g. `pi`, `claude-code`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct KernelId(pub String);
+
+impl KernelId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+}
+
+impl std::fmt::Display for KernelId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Lifecycle and streaming events a kernel adapter emits to the UI.
+///
+/// The model covers the *intersection* of supported kernels; per-kernel
+/// capabilities outside this set surface only when that kernel is active.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum KernelEvent {
+    /// A session started (or was resumed) with the given session id.
+    SessionStarted(String),
+    /// Incremental assistant text.
+    TextDelta(String),
+    /// Incremental thinking/reasoning output.
+    ThinkingDelta(String),
+    /// A tool invocation started.
+    ToolCallStarted {
+        id: String,
+        name: String,
+        summary: String,
+    },
+    /// A tool invocation finished, success or not.
+    ToolCallFinished {
+        id: String,
+        ok: bool,
+        output_summary: String,
+    },
+    /// A file was created/modified/deleted by the agent.
+    FileChange { path: String, kind: FileChangeKind },
+    /// The turn finished (end of one assistant response cycle).
+    TurnFinished,
+    /// The kernel process exited or errored.
+    Exited { code: Option<i32>, message: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileChangeKind {
+    Created,
+    Modified,
+    Deleted,
+}
+
+/// Result of probing whether a kernel is installed and usable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelDetection {
+    pub id: KernelId,
+    pub installed: bool,
+    pub version: Option<String>,
+    pub executable: Option<String>,
+    /// True when the kernel is known to work well on this platform/arch.
+    pub fully_supported: bool,
+}
+
+impl KernelDetection {
+    pub fn not_installed(id: KernelId) -> Self {
+        Self {
+            id,
+            installed: false,
+            version: None,
+            executable: None,
+            fully_supported: false,
+        }
+    }
+}

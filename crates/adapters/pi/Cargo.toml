@@ -1,0 +1,16 @@
+[package]
+name = "ah-kernel-pi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Kernel adapter for the Pi coding agent"
+
+[dependencies]
+ah-domain.workspace = true
+ah-ports.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,247 @@
+import { Theme } from "theme.slint";
+
+// M0 skeleton: sidebar navigation + placeholder pages.
+// Real panels land in M1 (settings/kernel/providers) and M2+ (workspace).
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+
+    height: 36px;
+    border-radius: Theme.radius;
+    background: active ? Theme.nav-active : transparent;
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.text-dim;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+
+    TouchArea {
+        clicked => root.clicked();
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Agent Harness";
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    background: Theme.background;
+
+    in-out property <string> current-page: "sessions";
+    in-out property <string> kernel-status: "内核: pi（默认）";
+
+    HorizontalLayout {
+        // ---- Sidebar ----
+        Rectangle {
+            width: 224px;
+            background: Theme.panel;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Agent Harness";
+                        font-size: Theme.font-title;
+                        font-weight: 700;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { height: 8px; }
+
+                NavItem { label: "会话"; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
+                NavItem { label: "文件"; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
+                NavItem { label: "Git"; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
+                NavItem { label: "运行"; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+
+                Rectangle { vertical-stretch: 1; }
+
+                NavItem { label: "设置"; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Rectangle {
+                        width: 28px; height: 28px;
+                        border-radius: 6px;
+                        background: Theme.panel-raised;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Text {
+                            text: Theme.dark ? "🌙" : "☀️";
+                            font-size: 14px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { Theme.dark = !Theme.dark; } }
+                    }
+                    Text {
+                        text: Theme.dark ? "深色" : "浅色";
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // ---- Main area ----
+        VerticalLayout {
+            // Page content
+            Rectangle {
+                background: Theme.background;
+
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.current-page == "sessions" ? "会话"
+                                : root.current-page == "files" ? "文件"
+                                : root.current-page == "git" ? "Git"
+                                : root.current-page == "runs" ? "运行"
+                                : "设置";
+                            font-size: Theme.font-title;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+
+                    if root.current-page == "sessions": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+                        Text {
+                            text: "M2 交付：对话工作区（流式输出、思考、工具调用、会话恢复）";
+                            color: Theme.text-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.current-page == "files": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+                        Text {
+                            text: "M3 交付：文件树 + 预览/编辑器（语法高亮、外部修改保护）";
+                            color: Theme.text-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.current-page == "git": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+                        Text {
+                            text: "M3 交付：Git 状态 / diff / 历史 / 提交";
+                            color: Theme.text-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.current-page == "runs": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+                        Text {
+                            text: "M4 交付：运行历史与 Trace 回看";
+                            color: Theme.text-dim;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.current-page == "settings": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            Text {
+                                text: "内核";
+                                font-size: Theme.font-body;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: "M1 交付：内核检测与切换（默认 pi）、供应商管理（预设模板、一键切换、连通检测）";
+                                color: Theme.text-dim;
+                                font-size: Theme.font-body;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Status bar ----
+            Rectangle {
+                height: 28px;
+                background: Theme.panel;
+                border-width: 0;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: start;
+                    spacing: 12px;
+                    Text {
+                        text: root.kernel-status;
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "未连接";
+                        color: Theme.text-dim;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

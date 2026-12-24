@@ -1,0 +1,16 @@
+[package]
+name = "ah-services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Application layer: use cases over kernel adapters and provider config"
+
+[dependencies]
+ah-domain.workspace = true
+ah-ports.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,174 @@
+//! Provider switching use case (cc-switch style): manage named profiles per
+//! kernel and activate one of them into the kernel's native config.
+
+use std::sync::Arc;
+
+use ah_domain::{Error, KernelId, KernelProviders, ProviderProfile, Result};
+use ah_ports::{ConfigStore, SecretStore};
+use tracing::instrument;
+
+pub struct ProviderService {
+    config: Arc<dyn ConfigStore>,
+    secrets: Arc<dyn SecretStore>,
+}
+
+impl ProviderService {
+    #[must_use]
+    pub fn new(config: Arc<dyn ConfigStore>, secrets: Arc<dyn SecretStore>) -> Self {
+        Self { config, secrets }
+    }
+
+    /// Lists the profiles persisted for a kernel (empty when none yet).
+    #[instrument(skip(self), name = "providers.list", fields(kernel = %kernel))]
+    pub fn list(&self, kernel: &KernelId) -> Result<KernelProviders> {
+        self.config.load_kernel_providers(kernel)
+    }
+
+    /// Adds a profile. Validation happens here, in the use case, so both the
+    /// UI and any future CLI go through the same gate.
+    #[instrument(skip(self, profile), name = "providers.add", fields(kernel = %kernel))]
+    pub fn add(&self, kernel: &KernelId, mut profile: ProviderProfile) -> Result<KernelProviders> {
+        profile.validate()?;
+        profile.api_key_ref = format!("ah/{}/{}", kernel.0, profile.id);
+        let mut set = self.config.load_kernel_providers(kernel)?;
+        if set.profiles.iter().any(|p| p.id == profile.id) {
+            return Err(Error::InvalidProfile(format!(
+                "profile id `{}` already exists for kernel `{}`",
+                profile.id, kernel
+            )));
+        }
+        set.profiles.push(profile);
+        self.config.save_kernel_providers(kernel, &set)?;
+        Ok(set)
+    }
+
+    /// cc-switch "one-click switch": exclusively activate a profile. The
+    /// caller receives the updated set; writing the kernel's native config
+    /// file (with backup) is the adapter's job and lands in M1.
+    #[instrument(skip(self), name = "providers.activate", fields(kernel = %kernel))]
+    pub fn activate(&self, kernel: &KernelId, profile_id: &str) -> Result<KernelProviders> {
+        let mut set = self.config.load_kernel_providers(kernel)?;
+        set.activate(profile_id)?;
+        self.config.save_kernel_providers(kernel, &set)?;
+        tracing::info!(kernel = %kernel, profile = %profile_id, "provider activated");
+        Ok(set)
+    }
+
+    /// Removes a profile; removing the active one leaves the kernel with no
+    /// active profile (surfaced in the UI rather than silently re-picking).
+    #[instrument(skip(self), name = "providers.remove", fields(kernel = %kernel))]
+    pub fn remove(&self, kernel: &KernelId, profile_id: &str) -> Result<KernelProviders> {
+        let mut set = self.config.load_kernel_providers(kernel)?;
+        let before = set.profiles.len();
+        set.profiles.retain(|p| p.id != profile_id);
+        if set.profiles.len() == before {
+            return Err(Error::UnknownProvider(
+                profile_id.to_string(),
+                kernel.0.clone(),
+            ));
+        }
+        let _ = self
+            .secrets
+            .delete(&format!("ah/{}/{}", kernel.0, profile_id));
+        self.config.save_kernel_providers(kernel, &set)?;
+        Ok(set)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ah_ports::{ConfigStore, SecretStore};
+
+    struct NoopSecretStore;
+
+    impl SecretStore for NoopSecretStore {
+        fn get(&self, _key_ref: &str) -> ah_domain::Result<Option<String>> {
+            Ok(None)
+        }
+        fn set(&self, _key_ref: &str, _secret: &str) -> ah_domain::Result<()> {
+            Ok(())
+        }
+        fn delete(&self, _key_ref: &str) -> ah_domain::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct MemStore(std::sync::Mutex<std::collections::HashMap<String, KernelProviders>>);
+
+    impl MemStore {
+        fn new() -> Self {
+            Self(std::sync::Mutex::new(std::collections::HashMap::new()))
+        }
+    }
+
+    impl ConfigStore for MemStore {
+        fn load_kernel_providers(&self, kernel: &KernelId) -> Result<KernelProviders> {
+            Ok(self
+                .0
+                .lock()
+                .expect("lock")
+                .get(&kernel.0)
+                .cloned()
+                .unwrap_or_else(|| KernelProviders::new(kernel.0.clone())))
+        }
+        fn save_kernel_providers(
+            &self,
+            kernel: &KernelId,
+            providers: &KernelProviders,
+        ) -> Result<()> {
+            self.0
+                .lock()
+                .expect("lock")
+                .insert(kernel.0.clone(), providers.clone());
+            Ok(())
+        }
+    }
+
+    fn service() -> ProviderService {
+        ProviderService::new(Arc::new(MemStore::new()), Arc::new(NoopSecretStore))
+    }
+
+    fn profile(id: &str) -> ProviderProfile {
+        ProviderProfile {
+            id: id.into(),
+            name: id.into(),
+            base_url: "https://api.example.com".into(),
+            api_key_ref: String::new(),
+            model: "m".into(),
+            notes: String::new(),
+            active: false,
+        }
+    }
+
+    #[test]
+    fn add_then_activate_then_remove_roundtrip() {
+        let kernel = KernelId::new("pi");
+        let svc = service();
+        svc.add(&kernel, profile("a")).expect("add a");
+        svc.add(&kernel, profile("b")).expect("add b");
+        assert!(
+            svc.add(&kernel, profile("a")).is_err(),
+            "duplicate id rejected"
+        );
+
+        let set = svc.activate(&kernel, "b").expect("activate");
+        assert_eq!(set.active().map(|p| p.id.as_str()), Some("b"));
+
+        let set = svc.remove(&kernel, "b").expect("remove");
+        assert!(
+            set.active().is_none(),
+            "removing the active profile leaves none active"
+        );
+    }
+
+    #[test]
+    fn activate_unknown_profile_fails_without_write() {
+        let kernel = KernelId::new("pi");
+        let svc = service();
+        assert!(matches!(
+            svc.activate(&kernel, "ghost"),
+            Err(Error::UnknownProvider(_, _))
+        ));
+    }
+}

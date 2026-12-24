@@ -1,0 +1,14 @@
+[package]
+name = "ah-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Domain layer: kernel events, provider profiles and pure rules"
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
