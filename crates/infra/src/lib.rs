@@ -9,6 +9,7 @@ pub mod local_file_store;
 pub mod logging;
 pub mod probe;
 pub mod secret_store;
+pub mod settings_store;
 
 pub use config_store::FsConfigStore;
 pub use fs_util::{atomic_write_with_backup, read_optional};
@@ -19,6 +20,7 @@ pub use local_file_store::LocalFileStore;
 pub use logging::init_tracing;
 pub use probe::HttpProviderProbe;
 pub use secret_store::InMemorySecretStore;
+pub use settings_store::JsonSettingsStore;
 
 /// Re-export so the composition root can initialize logging through infra
 /// without depending on tracing-subscriber directly.

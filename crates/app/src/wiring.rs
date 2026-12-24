@@ -14,6 +14,7 @@ use crate::state::AppState;
 use crate::{AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, ProviderRow, RunRow};
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
+    crate::text::apply_texts(app, &state.text());
     refresh_kernels(app, state);
     refresh_providers(app, state);
     app.set_probe_status("".into());
@@ -32,6 +33,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
     wire_runs(app, state);
+    wire_language(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -611,13 +613,14 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
         .collect();
     app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(rows))));
     app.set_chat_running(hub.is_running());
+    let texts = state.text();
     app.set_session_status(
         if hub.blocks().is_empty() {
-            "未启动"
+            texts.status_not_started
         } else if hub.is_running() {
-            "运行中…"
+            texts.status_running
         } else {
-            "空闲"
+            texts.status_idle
         }
         .into(),
     );
@@ -1019,4 +1022,28 @@ fn diff_kind(line: &str) -> &'static str {
     } else {
         "ctx"
     }
+}
+
+// --------------------------------------------------------------- language
+
+fn wire_language(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_set_language({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |language| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let language = language.to_string();
+            std::thread::spawn(move || {
+                let result = state.set_language(&language);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if result.is_ok() {
+                        crate::text::apply_texts(&app, &state.text());
+                        sync_chat(&app, &state);
+                    }
+                });
+            });
+        }
+    });
 }

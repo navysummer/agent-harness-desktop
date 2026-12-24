@@ -11,6 +11,8 @@ pub struct AppState {
     files: std::sync::Arc<ah_services::FileService>,
     git: std::sync::Arc<ah_services::GitService>,
     runs: std::sync::Arc<ah_services::RunService>,
+    settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+    texts: std::sync::RwLock<crate::text::UiTexts>,
     active_run: std::sync::Mutex<Option<u64>>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
@@ -28,14 +30,18 @@ impl AppState {
         files: std::sync::Arc<ah_services::FileService>,
         git: std::sync::Arc<ah_services::GitService>,
         runs: std::sync::Arc<ah_services::RunService>,
+        settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
         default_kernel: KernelId,
         project_dir: std::path::PathBuf,
     ) -> Self {
+        let texts = crate::text::texts_for(&settings.language());
         Self {
             kernel,
             files,
             git,
             runs,
+            settings,
+            texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
@@ -57,6 +63,20 @@ impl AppState {
     #[must_use]
     pub fn runs(&self) -> &std::sync::Arc<ah_services::RunService> {
         &self.runs
+    }
+
+    #[must_use]
+    pub fn text(&self) -> crate::text::UiTexts {
+        *self.texts.read().expect("poisoned texts")
+    }
+
+    /// Persists the language choice and switches the in-memory texts.
+    pub fn set_language(&self, language: &str) -> Result<(), String> {
+        self.settings
+            .set_language(language)
+            .map_err(|e| e.to_string())?;
+        *self.texts.write().expect("poisoned texts") = crate::text::texts_for(language);
+        Ok(())
     }
 
     /// Records a new run and makes it the active one.

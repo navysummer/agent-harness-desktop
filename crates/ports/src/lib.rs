@@ -10,6 +10,7 @@ pub mod git;
 pub mod probe;
 pub mod run;
 pub mod session;
+pub mod settings;
 pub mod store;
 
 pub use adapter::{KernelAdapter, SessionOptions};
@@ -18,4 +19,5 @@ pub use git::GitRunner;
 pub use probe::{ProbeOutcome, ProviderProbe};
 pub use run::RunJournal;
 pub use session::{KernelSession, SessionError, SessionResult};
+pub use settings::UiSettingsStore;
 pub use store::{ConfigStore, SecretStore};

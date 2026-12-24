@@ -4,6 +4,7 @@
 
 mod chat;
 mod state;
+mod text;
 mod wiring;
 
 use std::sync::Arc;
@@ -50,6 +51,9 @@ fn main() {
         project.clone(),
     ));
     let git = Arc::new(GitService::new(Arc::new(GitCli::new())));
+    let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
+        ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
+    );
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
@@ -59,6 +63,7 @@ fn main() {
         files,
         git,
         runs,
+        settings_store,
         default_kernel,
         project,
     ));

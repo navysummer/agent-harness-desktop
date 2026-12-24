@@ -1,6 +1,50 @@
 import { Theme } from "theme.slint";
 import { Button, ListView, LineEdit, ComboBox } from "std-widgets.slint";
 
+export global Texts {
+    in-out property <string> nav-sessions: "会话";
+    in-out property <string> nav-files: "文件";
+    in-out property <string> nav-git: "Git";
+    in-out property <string> nav-runs: "运行";
+    in-out property <string> nav-settings: "设置";
+    in-out property <string> page-sessions: "会话";
+    in-out property <string> page-files: "文件";
+    in-out property <string> page-git: "Git";
+    in-out property <string> page-runs: "运行";
+    in-out property <string> page-settings: "设置";
+    in-out property <string> btn-new-session: "新建会话";
+    in-out property <string> btn-abort: "中断";
+    in-out property <string> btn-resume: "恢复";
+    in-out property <string> btn-send: "发送";
+    in-out property <string> btn-up: "上级";
+    in-out property <string> btn-save: "保存";
+    in-out property <string> btn-refresh: "刷新";
+    in-out property <string> btn-stage-all: "全部暂存";
+    in-out property <string> btn-commit: "提交";
+    in-out property <string> btn-edit: "编辑";
+    in-out property <string> btn-import: "导入";
+    in-out property <string> btn-delete: "删除";
+    in-out property <string> section-changes: "变更";
+    in-out property <string> section-history: "历史";
+    in-out property <string> section-diff: "Diff";
+    in-out property <string> section-kernel: "内核";
+    in-out property <string> section-providers: "供应商";
+    in-out property <string> section-language: "语言";
+    in-out property <string> kernel-hint: "默认 pi；点击“启用”切换当前内核";
+    in-out property <string> ph-commit: "提交信息";
+    in-out property <string> ph-name: "名称";
+    in-out property <string> ph-model: "模型";
+    in-out property <string> ph-key: "API Key（存入钥匙串）";
+    in-out property <string> ph-prompt-idle: "输入消息，回车发送";
+    in-out property <string> ph-prompt-running: "运行中…（点击中断停止）";
+    in-out property <string> status-not-started: "未启动";
+    in-out property <string> status-running: "运行中…";
+    in-out property <string> status-idle: "空闲";
+    in-out property <string> editor-unopened: "未打开文件";
+    in-out property <string> lang-zh: "中文";
+    in-out property <string> lang-en: "English";
+}
+
 export struct KernelRow {
     id: string,
     name: string,
@@ -165,6 +209,9 @@ export component AppWindow inherits Window {
     in-out property <[RunRow]> run-rows;
     in-out property <string> runs-status;
     callback refresh-runs();
+
+    // Language
+    callback set-language(string);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -199,14 +246,14 @@ export component AppWindow inherits Window {
 
                 Rectangle { height: 8px; }
 
-                NavItem { label: "会话"; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
-                NavItem { label: "文件"; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
-                NavItem { label: "Git"; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
-                NavItem { label: "运行"; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+                NavItem { label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
+                NavItem { label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
+                NavItem { label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
+                NavItem { label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
-                NavItem { label: "设置"; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
+                NavItem { label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
 
                 HorizontalLayout {
                     spacing: 6px;
@@ -246,11 +293,11 @@ export component AppWindow inherits Window {
                     alignment: start;
 
                     Text {
-                        text: root.current-page == "sessions" ? "会话"
-                            : root.current-page == "files" ? "文件"
-                            : root.current-page == "git" ? "Git"
-                            : root.current-page == "runs" ? "运行"
-                            : "设置";
+                        text: root.current-page == "sessions" ? Texts.page-sessions
+                            : root.current-page == "files" ? Texts.page-files
+                            : root.current-page == "git" ? Texts.page-git
+                            : root.current-page == "runs" ? Texts.page-runs
+                            : Texts.page-settings;
                         font-size: Theme.font-title;
                         font-weight: 700;
                         color: Theme.text;
@@ -287,12 +334,12 @@ export component AppWindow inherits Window {
                                     vertical-alignment: center;
                                 }
                                 RowButton {
-                                    label: "新建会话";
+                                    label: Texts.btn-new-session;
                                     primary: true;
                                     clicked => { root.start-session(); }
                                 }
                                 RowButton {
-                                    label: "中断";
+                                    label: Texts.btn-abort;
                                     primary: false;
                                     clicked => { root.abort-session(); }
                                 }
@@ -311,7 +358,7 @@ export component AppWindow inherits Window {
                                     enabled: root.history-options.length > 0;
                                 }
                                 RowButton {
-                                    label: "恢复";
+                                    label: Texts.btn-resume;
                                     primary: false;
                                     clicked => { root.resume-session(); }
                                 }
@@ -375,12 +422,12 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 LineEdit {
                                     text <=> root.prompt-input;
-                                    placeholder-text: root.chat-running ? "运行中…（点击中断停止）" : "输入消息，回车发送";
+                                    placeholder-text: root.chat-running ? Texts.ph-prompt-running : Texts.ph-prompt-idle;
                                     accepted => { root.send-prompt(); }
                                     horizontal-stretch: 1;
                                 }
                                 RowButton {
-                                    label: "发送";
+                                    label: Texts.btn-send;
                                     primary: true;
                                     clicked => { root.send-prompt(); }
                                 }
@@ -414,7 +461,7 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         vertical-alignment: center;
                                     }
-                                    RowButton { label: "上级"; primary: false; clicked => { root.go-up(); } }
+                                    RowButton { label: Texts.btn-up; primary: false; clicked => { root.go-up(); } }
                                 }
                                 ListView {
                                     vertical-stretch: 1;
@@ -460,7 +507,7 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text {
-                                        text: root.editor-path == "" ? "未打开文件" : root.editor-path + (root.editor-dirty ? " *" : "");
+                                        text: root.editor-path == "" ? Texts.editor-unopened : root.editor-path + (root.editor-dirty ? " *" : "");
                                         font-size: Theme.font-small;
                                         color: Theme.text-dim;
                                         horizontal-stretch: 1;
@@ -468,7 +515,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                     }
                                     RowButton {
-                                        label: "保存";
+                                        label: Texts.btn-save;
                                         primary: true;
                                         clicked => { root.save-file(); }
                                     }
@@ -509,10 +556,10 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
                                 }
-                                RowButton { label: "刷新"; primary: false; clicked => { root.refresh-git(); } }
-                                RowButton { label: "全部暂存"; primary: false; clicked => { root.stage-all(); } }
+                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-git(); } }
+                                RowButton { label: Texts.btn-stage-all; primary: false; clicked => { root.stage-all(); } }
                                 RowButton {
-                                    label: "提交";
+                                    label: Texts.btn-commit;
                                     primary: true;
                                     clicked => { root.commit(); }
                                 }
@@ -526,7 +573,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     width: 340px;
                                     spacing: 8px;
-                                    Text { text: "变更"; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    Text { text: Texts.section-changes; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
                                     ListView {
                                         vertical-stretch: 2;
                                         for change in root.git-rows: Rectangle {
@@ -554,7 +601,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
-                                    Text { text: "历史"; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    Text { text: Texts.section-history; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
                                     ListView {
                                         vertical-stretch: 1;
                                         for line in root.git-log: Rectangle {
@@ -574,7 +621,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 8px;
-                                    Text { text: "Diff"; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    Text { text: Texts.section-diff; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
                                     Rectangle {
                                         vertical-stretch: 1;
                                         background: Theme.background;
@@ -594,7 +641,7 @@ export component AppWindow inherits Window {
                                     }
                                     LineEdit {
                                         text <=> root.commit-message;
-                                        placeholder-text: "提交信息";
+                                        placeholder-text: Texts.ph-commit;
                                     }
                                 }
                             }
@@ -621,7 +668,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
                                 }
-                                RowButton { label: "刷新"; primary: false; clicked => { root.refresh-runs(); } }
+                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-runs(); } }
                             }
                             ListView {
                                 vertical-stretch: 1;
@@ -677,15 +724,34 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "内核";
+                                    text: Texts.section-kernel;
                                     font-size: Theme.font-body;
                                     font-weight: 600;
                                     color: Theme.text;
                                 }
                                 Text {
-                                    text: "默认 pi；点击“启用”切换当前内核";
+                                    text: Texts.kernel-hint;
                                     font-size: Theme.font-small;
                                     color: Theme.text-dim;
+                                }
+                                Text {
+                                    text: Texts.section-language;
+                                    font-size: Theme.font-body;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    RowButton {
+                                        label: Texts.lang-zh;
+                                        primary: false;
+                                        clicked => { root.set-language("zh"); }
+                                    }
+                                    RowButton {
+                                        label: Texts.lang-en;
+                                        primary: false;
+                                        clicked => { root.set-language("en"); }
+                                    }
                                 }
                                 ListView {
                                     vertical-stretch: 1;
@@ -735,7 +801,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
 
                                 Text {
-                                    text: "供应商";
+                                    text: Texts.section-providers;
                                     font-size: Theme.font-body;
                                     font-weight: 600;
                                     color: Theme.text;
@@ -780,17 +846,17 @@ export component AppWindow inherits Window {
                                                 clicked => { root.activate-provider(provider.id); }
                                             }
                                             if !provider.native: RowButton {
-                                                label: "编辑";
+                                                label: Texts.btn-edit;
                                                 primary: false;
                                                 clicked => { root.edit-provider(provider.id); }
                                             }
                                             if provider.native: RowButton {
-                                                label: "导入";
+                                                label: Texts.btn-import;
                                                 primary: false;
                                                 clicked => { root.adopt-native-provider(provider.id); }
                                             }
                                             if !provider.native: RowButton {
-                                                label: "删除";
+                                                label: Texts.btn-delete;
                                                 primary: false;
                                                 clicked => { root.remove-provider(provider.id); }
                                             }
@@ -805,10 +871,10 @@ export component AppWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    LineEdit { text <=> root.new-name; placeholder-text: "名称"; }
+                                    LineEdit { text <=> root.new-name; placeholder-text: Texts.ph-name; }
                                     LineEdit { text <=> root.new-url; placeholder-text: "Base URL"; horizontal-stretch: 2; }
-                                    LineEdit { text <=> root.new-model; placeholder-text: "模型"; }
-                                    LineEdit { text <=> root.new-key; placeholder-text: "API Key（存入钥匙串）"; horizontal-stretch: 2; input-type: password; }
+                                    LineEdit { text <=> root.new-model; placeholder-text: Texts.ph-model; }
+                                    LineEdit { text <=> root.new-key; placeholder-text: Texts.ph-key; horizontal-stretch: 2; input-type: password; }
                                     RowButton {
                                         label: root.editing-id == "" ? "添加" : "保存修改";
                                         primary: true;
