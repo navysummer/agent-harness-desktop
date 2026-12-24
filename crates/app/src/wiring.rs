@@ -24,6 +24,8 @@ pub fn wire(app: &AppWindow, state: Arc<AppState>) {
     wire_remove_provider(app, Arc::clone(&state));
     wire_probe_provider(app, Arc::clone(&state));
     wire_add_provider(app, Arc::clone(&state));
+    wire_edit_provider(app, Arc::clone(&state));
+    wire_adopt_native(app, Arc::clone(&state));
     wire_session(app, state);
 }
 
@@ -71,6 +73,54 @@ fn wire_activate_provider(app: &AppWindow, state: Arc<AppState>) {
                             refresh_all(&app, &state);
                         }
                         Err(e) => app.set_probe_status(format!("启用失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
+    app.on_edit_provider({
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let kernel = state.current_kernel();
+            let profile = state
+                .provider_rows(&kernel)
+                .into_iter()
+                .find(|(pid, ..)| id.as_str() == pid.as_str());
+            let Some((_, name, base_url, model, _, _)) = profile else {
+                return;
+            };
+            app.set_editing_id(id.clone());
+            app.set_new_name(name.into());
+            app.set_new_url(base_url.into());
+            app.set_new_model(model.into());
+            app.set_new_key("".into());
+            app.set_probe_status(format!("正在编辑 {id}，改完点“保存修改”").into());
+        }
+    });
+}
+
+fn wire_adopt_native(app: &AppWindow, state: Arc<AppState>) {
+    app.on_adopt_native_provider({
+        let weak = app.as_weak();
+        move |id| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            let native_id = id.to_string();
+            std::thread::spawn(move || {
+                let result = state.kernel().adopt_native_provider(&kernel, &native_id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(_) => {
+                            app.set_probe_status("已导入，可编辑后启用".into());
+                            refresh_all(&app, &state);
+                        }
+                        Err(e) => app.set_probe_status(format!("导入失败：{e}").into()),
                     }
                 });
             });
@@ -173,7 +223,8 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                             app.set_new_url("".into());
                             app.set_new_model("".into());
                             app.set_new_key("".into());
-                            app.set_probe_status("已添加".into());
+                            app.set_editing_id("".into());
+                            app.set_probe_status("已保存".into());
                             refresh_providers(&app, &state);
                         }
                         Err(e) => app.set_probe_status(format!("添加失败：{e}").into()),
@@ -203,12 +254,13 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
     let rows: Vec<ProviderRow> = state
         .provider_rows(&kernel)
         .into_iter()
-        .map(|(id, name, base_url, model, active)| ProviderRow {
+        .map(|(id, name, base_url, model, active, native)| ProviderRow {
             id: id.into(),
             name: name.into(),
             base_url: base_url.into(),
             model: model.into(),
             active,
+            native,
             probe: String::new().into(),
         })
         .collect();

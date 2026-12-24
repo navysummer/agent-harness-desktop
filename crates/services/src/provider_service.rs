@@ -52,6 +52,32 @@ impl ProviderService {
         Ok(set)
     }
 
+    /// Updates an existing profile in place (same id); a non-empty
+    /// `api_key` rotates the keyring secret.
+    #[instrument(skip(self, api_key), name = "providers.update", fields(kernel = %kernel))]
+    pub fn update(
+        &self,
+        kernel: &KernelId,
+        mut profile: ProviderProfile,
+        api_key: Option<&str>,
+    ) -> Result<KernelProviders> {
+        profile.validate()?;
+        profile.api_key_ref = format!("ah/{}/{}", kernel.0, profile.id);
+        if api_key.is_some_and(|key| !key.trim().is_empty()) {
+            self.secrets
+                .set(&profile.api_key_ref, api_key.expect("checked above"))?;
+        }
+        let mut set = self.config.load_kernel_providers(kernel)?;
+        let position = set
+            .profiles
+            .iter()
+            .position(|p| p.id == profile.id)
+            .ok_or_else(|| Error::UnknownProvider(profile.id.clone(), kernel.0.clone()))?;
+        set.profiles[position] = profile;
+        self.config.save_kernel_providers(kernel, &set)?;
+        Ok(set)
+    }
+
     /// cc-switch "one-click switch": exclusively activate a profile. The
     /// caller receives the updated set; writing the kernel's native config
     /// file (with backup) is the adapter's job and lands in M1.

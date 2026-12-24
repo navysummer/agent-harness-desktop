@@ -117,6 +117,18 @@ mod tests {
         ) -> Vec<(String, String)> {
             Vec::new()
         }
+        fn read_providers(&self) -> ah_domain::Result<Vec<ah_domain::ProviderProfile>> {
+            Ok(Vec::new())
+        }
+        fn activate_native_provider(
+            &self,
+            _provider_key: &str,
+            _model: &str,
+        ) -> ah_domain::Result<()> {
+            Err(ah_domain::Error::UnknownKernel(
+                "fake: no native activation".into(),
+            ))
+        }
     }
 
     #[test]

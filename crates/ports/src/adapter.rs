@@ -46,4 +46,13 @@ pub trait KernelAdapter: Send + Sync {
     /// kernels that support environment references must not write it in
     /// plaintext.
     fn activate_provider(&self, profile: &ProviderProfile, api_key: Option<&str>) -> Result<()>;
+
+    /// Reads the providers the user already configured in this kernel's
+    /// native config. Returned profiles carry `native:`-prefixed ids and are
+    /// shown alongside the app's own profiles (never persisted by the app).
+    fn read_providers(&self) -> Result<Vec<ProviderProfile>>;
+
+    /// Switches the kernel's default to a provider that already exists in
+    /// its native config (no rewrite of the provider entry itself).
+    fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()>;
 }

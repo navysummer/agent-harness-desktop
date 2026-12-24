@@ -14,6 +14,7 @@ export struct ProviderRow {
     base-url: string,
     model: string,
     active: bool,
+    native: bool, // mirror of the kernel's own config; read-only until adopted
     probe: string,
 }
 
@@ -88,6 +89,7 @@ export component AppWindow inherits Window {
     in-out property <[KernelRow]> kernels;
     in-out property <[ProviderRow]> providers;
     in-out property <string> probe-status;
+    in-out property <string> editing-id; // non-empty: the form edits this profile
     in-out property <string> new-name;
     in-out property <string> new-url;
     in-out property <string> new-model;
@@ -98,6 +100,8 @@ export component AppWindow inherits Window {
     callback remove-provider(string);
     callback probe-provider(string);
     callback add-provider();
+    callback edit-provider(string);
+    callback adopt-native-provider(string);
 
     // ---- Chat workspace ----
     in-out property <[ChatBlock]> chat-blocks;
@@ -433,7 +437,7 @@ export component AppWindow inherits Window {
                                                 HorizontalLayout {
                                                     spacing: 6px;
                                                     Text {
-                                                        text: provider.name + (provider.active ? "  ●" : "");
+                                                        text: provider.name + (provider.active ? "  ●" : "") + (provider.native ? "  (原生)" : "");
                                                         font-size: Theme.font-body;
                                                         color: Theme.text;
                                                         font-weight: provider.active ? 700 : 400;
@@ -451,12 +455,17 @@ export component AppWindow inherits Window {
                                                 primary: !provider.active;
                                                 clicked => { root.activate-provider(provider.id); }
                                             }
-                                            RowButton {
-                                                label: "检测";
+                                            if !provider.native: RowButton {
+                                                label: "编辑";
                                                 primary: false;
-                                                clicked => { root.probe-provider(provider.id); }
+                                                clicked => { root.edit-provider(provider.id); }
                                             }
-                                            RowButton {
+                                            if provider.native: RowButton {
+                                                label: "导入";
+                                                primary: false;
+                                                clicked => { root.adopt-native-provider(provider.id); }
+                                            }
+                                            if !provider.native: RowButton {
                                                 label: "删除";
                                                 primary: false;
                                                 clicked => { root.remove-provider(provider.id); }
@@ -476,7 +485,11 @@ export component AppWindow inherits Window {
                                     LineEdit { text <=> root.new-url; placeholder-text: "Base URL"; horizontal-stretch: 2; }
                                     LineEdit { text <=> root.new-model; placeholder-text: "模型"; }
                                     LineEdit { text <=> root.new-key; placeholder-text: "API Key（存入钥匙串）"; horizontal-stretch: 2; input-type: password; }
-                                    RowButton { label: "添加"; primary: true; clicked => { root.add-provider(); } }
+                                    RowButton {
+                                        label: root.editing-id == "" ? "添加" : "保存修改";
+                                        primary: true;
+                                        clicked => { root.add-provider(); }
+                                    }
                                 }
                             }
                         }

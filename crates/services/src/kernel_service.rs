@@ -107,6 +107,87 @@ impl KernelService {
         self.providers.list(kernel)
     }
 
+    /// Stored profiles merged with the ones the user configured directly in
+    /// the kernel's native config (`native:`-prefixed ids, app never
+    /// persists those). Native entries come last, active first inside each
+    /// group.
+    #[must_use]
+    pub fn list_providers_merged(&self, kernel: &KernelId) -> Vec<ProviderProfile> {
+        let mut merged = self
+            .providers
+            .list(kernel)
+            .map_or_else(|_| Vec::new(), |set| set.profiles);
+        if let Some(native) = self
+            .registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .and_then(|adapter| adapter.read_providers().ok())
+        {
+            for profile in native {
+                if !merged.iter().any(|p| p.id == profile.id) {
+                    merged.push(profile);
+                }
+            }
+        }
+        merged
+    }
+
+    /// cc-switch style "import": copies a native provider entry into the
+    /// app's own store so it becomes editable and switches through the
+    /// app-managed writer. The native entry stays in the kernel config.
+    pub fn adopt_native_provider(
+        &self,
+        kernel: &KernelId,
+        native_id: &str,
+    ) -> Result<KernelProviders> {
+        let Some(native_key) = native_id.strip_prefix("native:") else {
+            return Err(ah_domain::Error::UnknownProvider(
+                native_id.to_string(),
+                kernel.0.clone(),
+            ));
+        };
+        let adapter = self
+            .registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?;
+        let native = adapter
+            .read_providers()?
+            .into_iter()
+            .find(|p| p.id == native_id)
+            .ok_or_else(|| {
+                ah_domain::Error::UnknownProvider(native_id.to_string(), kernel.0.clone())
+            })?;
+        let profile = ProviderProfile {
+            id: native_key.to_owned(),
+            name: native.name,
+            base_url: native.base_url,
+            api_key_ref: String::new(),
+            model: native.model,
+            notes: "导入自原生配置".into(),
+            active: false,
+        };
+        self.providers.add(kernel, profile, None)
+    }
+
+    /// Updates a stored profile in place; native entries are read-only
+    /// mirrors of the kernel config and reject updates here.
+    pub fn update_provider(
+        &self,
+        kernel: &KernelId,
+        profile: ProviderProfile,
+        api_key: Option<&str>,
+    ) -> Result<KernelProviders> {
+        if profile.id.starts_with("native:") {
+            return Err(ah_domain::Error::InvalidProfile(
+                "原生供应商条目请在内核自己的配置中编辑".into(),
+            ));
+        }
+        self.providers.update(kernel, profile, api_key)
+    }
+
     pub fn remove_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<KernelProviders> {
         self.providers.remove(kernel, profile_id)
     }
@@ -119,6 +200,23 @@ impl KernelService {
         kernel: &KernelId,
         profile_id: &str,
     ) -> Result<KernelProviders> {
+        if let Some(native_key) = profile_id.strip_prefix("native:") {
+            // Existing native provider: only flip the kernel's default.
+            let adapter = self
+                .registry
+                .read()
+                .expect("poisoned registry")
+                .get(kernel)
+                .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?;
+            let model = adapter
+                .read_providers()?
+                .into_iter()
+                .find(|p| p.id == profile_id)
+                .map_or_else(String::new, |p| p.model);
+            adapter.activate_native_provider(native_key, &model)?;
+            tracing::info!(kernel = %kernel, provider = %native_key, "native provider activated");
+            return self.providers.list(kernel);
+        }
         let set = self.providers.activate(kernel, profile_id)?;
         let adapter = self
             .registry

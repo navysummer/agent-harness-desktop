@@ -66,13 +66,15 @@ impl AppState {
             .collect()
     }
 
-    /// `(id, name, base_url, model, is_active)` per provider profile.
+    /// `(id, name, base_url, model, is_active, native)` per provider
+    /// profile — stored entries merged with the kernel's native config.
     #[must_use]
-    pub fn provider_rows(&self, kernel: &KernelId) -> Vec<(String, String, String, String, bool)> {
-        let Ok(set) = self.kernel.list_providers(kernel) else {
-            return Vec::new();
-        };
-        set.profiles
+    pub fn provider_rows(
+        &self,
+        kernel: &KernelId,
+    ) -> Vec<(String, String, String, String, bool, bool)> {
+        self.kernel
+            .list_providers_merged(kernel)
             .iter()
             .map(|p: &ProviderProfile| {
                 (
@@ -81,6 +83,7 @@ impl AppState {
                     p.base_url.clone(),
                     p.model.clone(),
                     p.active,
+                    p.id.starts_with("native:"),
                 )
             })
             .collect()

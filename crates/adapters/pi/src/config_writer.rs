@@ -269,3 +269,168 @@ mod tests {
         );
     }
 }
+
+/// Reads providers the user configured directly in Pi's `models.json`.
+/// Ids are prefixed with `native:` so callers can tell them from profiles
+/// the app itself stores; the active one is marked from `settings.json`.
+#[must_use]
+pub fn read_providers(agent_dir: &std::path::Path) -> Vec<ProviderProfile> {
+    let models_path = agent_dir.join("models.json");
+    let settings_path = agent_dir.join("settings.json");
+    let Ok(bytes) = std::fs::read(&models_path) else {
+        return Vec::new();
+    };
+    let Ok(root) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        tracing::warn!(
+            "{} is not valid JSON; skipping native providers",
+            models_path.display()
+        );
+        return Vec::new();
+    };
+    let default_provider = std::fs::read(&settings_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|s| {
+            s.get("defaultProvider")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        });
+
+    let Some(providers) = root.get("providers").and_then(|p| p.as_object()) else {
+        return Vec::new();
+    };
+    let mut profiles = Vec::new();
+    for (key, entry) in providers {
+        let base_url = entry
+            .get("baseUrl")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let models = entry.get("models").and_then(|m| m.as_array());
+        let model = models
+            .and_then(|m| m.first())
+            .and_then(|m| m.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let model_count = models.map_or(0, std::vec::Vec::len);
+        let notes = if model_count > 1 {
+            format!("原生配置 · {model_count} 个模型")
+        } else {
+            "原生配置".to_owned()
+        };
+        profiles.push(ProviderProfile {
+            id: format!("native:{key}"),
+            name: key.clone(),
+            base_url,
+            api_key_ref: String::new(),
+            model,
+            notes,
+            active: default_provider.as_deref() == Some(key.as_str()),
+        });
+    }
+    profiles.sort_by(|a, b| b.active.cmp(&a.active).then_with(|| a.name.cmp(&b.name)));
+    profiles
+}
+
+/// Switches Pi's default to a provider that already exists in its native
+/// config: only `settings.json` key fields change (ADR-0003).
+pub fn activate_existing(
+    agent_dir: &std::path::Path,
+    provider_key: &str,
+    model: &str,
+) -> Result<()> {
+    let path = agent_dir.join("settings.json");
+    let raw = ah_infra::read_optional(&path)
+        .map_err(|e| Error::Storage(format!("reading {}: {e}", path.display())))?;
+    let mut root: serde_json::Value = match raw {
+        Some(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
+        None => serde_json::json!({}),
+    };
+    let object = root.as_object_mut().ok_or_else(|| {
+        Error::InvalidProfile(format!("{}: expected a JSON object", path.display()))
+    })?;
+    object.insert(
+        "defaultProvider".into(),
+        serde_json::Value::String(provider_key.to_owned()),
+    );
+    if !model.is_empty() {
+        object.insert(
+            "defaultModel".into(),
+            serde_json::Value::String(model.to_owned()),
+        );
+    }
+    let bytes = serde_json::to_vec_pretty(&root)
+        .map_err(|e| Error::Storage(format!("serializing settings.json: {e}")))?;
+    ah_infra::atomic_write_with_backup(&path, &bytes)
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+
+    #[test]
+    fn read_providers_lists_native_entries_with_active_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("models.json"),
+            br#"{"providers":{
+                "sensenova":{"baseUrl":"https://token.sensenova.cn/v1","api":"openai-completions","apiKey":"!security ...","models":[{"id":"m1"},{"id":"m2"}]},
+                "fm":{"baseUrl":"https://fm.example/v1","apiKey":"$KEY","models":[{"id":"free-model"}]}
+            }}"#,
+        )
+        .expect("seed models.json");
+        std::fs::write(
+            dir.path().join("settings.json"),
+            br#"{"defaultProvider":"fm","defaultModel":"free-model"}"#,
+        )
+        .expect("seed settings.json");
+
+        let profiles = read_providers(dir.path());
+        assert_eq!(profiles.len(), 2);
+        assert!(profiles[0].active, "active provider sorts first");
+        assert_eq!(profiles[0].id, "native:fm");
+        assert_eq!(profiles[0].model, "free-model");
+        let sensenova = profiles
+            .iter()
+            .find(|p| p.name == "sensenova")
+            .expect("sensenova");
+        assert!(!sensenova.active);
+        assert_eq!(sensenova.model, "m1");
+        assert!(
+            sensenova.notes.contains('2'),
+            "multi-model note mentions count"
+        );
+        assert!(sensenova.id.starts_with("native:"));
+    }
+
+    #[test]
+    fn read_providers_tolerates_missing_or_broken_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(read_providers(dir.path()).len(), 0);
+        std::fs::write(dir.path().join("models.json"), b"not json").expect("seed");
+        assert_eq!(read_providers(dir.path()).len(), 0);
+    }
+
+    #[test]
+    fn activate_existing_touches_only_key_fields() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("settings.json"),
+            br#"{"theme":"dark","defaultProvider":"old","defaultThinkingLevel":"high"}"#,
+        )
+        .expect("seed");
+        activate_existing(dir.path(), "sensenova", "m2").expect("activate");
+        let settings: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).expect("read"))
+                .expect("json");
+        assert_eq!(settings["defaultProvider"], "sensenova");
+        assert_eq!(settings["defaultModel"], "m2");
+        assert_eq!(settings["theme"], "dark", "unrelated keys preserved");
+        assert_eq!(settings["defaultThinkingLevel"], "high");
+        // models.json untouched
+        assert!(!dir.path().join("models.json").exists());
+    }
+}

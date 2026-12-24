@@ -133,6 +133,14 @@ impl KernelAdapter for PiKernelAdapter {
     fn session_env(&self, profile: &ProviderProfile, api_key: &str) -> Vec<(String, String)> {
         vec![(provider_env_name(&profile.id), api_key.to_owned())]
     }
+
+    fn read_providers(&self) -> Result<Vec<ProviderProfile>> {
+        Ok(config_writer::read_providers(&self.agent_dir))
+    }
+
+    fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()> {
+        config_writer::activate_existing(&self.agent_dir, provider_key, model)
+    }
 }
 
 #[cfg(test)]
