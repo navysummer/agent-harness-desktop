@@ -21,6 +21,7 @@ slint::include_modules!();
 
 fn main() {
     init_tracing();
+    install_panic_hook();
 
     // -- composition root wiring --
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -95,3 +96,30 @@ fn config_root() -> std::path::PathBuf {
 #[cfg(test)]
 #[allow(unused_imports)]
 use ah_infra::InMemorySecretStore as _;
+
+/// Writes panics to `<config root>/panic.log` (M5) so crashes survive the
+/// window closing; the previous hook still runs for stdio output.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or_else(|_| "unknown".to_owned(), |d| d.as_secs().to_string());
+        let location = info
+            .location()
+            .map_or_else(|| "unknown".to_owned(), std::panic::Location::to_string);
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown panic payload".to_owned());
+        let entry = format!("[{stamp}] panic at {location}: {message}\n");
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(config_root().join("panic.log"))
+            .and_then(|mut file| std::io::Write::write_all(&mut file, entry.as_bytes()));
+        previous(info);
+    }));
+}

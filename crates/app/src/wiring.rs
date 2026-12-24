@@ -11,7 +11,7 @@ use ah_domain::KernelId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
-use crate::{AppWindow, ChatBlock, FileRow, GitRow, KernelRow, ProviderRow, RunRow};
+use crate::{AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, ProviderRow, RunRow};
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     refresh_kernels(app, state);
@@ -789,25 +789,7 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
-    app.on_show_diff({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move |path| {
-            let state = Arc::clone(&state);
-            let weak = weak.clone();
-            let path = path.to_string();
-            std::thread::spawn(move || {
-                let diff = state.git().diff(&state.project_dir, Some(&path));
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(app) = weak.upgrade() else { return };
-                    match diff {
-                        Ok(text) => app.set_git_diff(text.into()),
-                        Err(e) => app.set_git_status_text(format!("diff 失败：{e}").into()),
-                    }
-                });
-            });
-        }
-    });
+    wire_show_diff(app, state);
     app.on_stage_file({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -985,4 +967,56 @@ fn humantime_millis(ms: u64) -> String {
         shifted_year
     };
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
+fn wire_show_diff(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_show_diff({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let path = path.to_string();
+            std::thread::spawn(move || {
+                let diff = state
+                    .git()
+                    .diff(&state.project_dir, Some(&path))
+                    .map(|text| {
+                        text.lines()
+                            .map(|line| DiffRow {
+                                kind: diff_kind(line).into(),
+                                line: line.into(),
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match diff {
+                        Ok(rows) => {
+                            app.set_git_diff_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        }
+                        Err(e) => app.set_git_status_text(format!("diff 失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Classifies a diff line for coloring: add / del / meta / context.
+fn diff_kind(line: &str) -> &'static str {
+    if line.starts_with("+++")
+        || line.starts_with("---")
+        || line.starts_with("diff ")
+        || line.starts_with("index ")
+        || line.starts_with("@@")
+    {
+        "meta"
+    } else if line.starts_with('+') {
+        "add"
+    } else if line.starts_with('-') {
+        "del"
+    } else {
+        "ctx"
+    }
 }

@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS: universal .app (zip) built from two native runs
+          - { os: macos-latest, target: aarch64-apple-darwin, native: true, bundle: app }
+          - { os: macos-latest, target: x86_64-apple-darwin, native: true, bundle: app }
+          # Windows x64 zip (NSIS/ARM64 packaging tracked in M5 follow-up)
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, native: true, bundle: zip }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, native: false, bundle: none }
+          # Linux native packages
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, native: true, bundle: deb }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-gnu, native: false, bundle: none }
+          - { os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, native: false, bundle: none }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install cross toolchains (Linux non-native)
+        if: ${{ !matrix.native && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          if [ "${{ matrix.target }}" = "aarch64-unknown-linux-gnu" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          else
+            sudo apt-get install -y gcc-arm-linux-gnueabihf
+            echo "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build (native)
+        if: matrix.native
+        run: cargo build --release --workspace
+
+      - name: Build (cross)
+        if: ${{ !matrix.native }}
+        run: cargo build --release --workspace --target ${{ matrix.target }}
+
+      - name: Bundle .app (zip)
+        if: matrix.bundle == 'app'
+        run: |
+          mkdir -p "AgentHarness.app/Contents/MacOS"
+          cp target/release/agent-harness "AgentHarness.app/Contents/MacOS/"
+          cat > AgentHarness.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>AgentHarness</string>
+            <key>CFBundleExecutable</key><string>agent-harness</string>
+            <key>CFBundleIdentifier</key><string>io.github.navysummer.agent-harness</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+          zip -r agent-harness-${{ matrix.target }}.zip AgentHarness.app
+
+      - name: Bundle zip (Windows)
+        if: matrix.bundle == 'zip'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path target/release/agent-harness.exe `
+            -DestinationPath agent-harness-${{ matrix.target }}.zip
+
+      - name: Bundle deb (Linux x64)
+        if: matrix.bundle == 'deb'
+        run: |
+          mkdir -p pkg/DEBIAN pkg/usr/local/bin
+          cp target/release/agent-harness pkg/usr/local/bin/
+          VERSION="${GITHUB_REF_NAME#v}"
+          printf 'Package: agent-harness\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: navysummer\nDescription: Cross-platform agent desktop harness\n' "$VERSION" > pkg/DEBIAN/control
+          dpkg-deb --build pkg agent-harness-${{ matrix.target }}.deb
+
+      - name: Stage raw binary (cross)
+        if: matrix.bundle == 'none'
+        run: |
+          mkdir -p out
+          cp target/${{ matrix.target }}/release/agent-harness out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-harness-${{ matrix.target }}
+          path: |
+            agent-harness-*.zip
+            agent-harness-*.deb
+            out/*
+          if-no-files-found: error
