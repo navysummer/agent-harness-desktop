@@ -1,7 +1,7 @@
 //! UI-facing application state: owns the kernel service and renders its
 //! snapshots into plain data the Slint layer maps onto its models.
 
-use ah_domain::{KernelDetection, KernelId, ProviderProfile};
+use ah_domain::{KernelDetection, KernelId, ProviderProfile, SessionSummary};
 use ah_services::KernelService;
 
 use crate::chat::ChatHub;
@@ -13,6 +13,9 @@ pub struct AppState {
     pub chat: std::sync::Mutex<ChatHub>,
     /// Working directory sessions run in (a project picker arrives in M3).
     pub project_dir: std::path::PathBuf,
+    /// Persisted sessions of the current kernel for `project_dir`, newest
+    /// first; index-mapped to the history combo box.
+    sessions: std::sync::RwLock<Vec<SessionSummary>>,
 }
 
 impl AppState {
@@ -26,7 +29,34 @@ impl AppState {
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir,
+            sessions: std::sync::RwLock::new(Vec::new()),
         }
+    }
+
+    /// Reloads the persisted-session list for the current kernel.
+    pub fn refresh_sessions(&self) {
+        let list = self.kernel.list_sessions(&self.project_dir);
+        *self.sessions.write().expect("poisoned sessions") = list;
+    }
+
+    /// `(label, file)` pairs for the history combo box.
+    #[must_use]
+    pub fn history_rows(&self) -> Vec<(String, std::path::PathBuf)> {
+        self.sessions
+            .read()
+            .expect("poisoned sessions")
+            .iter()
+            .map(|s| (history_label(&s.started_at, &s.title), s.file.clone()))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn session_file_at(&self, index: usize) -> Option<std::path::PathBuf> {
+        self.sessions
+            .read()
+            .expect("poisoned sessions")
+            .get(index)
+            .map(|s| s.file.clone())
     }
 
     #[must_use]
@@ -110,5 +140,16 @@ impl AppState {
         } else {
             format!("内核: {current} · {}", installed.join(", "))
         }
+    }
+}
+
+/// `MM-DD HH:MM · title` for the history combo box; falls back to the raw
+/// timestamp when parsing fails.
+fn history_label(started_at: &str, title: &str) -> String {
+    let stamp = started_at.get(..16).unwrap_or(started_at).replace('T', " ");
+    if title.is_empty() {
+        stamp
+    } else {
+        format!("{stamp} · {title}")
     }
 }

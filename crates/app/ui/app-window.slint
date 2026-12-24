@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Button, ListView, LineEdit } from "std-widgets.slint";
+import { Button, ListView, LineEdit, ComboBox } from "std-widgets.slint";
 
 export struct KernelRow {
     id: string,
@@ -113,6 +113,16 @@ export component AppWindow inherits Window {
     callback start-session();
     callback send-prompt();
     callback abort-session();
+    callback resume-session();
+    callback model-selected();
+    callback thinking-selected();
+
+    in-out property <[string]> history-options;
+    in-out property <int> history-index;
+    in-out property <[string]> model-options;
+    in-out property <int> model-index;
+    in-out property <[string]> thinking-options: ["off", "minimal", "low", "medium", "high"];
+    in-out property <int> thinking-index: 2;
 
     HorizontalLayout {
         // ---- Sidebar ----
@@ -233,6 +243,39 @@ export component AppWindow inherits Window {
                                     label: "中断";
                                     primary: false;
                                     clicked => { root.abort-session(); }
+                                }
+                            }
+
+                            // History + model controls
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-bottom: 10px;
+                                spacing: 8px;
+                                ComboBox {
+                                    min-width: 220px;
+                                    model: root.history-options;
+                                    current-index <=> root.history-index;
+                                    enabled: root.history-options.length > 0;
+                                }
+                                RowButton {
+                                    label: "恢复";
+                                    primary: false;
+                                    clicked => { root.resume-session(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                ComboBox {
+                                    min-width: 200px;
+                                    model: root.model-options;
+                                    current-index <=> root.model-index;
+                                    enabled: root.model-options.length > 0;
+                                    selected => { root.model-selected(); }
+                                }
+                                ComboBox {
+                                    model: root.thinking-options;
+                                    current-index <=> root.thinking-index;
+                                    enabled: root.chat-running;
+                                    selected => { root.thinking-selected(); }
                                 }
                             }
 

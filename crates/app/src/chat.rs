@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ah_domain::KernelEvent;
+use ah_domain::{KernelEvent, KernelState, ModelInfo};
 use ah_ports::KernelSession;
 use ah_services::KernelService;
 
@@ -163,15 +163,41 @@ impl ChatHub {
         }
     }
 
-    /// Starts a session on the active kernel. The previous session (if any)
-    /// is shut down first.
-    pub fn start(&mut self, service: &KernelService, cwd: &Path) -> Result<(), String> {
+    /// Starts a session on the active kernel, optionally resuming a
+    /// persisted session file. The previous session (if any) is shut down
+    /// first.
+    pub fn start(
+        &mut self,
+        service: &KernelService,
+        cwd: &Path,
+        resume: Option<&Path>,
+    ) -> Result<(), String> {
         self.receiver = None;
         self.controller.stop();
-        let rx = self.controller.start(service, cwd)?;
+        let rx = self.controller.start(service, cwd, resume)?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
         Ok(())
+    }
+
+    /// Live session snapshot; `None` when no session is running.
+    #[must_use]
+    pub fn request_state(&self) -> Option<KernelState> {
+        self.controller.request_state().ok()
+    }
+
+    /// Models the running kernel offers; empty on error.
+    #[must_use]
+    pub fn available_models(&self) -> Vec<ModelInfo> {
+        self.controller.available_models().unwrap_or_default()
+    }
+
+    pub fn set_model(&self, provider: &str, model_id: &str) -> Result<(), String> {
+        self.controller.set_model(provider, model_id)
+    }
+
+    pub fn set_thinking(&self, level: &str) -> Result<(), String> {
+        self.controller.set_thinking_level(level)
     }
 
     pub fn prompt(&mut self, text: &str) -> Result<(), String> {
@@ -230,8 +256,11 @@ impl SessionController {
         &mut self,
         service: &KernelService,
         cwd: &Path,
+        resume: Option<&Path>,
     ) -> Result<std::sync::mpsc::Receiver<KernelEvent>, String> {
-        let (_kernel, session) = service.start_session(cwd).map_err(|e| e.to_string())?;
+        let (_kernel, session) = service
+            .start_session(cwd, resume.map(Path::to_path_buf))
+            .map_err(|e| e.to_string())?;
         // Subscribe before the first prompt so no early event is missed.
         let receiver = session.subscribe().map_err(|e| e.to_string())?;
         self.session = Some(session);
@@ -262,6 +291,36 @@ impl SessionController {
 
     fn is_active(&self) -> bool {
         self.session.is_some()
+    }
+
+    fn request_state(&self) -> Result<KernelState, String> {
+        match &self.session {
+            Some(session) => session.request_state().map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn available_models(&self) -> Result<Vec<ModelInfo>, String> {
+        match &self.session {
+            Some(session) => session.available_models().map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn set_model(&self, provider: &str, model_id: &str) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session
+                .set_model(provider, model_id)
+                .map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn set_thinking_level(&self, level: &str) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session.set_thinking_level(level).map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
     }
 }
 

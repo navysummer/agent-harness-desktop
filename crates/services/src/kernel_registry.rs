@@ -129,6 +129,12 @@ mod tests {
                 "fake: no native activation".into(),
             ))
         }
+        fn list_sessions(
+            &self,
+            _cwd: &std::path::Path,
+        ) -> ah_domain::Result<Vec<ah_domain::SessionSummary>> {
+            Ok(Vec::new())
+        }
     }
 
     #[test]

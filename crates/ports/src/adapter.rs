@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result};
+use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result, SessionSummary};
 
 use crate::session::KernelSession;
 
@@ -18,6 +18,8 @@ use crate::session::KernelSession;
 pub struct SessionOptions {
     pub cwd: PathBuf,
     pub extra_env: Vec<(String, String)>,
+    /// Resume this persisted session instead of starting ephemeral.
+    pub resume: Option<PathBuf>,
 }
 
 pub trait KernelAdapter: Send + Sync {
@@ -55,4 +57,7 @@ pub trait KernelAdapter: Send + Sync {
     /// Switches the kernel's default to a provider that already exists in
     /// its native config (no rewrite of the provider entry itself).
     fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()>;
+
+    /// Lists this kernel's persisted sessions for `cwd`, newest first.
+    fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>>;
 }

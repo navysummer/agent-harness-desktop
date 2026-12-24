@@ -5,5 +5,7 @@ pub mod kernel;
 pub mod provider;
 
 pub use error::{Error, Result};
-pub use kernel::{FileChangeKind, KernelDetection, KernelEvent, KernelId};
+pub use kernel::{
+    FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
+};
 pub use provider::{KernelProviders, ProviderProfile};

@@ -2,19 +2,21 @@
 //! unified event model.
 //!
 //! Threading model (see architecture.md): the kernel process runs on the
-//! injected tokio runtime; the control side is synchronous and non-blocking;
-//! events cross to the UI world over `std::sync::mpsc` receivers.
+//! injected tokio runtime; the control side is synchronous — commands are
+//! fire-and-forget, typed requests block on their response record (callers
+//! stay off the UI thread); events cross to the UI world over
+//! `std::sync::mpsc` receivers.
 
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use ah_domain::KernelEvent;
+use ah_domain::{KernelEvent, KernelState, ModelInfo};
 use ah_ports::{KernelSession, SessionError, SessionResult};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::{instrument, warn};
 
 use crate::protocol::{map_event, parse_line};
@@ -28,7 +30,31 @@ enum Outbound {
 
 type Subs = Arc<std::sync::Mutex<Vec<mpsc::UnboundedSender<KernelEvent>>>>;
 type ChildSlot = Arc<tokio::sync::Mutex<tokio::process::Child>>;
+type Pending =
+    Arc<std::sync::Mutex<std::collections::HashMap<String, oneshot::Sender<CommandResponse>>>>;
 
+/// The `response` record for one correlated command.
+#[derive(Debug, Clone)]
+struct CommandResponse {
+    success: bool,
+    error: Option<String>,
+    data: serde_json::Value,
+}
+
+impl CommandResponse {
+    fn data_or_fail(self, command: &str) -> SessionResult<serde_json::Value> {
+        if self.success {
+            Ok(self.data)
+        } else {
+            Err(SessionError::CommandRejected(
+                self.error
+                    .unwrap_or_else(|| format!("command `{command}` failed")),
+            ))
+        }
+    }
+}
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 pub struct RpcSession {
@@ -37,6 +63,8 @@ pub struct RpcSession {
     subs: Subs,
     child: ChildSlot,
     closed: Arc<AtomicBool>,
+    request_ids: AtomicU64,
+    pending: Pending,
 }
 
 impl RpcSession {
@@ -64,6 +92,7 @@ impl RpcSession {
         let (exit_tx, exit_rx) = mpsc::unbounded_channel::<KernelEvent>();
         let subs: Subs = Arc::new(std::sync::Mutex::new(Vec::new()));
         let child: ChildSlot = Arc::new(tokio::sync::Mutex::new(child));
+        let pending: Pending = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
 
         spawn_stdin_writer(&runtime, stdin, rx, event_tx.clone());
         spawn_stdout_reader(
@@ -73,6 +102,7 @@ impl RpcSession {
             Arc::clone(&child),
             event_tx,
             exit_tx,
+            Arc::clone(&pending),
         );
         spawn_stderr_logger(&runtime, stderr);
 
@@ -82,6 +112,8 @@ impl RpcSession {
             subs,
             child,
             closed: Arc::new(AtomicBool::new(false)),
+            request_ids: AtomicU64::new(1),
+            pending,
         };
         // Reader-side and exit events fan out to whoever subscribes.
         session.fanout(event_rx);
@@ -106,6 +138,53 @@ impl RpcSession {
         self.tx
             .send(Outbound::Raw(line))
             .map_err(|_| SessionError::Closed)
+    }
+
+    /// Sends one correlated command and awaits its `response` record.
+    /// Blocking (up to [`REQUEST_TIMEOUT`]); callers must stay off the UI
+    /// thread and off the tokio runtime.
+    fn request(
+        &self,
+        mut command: serde_json::Value,
+        name: &str,
+    ) -> SessionResult<serde_json::Value> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(SessionError::Closed);
+        }
+        let id = format!("req-{}", self.request_ids.fetch_add(1, Ordering::SeqCst));
+        command["id"] = serde_json::Value::String(id.clone());
+        let (tx, rx) = oneshot::channel();
+        self.pending_insert(&id, tx);
+        if self.send_line(command.to_string()).is_err() {
+            self.pending_remove(&id);
+            return Err(SessionError::Closed);
+        }
+        let waited = self
+            .runtime
+            .block_on(async { tokio::time::timeout(REQUEST_TIMEOUT, rx).await });
+        self.pending_remove(&id);
+        match waited {
+            Ok(Ok(response)) => response.data_or_fail(name),
+            Ok(Err(_)) => Err(SessionError::Closed),
+            Err(_) => Err(SessionError::Transport(format!(
+                "kernel did not answer `{name}` within {}s",
+                REQUEST_TIMEOUT.as_secs()
+            ))),
+        }
+    }
+
+    fn pending_insert(&self, id: &str, tx: oneshot::Sender<CommandResponse>) {
+        self.pending
+            .lock()
+            .expect("poisoned pending map")
+            .insert(id.to_owned(), tx);
+    }
+
+    fn pending_remove(&self, id: &str) {
+        self.pending
+            .lock()
+            .expect("poisoned pending map")
+            .remove(id);
     }
 }
 
@@ -139,8 +218,8 @@ fn spawn_stdin_writer(
     mut rx: mpsc::UnboundedReceiver<Outbound>,
     event_tx: mpsc::UnboundedSender<KernelEvent>,
 ) {
-    // Commands are fire-and-forget; failures surface as Error events (the
-    // response record carries them).
+    // Commands are fire-and-forget here; correlated requests resolve through
+    // the pending map when the reader sees their response record.
     runtime.spawn(async move {
         while let Some(outbound) = rx.recv().await {
             match outbound {
@@ -172,6 +251,7 @@ fn spawn_stdout_reader(
     child: ChildSlot,
     fallback: mpsc::UnboundedSender<KernelEvent>,
     exit_tx: mpsc::UnboundedSender<KernelEvent>,
+    pending: Pending,
 ) {
     runtime.spawn(async move {
         let reader = BufReader::new(stdout);
@@ -181,7 +261,7 @@ fn spawn_stdout_reader(
             tokio::select! {
                 line = lines.next_line() => {
                     match line {
-                        Ok(Some(line)) => handle_line(&line, &subs, &fallback),
+                        Ok(Some(line)) => handle_line(&line, &subs, &fallback, &pending),
                         Ok(None) => break,
                         Err(e) => {
                             warn!("kernel stdout read error: {e}");
@@ -218,18 +298,34 @@ fn spawn_stderr_logger(runtime: &tokio::runtime::Handle, stderr: tokio::process:
     });
 }
 
-fn handle_line(line: &str, subs: &Subs, fallback: &mpsc::UnboundedSender<KernelEvent>) {
+fn handle_line(
+    line: &str,
+    subs: &Subs,
+    fallback: &mpsc::UnboundedSender<KernelEvent>,
+    pending: &Pending,
+) {
     let Some(record) = parse_line(line) else {
         tracing::trace!(target: "kernel_rpc", "skipped record: {line}");
         return;
     };
     match record {
         crate::protocol::RpcRecord::Response {
+            id,
             command,
             success,
             error,
-            ..
         } => {
+            if let Some(waiter) = id
+                .as_ref()
+                .and_then(|id| pending.lock().expect("poisoned pending map").remove(id))
+            {
+                let _ = waiter.send(CommandResponse {
+                    success,
+                    error,
+                    data: serde_json::Value::Null,
+                });
+                return;
+            }
             if !success {
                 let message = error.unwrap_or_else(|| format!("command `{command}` failed"));
                 broadcast(subs, &KernelEvent::Error { message });
@@ -252,11 +348,16 @@ fn broadcast(subs: &Subs, event: &KernelEvent) -> bool {
     !subs.is_empty()
 }
 
+/// Extracts a string field from a JSON object, tolerating absence.
+fn string_field(value: &serde_json::Value, key: &str) -> Option<String> {
+    value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+}
+
 impl KernelSession for RpcSession {
     #[instrument(skip(self, message), name = "session.prompt")]
     fn prompt(&self, message: String) -> SessionResult<()> {
         let command = serde_json::json!({
-            "id": format!("req-{}", next_request_id()),
+            "id": format!("req-{}", self.request_ids.fetch_add(1, Ordering::SeqCst)),
             "type": "prompt",
             "message": message,
         });
@@ -276,6 +377,67 @@ impl KernelSession for RpcSession {
             "modelId": model_id,
         });
         self.send_line(command.to_string())
+    }
+
+    #[instrument(skip(self), name = "session.request_state")]
+    fn request_state(&self) -> SessionResult<KernelState> {
+        let data = self.request(serde_json::json!({ "type": "get_state" }), "get_state")?;
+        let model = data.get("model").map(|m| {
+            format!(
+                "{}/{}",
+                m.get("provider")
+                    .and_then(|p| p.as_str())
+                    .unwrap_or_default(),
+                m.get("id").and_then(|i| i.as_str()).unwrap_or_default()
+            )
+        });
+        Ok(KernelState {
+            session_id: string_field(&data, "sessionId"),
+            session_file: string_field(&data, "sessionFile"),
+            model,
+            thinking_level: string_field(&data, "thinkingLevel"),
+            is_streaming: data
+                .get("isStreaming")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        })
+    }
+
+    #[instrument(skip(self), name = "session.available_models")]
+    fn available_models(&self) -> SessionResult<Vec<ModelInfo>> {
+        let data = self.request(
+            serde_json::json!({ "type": "get_available_models" }),
+            "get_available_models",
+        )?;
+        let empty = Vec::new();
+        let models = data
+            .get("models")
+            .and_then(|m| m.as_array())
+            .unwrap_or(&empty);
+        Ok(models
+            .iter()
+            .map(|m| ModelInfo {
+                provider: string_field(m, "provider").unwrap_or_default(),
+                model_id: string_field(m, "id").unwrap_or_default(),
+                name: string_field(m, "name").unwrap_or_default(),
+            })
+            .filter(|m| !m.model_id.is_empty())
+            .collect())
+    }
+
+    #[instrument(skip(self), name = "session.set_thinking_level")]
+    fn set_thinking_level(&self, level: &str) -> SessionResult<()> {
+        self.request(
+            serde_json::json!({ "type": "set_thinking_level", "level": level }),
+            "set_thinking_level",
+        )
+        .map(|_| ())
+    }
+
+    #[instrument(skip(self), name = "session.new_session")]
+    fn new_session(&self) -> SessionResult<()> {
+        self.request(serde_json::json!({ "type": "new_session" }), "new_session")
+            .map(|_| ())
     }
 
     fn subscribe(&self) -> SessionResult<std::sync::mpsc::Receiver<KernelEvent>> {
@@ -308,10 +470,4 @@ impl KernelSession for RpcSession {
             let _ = guard.kill().await;
         });
     }
-}
-
-fn next_request_id() -> u64 {
-    use std::sync::atomic::AtomicU64;
-    static COUNTER: AtomicU64 = AtomicU64::new(1);
-    COUNTER.fetch_add(1, Ordering::SeqCst)
 }

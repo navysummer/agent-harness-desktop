@@ -1,6 +1,6 @@
 //! Port: one live kernel session — the control side of an adapter's process.
 
-use ah_domain::KernelEvent;
+use ah_domain::{KernelEvent, KernelState, ModelInfo};
 
 /// Errors surfaced by the control side of a session. Transport failures are
 /// reported here; agent-level failures arrive as [`KernelEvent::Exited`] and
@@ -34,6 +34,19 @@ pub trait KernelSession: Send {
 
     /// Switch the model inside the running session.
     fn set_model(&self, provider: &str, model_id: &str) -> SessionResult<()>;
+
+    /// Query the live session state. **Blocking** (waits up to a few seconds
+    /// for the kernel's response): call from a non-UI thread.
+    fn request_state(&self) -> SessionResult<KernelState>;
+
+    /// List the models the kernel currently offers. **Blocking**.
+    fn available_models(&self) -> SessionResult<Vec<ModelInfo>>;
+
+    /// Set the thinking level inside the running session. **Blocking**.
+    fn set_thinking_level(&self, level: &str) -> SessionResult<()>;
+
+    /// Start a fresh session in the running process. **Blocking**.
+    fn new_session(&self) -> SessionResult<()>;
 
     /// Receive the event stream. Multiple subscriptions receive all events
     /// (fan-out), enabling a trace recorder to run beside the UI.

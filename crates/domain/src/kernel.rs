@@ -59,6 +59,34 @@ pub enum FileChangeKind {
     Deleted,
 }
 
+/// A persisted session of this kernel (app-facing summary).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    pub id: String,
+    pub file: std::path::PathBuf,
+    pub started_at: String,
+    /// First user message text, truncated; empty when unavailable.
+    pub title: String,
+}
+
+/// Snapshot of the live session state (RPC `get_state`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct KernelState {
+    pub session_id: Option<String>,
+    pub session_file: Option<String>,
+    pub model: Option<String>,
+    pub thinking_level: Option<String>,
+    pub is_streaming: bool,
+}
+
+/// One selectable model of the current kernel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelInfo {
+    pub provider: String,
+    pub model_id: String,
+    pub name: String,
+}
+
 /// Result of probing whether a kernel is installed and usable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelDetection {

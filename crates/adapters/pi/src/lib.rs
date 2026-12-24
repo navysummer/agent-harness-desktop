@@ -9,10 +9,11 @@
 mod config_writer;
 mod protocol;
 mod session;
+mod sessions;
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result};
+use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result, SessionSummary};
 use ah_ports::{KernelAdapter, KernelSession, SessionOptions};
 use tracing::instrument;
 
@@ -140,6 +141,10 @@ impl KernelAdapter for PiKernelAdapter {
 
     fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()> {
         config_writer::activate_existing(&self.agent_dir, provider_key, model)
+    }
+
+    fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>> {
+        Ok(sessions::list_sessions(&self.agent_dir, cwd))
     }
 }
 

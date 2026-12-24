@@ -8,25 +8,189 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ah_domain::KernelId;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
 use crate::{AppWindow, ChatBlock, KernelRow, ProviderRow};
 
-pub fn wire(app: &AppWindow, state: Arc<AppState>) {
-    refresh_kernels(app, &state);
-    refresh_providers(app, &state);
+pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_kernels(app, state);
+    refresh_providers(app, state);
     app.set_probe_status("".into());
     app.set_kernel_status(state.status_line().into());
 
-    wire_switch_kernel(app, Arc::clone(&state));
-    wire_activate_provider(app, Arc::clone(&state));
-    wire_remove_provider(app, Arc::clone(&state));
-    wire_probe_provider(app, Arc::clone(&state));
-    wire_add_provider(app, Arc::clone(&state));
-    wire_edit_provider(app, Arc::clone(&state));
-    wire_adopt_native(app, Arc::clone(&state));
-    wire_session(app, state);
+    wire_switch_kernel(app, Arc::clone(state));
+    wire_activate_provider(app, Arc::clone(state));
+    wire_remove_provider(app, Arc::clone(state));
+    wire_probe_provider(app, Arc::clone(state));
+    wire_add_provider(app, Arc::clone(state));
+    wire_edit_provider(app, Arc::clone(state));
+    wire_adopt_native(app, Arc::clone(state));
+    wire_session(app, Arc::clone(state));
+    wire_session_history(app, Arc::clone(state));
+    wire_model_controls(app, state);
+    state.refresh_sessions();
+    {
+        let labels: Vec<slint::SharedString> = state
+            .history_rows()
+            .into_iter()
+            .map(|(l, _)| l.into())
+            .collect();
+        app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+    }
+}
+
+fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
+    app.on_resume_session({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let index = app.get_history_index();
+            let Some(file) = state.session_file_at(usize::try_from(index).unwrap_or(usize::MAX))
+            else {
+                app.set_session_status("没有可恢复的会话".into());
+                return;
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => {
+                        hub.start(state.kernel(), &state.project_dir, Some(file.as_path()))
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                finish_session_start(state, weak, result);
+            });
+        }
+    });
+}
+
+fn wire_model_controls(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_model_selected({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let index = app.get_model_index();
+            let options = app.get_model_options();
+            let model = usize::try_from(index)
+                .ok()
+                .filter(|i| *i < options.row_count())
+                .and_then(|i| options.row_data(i))
+                .map(|value| value.to_string());
+            let Some(model) = model else { return };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let (provider, id) = model.split_once('/').unwrap_or(("", model.as_str()));
+                let result = match state.chat.lock() {
+                    Ok(hub) => hub.set_model(provider, id),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = result {
+                        app.set_session_status(format!("切换模型失败：{e}").into());
+                    }
+                });
+            });
+        }
+    });
+    app.on_thinking_selected({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let index = app.get_thinking_index();
+            let options = app.get_thinking_options();
+            let level = usize::try_from(index)
+                .ok()
+                .filter(|i| *i < options.row_count())
+                .and_then(|i| options.row_data(i))
+                .map(|value| value.to_string());
+            let Some(level) = level else { return };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(hub) => hub.set_thinking(level.as_str()),
+                    Err(e) => Err(e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = result {
+                        app.set_session_status(format!("设置思考等级失败：{e}").into());
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Shared finish for start/resume: refresh status, models and history.
+fn finish_session_start(
+    state: Arc<AppState>,
+    weak: slint::Weak<AppWindow>,
+    result: Result<(), String>,
+) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Err(e) = &result {
+            app.set_session_status(format!("启动失败：{e}").into());
+        }
+        sync_chat(&app, &state);
+        // Models + history load on a second thread to keep the UI snappy.
+        let state = Arc::clone(&state);
+        let weak = app.as_weak();
+        std::thread::spawn(move || {
+            let (models, current, thinking) = match state.chat.lock() {
+                Ok(hub) => (
+                    hub.available_models(),
+                    hub.request_state().and_then(|s| s.model),
+                    hub.request_state().and_then(|s| s.thinking_level),
+                ),
+                Err(_) => (Vec::new(), None, None),
+            };
+            state.refresh_sessions();
+            let history = state.history_rows();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                let options: Vec<slint::SharedString> = models
+                    .iter()
+                    .map(|m| {
+                        if m.name.is_empty() {
+                            format!("{}/{}", m.provider, m.model_id)
+                        } else {
+                            m.name.clone()
+                        }
+                        .into()
+                    })
+                    .collect();
+                app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+                if let Some(current) = current {
+                    let all = app.get_model_options();
+                    let index = (0..all.row_count())
+                        .find(|i| all.row_data(*i).is_some_and(|v| v == current))
+                        .and_then(|i| i32::try_from(i).ok())
+                        .unwrap_or(-1);
+                    app.set_model_index(index);
+                }
+                if let Some(level) = thinking {
+                    let opts = app.get_thinking_options();
+                    let index = (0..opts.row_count())
+                        .find(|i| opts.row_data(*i).is_some_and(|v| v == level))
+                        .and_then(|i| i32::try_from(i).ok())
+                        .unwrap_or(-1);
+                    app.set_thinking_index(index);
+                }
+                let labels: Vec<slint::SharedString> =
+                    history.into_iter().map(|(label, _)| label.into()).collect();
+                app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+                app.set_history_index(0);
+            });
+        });
+    });
 }
 
 fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
@@ -291,16 +455,10 @@ fn wire_start_session(app: &AppWindow, state: Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir),
+                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir, None),
                     Err(e) => Err(e.to_string()),
                 };
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(app) = weak.upgrade() else { return };
-                    if let Err(e) = &result {
-                        app.set_session_status(format!("启动失败：{e}").into());
-                    }
-                    sync_chat(&app, &state);
-                });
+                finish_session_start(state, weak, result);
             });
         }
     });

@@ -42,7 +42,7 @@ fn main() {
     let app_state = Arc::new(AppState::new(kernel_service, default_kernel, project_dir()));
 
     let app = AppWindow::new().expect("failed to create main window");
-    wiring::wire(&app, Arc::clone(&app_state));
+    wiring::wire(&app, &app_state);
     app.run().expect("Slint event loop exited unexpectedly");
 }
 

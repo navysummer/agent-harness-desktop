@@ -47,6 +47,7 @@ impl KernelService {
     pub fn start_session(
         &self,
         cwd: &std::path::Path,
+        resume: Option<std::path::PathBuf>,
     ) -> Result<(KernelId, Box<dyn ah_ports::KernelSession>)> {
         let adapter = self
             .active()
@@ -55,10 +56,19 @@ impl KernelService {
         let options = ah_ports::SessionOptions {
             cwd: cwd.to_path_buf(),
             extra_env: self.session_env(&id),
+            resume,
         };
         let session = adapter.start_session(&options)?;
         tracing::info!(kernel = %id, cwd = %cwd.display(), "session started");
         Ok((id, session))
+    }
+
+    /// Persisted sessions of the active kernel for `cwd`, newest first.
+    #[must_use]
+    pub fn list_sessions(&self, cwd: &std::path::Path) -> Vec<ah_domain::SessionSummary> {
+        self.active().map_or_else(Vec::new, |adapter| {
+            adapter.list_sessions(cwd).unwrap_or_default()
+        })
     }
 
     #[must_use]
