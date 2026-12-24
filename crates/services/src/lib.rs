@@ -6,9 +6,11 @@ pub mod git_service;
 pub mod kernel_registry;
 pub mod kernel_service;
 pub mod provider_service;
+pub mod run_service;
 
 pub use file_service::FileService;
 pub use git_service::GitService;
 pub use kernel_registry::KernelRegistry;
 pub use kernel_service::KernelService;
 pub use provider_service::ProviderService;
+pub use run_service::RunService;

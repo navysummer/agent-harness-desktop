@@ -10,6 +10,8 @@ pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
     files: std::sync::Arc<ah_services::FileService>,
     git: std::sync::Arc<ah_services::GitService>,
+    runs: std::sync::Arc<ah_services::RunService>,
+    active_run: std::sync::Mutex<Option<u64>>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
@@ -25,6 +27,7 @@ impl AppState {
         kernel: std::sync::Arc<KernelService>,
         files: std::sync::Arc<ah_services::FileService>,
         git: std::sync::Arc<ah_services::GitService>,
+        runs: std::sync::Arc<ah_services::RunService>,
         default_kernel: KernelId,
         project_dir: std::path::PathBuf,
     ) -> Self {
@@ -32,6 +35,8 @@ impl AppState {
             kernel,
             files,
             git,
+            runs,
+            active_run: std::sync::Mutex::new(None),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir,
@@ -47,6 +52,28 @@ impl AppState {
     #[must_use]
     pub fn git(&self) -> &std::sync::Arc<ah_services::GitService> {
         &self.git
+    }
+
+    #[must_use]
+    pub fn runs(&self) -> &std::sync::Arc<ah_services::RunService> {
+        &self.runs
+    }
+
+    /// Records a new run and makes it the active one.
+    pub fn start_run(&self, kernel: &str) -> Option<u64> {
+        let id = self.runs.start_run(kernel, &self.project_dir, None).ok()?;
+        *self.active_run.lock().ok()? = Some(id);
+        Some(id)
+    }
+
+    #[must_use]
+    pub fn active_run_id(&self) -> Option<u64> {
+        *self.active_run.lock().ok()?
+    }
+
+    /// Takes the active run id out (so a run is finished at most once).
+    pub fn take_active_run(&self) -> Option<u64> {
+        self.active_run.lock().ok()?.take()
     }
 
     /// Reloads the persisted-session list for the current kernel.

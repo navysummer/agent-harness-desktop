@@ -30,6 +30,12 @@ export struct GitRow {
     staged: bool,
 }
 
+export struct RunRow {
+    started: string,
+    status: string,
+    detail: string,
+}
+
 export struct ChatBlock {
     kind: string, // "user" | "assistant" | "thinking" | "tool" | "error"
     text: string,
@@ -149,6 +155,11 @@ export component AppWindow inherits Window {
     callback stage-file(string);
     callback stage-all();
     callback commit();
+
+    // Runs page
+    in-out property <[RunRow]> run-rows;
+    in-out property <string> runs-status;
+    callback refresh-runs();
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -584,11 +595,55 @@ export component AppWindow inherits Window {
                         border-width: 1px;
                         border-color: Theme.border;
                         vertical-stretch: 1;
-                        Text {
-                            text: "M4 交付：运行历史与 Trace 回看";
-                            color: Theme.text-dim;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.runs-status;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                RowButton { label: "刷新"; primary: false; clicked => { root.refresh-runs(); } }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for run in root.run-rows: Rectangle {
+                                    height: 34px;
+                                    border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 10px;
+                                        Text {
+                                            text: run.started;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: run.status;
+                                            font-size: Theme.font-small;
+                                            font-weight: 600;
+                                            color: run.status == "失败" ? Theme.danger : run.status == "运行中" ? Theme.warning : Theme.success;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: run.detail;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 

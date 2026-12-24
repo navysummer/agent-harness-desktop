@@ -33,6 +33,8 @@ pub struct ChatViewModel {
     open_assistant: Option<usize>,
     open_thinking: Option<usize>,
     tool_blocks: HashMap<String, usize>,
+    turn_error: Option<String>,
+    turn_finished: bool,
 }
 
 impl ChatViewModel {
@@ -45,6 +47,8 @@ impl ChatViewModel {
         // A new user message closes any open streaming blocks.
         self.open_assistant = None;
         self.open_thinking = None;
+        self.turn_error = None;
+        self.turn_finished = false;
         self.blocks.push(ChatBlockData {
             kind: BlockKind::User,
             text: text.to_owned(),
@@ -82,6 +86,7 @@ impl ChatViewModel {
                 }
             }
             KernelEvent::Error { message } => {
+                self.turn_error = Some(message.clone());
                 self.blocks.push(ChatBlockData {
                     kind: BlockKind::Error,
                     text: message.clone(),
@@ -89,6 +94,7 @@ impl ChatViewModel {
             }
             KernelEvent::TurnFinished => {
                 self.running = false;
+                self.turn_finished = true;
             }
             KernelEvent::Exited { code, .. } => {
                 self.running = false;
@@ -142,6 +148,16 @@ impl ChatViewModel {
     #[must_use]
     pub fn blocks(&self) -> &[ChatBlockData] {
         &self.blocks
+    }
+
+    /// Consumes the completed-turn outcome recorded since the last user
+    /// prompt: `(ok, error message)`. `None` while a turn is still open.
+    pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
+        if !self.turn_finished {
+            return None;
+        }
+        self.turn_finished = false;
+        Some((self.turn_error.is_none(), self.turn_error.take()))
     }
 }
 
@@ -234,6 +250,10 @@ impl ChatHub {
     #[must_use]
     pub fn is_running(&self) -> bool {
         self.vm.is_running() || self.controller.is_active()
+    }
+
+    pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
+        self.vm.take_turn_outcome()
     }
 
     #[must_use]

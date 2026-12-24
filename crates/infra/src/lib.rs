@@ -3,6 +3,7 @@
 pub mod config_store;
 pub mod fs_util;
 pub mod git_cli;
+pub mod jsonl_run_journal;
 pub mod keyring_store;
 pub mod local_file_store;
 pub mod logging;
@@ -12,6 +13,7 @@ pub mod secret_store;
 pub use config_store::FsConfigStore;
 pub use fs_util::{atomic_write_with_backup, read_optional};
 pub use git_cli::GitCli;
+pub use jsonl_run_journal::JsonlRunJournal;
 pub use keyring_store::KeyringSecretStore;
 pub use local_file_store::LocalFileStore;
 pub use logging::init_tracing;

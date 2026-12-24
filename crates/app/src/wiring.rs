@@ -11,7 +11,7 @@ use ah_domain::KernelId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
-use crate::{AppWindow, ChatBlock, FileRow, GitRow, KernelRow, ProviderRow};
+use crate::{AppWindow, ChatBlock, FileRow, GitRow, KernelRow, ProviderRow, RunRow};
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     refresh_kernels(app, state);
@@ -31,6 +31,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
+    wire_runs(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -90,6 +91,15 @@ fn wire_model_controls(app: &AppWindow, state: &Arc<AppState>) {
                     Ok(hub) => hub.set_model(provider, id),
                     Err(e) => Err(e.to_string()),
                 };
+                if result.is_ok() {
+                    let state2 = Arc::clone(&state);
+                    let model = model.clone();
+                    std::thread::spawn(move || {
+                        if let Some(id) = state2.active_run_id() {
+                            let _ = state2.runs().set_model(id, &model);
+                        }
+                    });
+                }
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = result {
@@ -491,6 +501,9 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                     Ok(mut hub) => hub.prompt(text.as_str()),
                     Err(e) => Err(e.to_string()),
                 };
+                if result.is_ok() {
+                    state.start_run(state.current_kernel().0.as_str());
+                }
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = &result {
@@ -514,6 +527,15 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
                     Ok(hub) => hub.abort(),
                     Err(e) => Err(e.to_string()),
                 };
+                let state2 = Arc::clone(&state);
+                std::thread::spawn(move || {
+                    if let Some(id) = state2.take_active_run() {
+                        let _ =
+                            state2
+                                .runs()
+                                .finish_run(id, ah_domain::RunStatus::Interrupted, None);
+                    }
+                });
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = &result {
@@ -544,7 +566,31 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
             std::time::Duration::from_millis(60),
             move || {
                 let Some(app) = weak.upgrade() else { return };
-                let changed = state.chat.lock().is_ok_and(|mut hub| hub.poll());
+                let outcome = state
+                    .chat
+                    .lock()
+                    .ok()
+                    .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
+                let changed = outcome.is_some();
+                if let Some((ok, message)) = outcome {
+                    let state = Arc::clone(&state);
+                    std::thread::spawn(move || {
+                        let _ = state.take_active_run().is_some_and(|id| {
+                            state
+                                .runs()
+                                .finish_run(
+                                    id,
+                                    if ok {
+                                        ah_domain::RunStatus::Ok
+                                    } else {
+                                        ah_domain::RunStatus::Failed
+                                    },
+                                    message,
+                                )
+                                .is_ok()
+                        });
+                    });
+                }
                 if changed {
                     sync_chat(&app, &state);
                 }
@@ -866,4 +912,77 @@ fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
         }
         (Err(e), _) | (_, Err(e)) => app.set_git_status_text(format!("git 失败：{e}").into()),
     }
+}
+
+// ------------------------------------------------------------------ runs page
+
+fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_runs_status("".into());
+    app.on_refresh_runs({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let records = state.runs().recent(50);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let rows: Vec<RunRow> = records
+                        .iter()
+                        .rev()
+                        .map(|r| {
+                            let started = humantime_millis(r.started_at);
+                            let detail = format!(
+                                "{} · {}{}",
+                                r.kernel,
+                                r.cwd,
+                                r.message
+                                    .as_ref()
+                                    .map_or(String::new(), |m| format!(" · {m}"))
+                            );
+                            RunRow {
+                                started: started.into(),
+                                status: r.status_label().into(),
+                                detail: detail.into(),
+                            }
+                        })
+                        .collect();
+                    let count = rows.len();
+                    app.set_run_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    app.set_runs_status(format!("最近 {count} 条运行记录").into());
+                });
+            });
+        }
+    });
+}
+
+/// Formats a millisecond epoch as a compact UTC timestamp string.
+fn humantime_millis(ms: u64) -> String {
+    const DAY_SECS: u64 = 24 * 60 * 60;
+    let secs = ms / 1000;
+    let day_secs = secs % DAY_SECS;
+    let days = secs / DAY_SECS;
+    let (hour, minute, second) = (day_secs / 3600, (day_secs % 3600) / 60, day_secs % 60);
+    // Days since epoch -> civil date (Howard Hinnant's algorithm).
+    let shifted_days = days + 719_468;
+    let era = shifted_days / 146_097;
+    let day_of_era = shifted_days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let shifted_year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = if month <= 2 {
+        shifted_year + 1
+    } else {
+        shifted_year
+    };
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }

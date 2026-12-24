@@ -12,7 +12,9 @@ use ah_infra::{
     FsConfigStore, GitCli, HttpProviderProbe, KeyringSecretStore, LocalFileStore, init_tracing,
 };
 use ah_kernel_pi::PiKernelAdapter;
-use ah_services::{FileService, GitService, KernelRegistry, KernelService, ProviderService};
+use ah_services::{
+    FileService, GitService, KernelRegistry, KernelService, ProviderService, RunService,
+};
 use state::AppState;
 
 slint::include_modules!();
@@ -47,10 +49,15 @@ fn main() {
         project.clone(),
     ));
     let git = Arc::new(GitService::new(Arc::new(GitCli::new())));
+    let run_journal_path = config_root().join("runs.jsonl");
+    let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
+        run_journal_path,
+    ))));
     let app_state = Arc::new(AppState::new(
         kernel_service,
         files,
         git,
+        runs,
         default_kernel,
         project,
     ));

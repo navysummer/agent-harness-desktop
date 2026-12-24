@@ -5,6 +5,7 @@ pub mod fs;
 pub mod git;
 pub mod kernel;
 pub mod provider;
+pub mod run;
 
 pub use error::{Error, Result};
 pub use fs::FileEntry;
@@ -13,3 +14,4 @@ pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };
 pub use provider::{KernelProviders, ProviderProfile};
+pub use run::{RunRecord, RunStatus};
