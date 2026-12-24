@@ -8,6 +8,8 @@ use crate::chat::ChatHub;
 
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
+    files: std::sync::Arc<ah_services::FileService>,
+    git: std::sync::Arc<ah_services::GitService>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
@@ -21,16 +23,30 @@ pub struct AppState {
 impl AppState {
     pub fn new(
         kernel: std::sync::Arc<KernelService>,
+        files: std::sync::Arc<ah_services::FileService>,
+        git: std::sync::Arc<ah_services::GitService>,
         default_kernel: KernelId,
         project_dir: std::path::PathBuf,
     ) -> Self {
         Self {
             kernel,
+            files,
+            git,
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir,
             sessions: std::sync::RwLock::new(Vec::new()),
         }
+    }
+
+    #[must_use]
+    pub fn files(&self) -> &std::sync::Arc<ah_services::FileService> {
+        &self.files
+    }
+
+    #[must_use]
+    pub fn git(&self) -> &std::sync::Arc<ah_services::GitService> {
+        &self.git
     }
 
     /// Reloads the persisted-session list for the current kernel.

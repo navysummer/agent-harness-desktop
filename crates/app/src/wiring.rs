@@ -11,7 +11,7 @@ use ah_domain::KernelId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
-use crate::{AppWindow, ChatBlock, KernelRow, ProviderRow};
+use crate::{AppWindow, ChatBlock, FileRow, GitRow, KernelRow, ProviderRow};
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     refresh_kernels(app, state);
@@ -29,6 +29,8 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_session(app, Arc::clone(state));
     wire_session_history(app, Arc::clone(state));
     wire_model_controls(app, state);
+    wire_files(app, Arc::clone(state));
+    wire_git(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -582,5 +584,286 @@ fn chat_kind_name(kind: crate::chat::BlockKind) -> &'static str {
         crate::chat::BlockKind::Thinking => "thinking",
         crate::chat::BlockKind::Tool => "tool",
         crate::chat::BlockKind::Error => "error",
+    }
+}
+
+// ---------------------------------------------------------------- files page
+
+fn file_row(entry: &ah_domain::FileEntry) -> FileRow {
+    FileRow {
+        name: entry.name.clone().into(),
+        path: entry.path.display().to_string().into(),
+        is_dir: entry.is_dir,
+    }
+}
+
+fn wire_files(app: &AppWindow, state: Arc<AppState>) {
+    app.set_current_dir(state.project_dir.display().to_string().into());
+    app.set_files_status("".into());
+    wire_open_entry(app, &state);
+    wire_go_up(app, &state);
+    wire_save_file(app, state);
+}
+
+fn wire_open_entry(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_open_entry({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let path = path.to_string();
+            std::thread::spawn(move || {
+                let opened = state.files().list_dir(&path).map(|entries| {
+                    (
+                        true,
+                        entries.iter().map(file_row).collect::<Vec<_>>(),
+                        path.clone(),
+                    )
+                });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Ok((_, rows, dir)) = opened {
+                        app.set_file_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        app.set_current_dir(dir.into());
+                        app.set_files_status("".into());
+                    } else {
+                        // Not a directory: try to open it as a text file.
+                        open_text_file(&app, &state, &path);
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Second chance for a non-directory entry: load it into the editor.
+fn open_text_file(app: &AppWindow, state: &Arc<AppState>, path: &str) {
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let read = state.files().read_text(&path).map_err(|e| e.to_string());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            if let Ok(text) = read {
+                app.set_editor_path(path.into());
+                app.set_editor_text(text.into());
+                app.set_editor_dirty(false);
+                app.set_files_status("".into());
+            } else {
+                app.set_files_status("打开失败：文件不可读".into());
+            }
+        });
+    });
+}
+
+fn wire_go_up(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_go_up({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let current = app.get_current_dir().to_string();
+            let root = state.project_dir.display().to_string();
+            let parent = std::path::Path::new(&current)
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or(current.clone());
+            if parent.starts_with(&root) {
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                std::thread::spawn(move || {
+                    let rows = state
+                        .files()
+                        .list_dir(&parent)
+                        .map(|entries| entries.iter().map(file_row).collect::<Vec<_>>());
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(app) = weak.upgrade() else { return };
+                        if let Ok(rows) = rows {
+                            app.set_file_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            app.set_current_dir(parent.into());
+                        } else {
+                            app.set_files_status("打开失败：目录不可读".into());
+                        }
+                    });
+                });
+            }
+        }
+    });
+}
+
+fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
+    app.on_save_file({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let path = app.get_editor_path().to_string();
+            if path.is_empty() {
+                return;
+            }
+            let content = app.get_editor_text().to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.files().write_text(&path, &content);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_editor_dirty(false);
+                            app.set_files_status(format!("已保存 {path}").into());
+                            if state.git().is_repo(&state.project_dir) {
+                                refresh_git_view(&app, &state);
+                            }
+                        }
+                        Err(e) => app.set_files_status(format!("保存失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+// ------------------------------------------------------------------- git page
+
+fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_commit_message("".into());
+    app.on_refresh_git({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    refresh_git_view(&app, &state);
+                });
+            });
+        }
+    });
+    app.on_show_diff({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let path = path.to_string();
+            std::thread::spawn(move || {
+                let diff = state.git().diff(&state.project_dir, Some(&path));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match diff {
+                        Ok(text) => app.set_git_diff(text.into()),
+                        Err(e) => app.set_git_status_text(format!("diff 失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+    app.on_stage_file({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let path = path.to_string();
+            std::thread::spawn(move || {
+                let result = state.git().stage(&state.project_dir, &[&path]);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => refresh_git_view(&app, &state),
+                        Err(e) => app.set_git_status_text(format!("暂存失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+    app.on_stage_all({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.git().stage(&state.project_dir, &["."]);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => refresh_git_view(&app, &state),
+                        Err(e) => app.set_git_status_text(format!("暂存失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+    app.on_commit({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let message = app.get_commit_message().trim().to_string();
+            if message.is_empty() {
+                app.set_git_status_text("提交信息不能为空".into());
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.git().commit(&state.project_dir, &message);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(hash) => {
+                            app.set_commit_message("".into());
+                            app.set_git_status_text(format!("已提交 {hash}").into());
+                            refresh_git_view(&app, &state);
+                        }
+                        Err(e) => app.set_git_status_text(format!("提交失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
+    let repo = &state.project_dir;
+    if !state.git().is_repo(repo) {
+        app.set_is_git_repo(false);
+        app.set_git_status_text("当前目录不是 Git 仓库".into());
+        app.set_git_rows(ModelRc::default());
+        app.set_git_log(ModelRc::default());
+        return;
+    }
+    app.set_is_git_repo(true);
+    let changes = state.git().status(repo);
+    let log = state.git().log(repo, 20);
+    match (changes, log) {
+        (Ok(changes), Ok(log)) => {
+            let rows: Vec<GitRow> = changes
+                .iter()
+                .map(|c| GitRow {
+                    path: c.path.clone().into(),
+                    status: c.status.trim().into(),
+                    staged: c.staged(),
+                })
+                .collect();
+            let lines: Vec<slint::SharedString> = log
+                .iter()
+                .map(|c| format!("{} {} {}", c.hash, c.date, c.summary).into())
+                .collect();
+            app.set_git_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            app.set_git_log(ModelRc::from(Rc::new(VecModel::from(lines))));
+            let count = changes.len();
+            app.set_git_status_text(if count == 0 {
+                "工作区干净".into()
+            } else {
+                format!("{count} 处变更").into()
+            });
+        }
+        (Err(e), _) | (_, Err(e)) => app.set_git_status_text(format!("git 失败：{e}").into()),
     }
 }

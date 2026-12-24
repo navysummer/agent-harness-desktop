@@ -1,10 +1,14 @@
 //! Domain layer: pure types and rules. No I/O of any kind lives here.
 
 pub mod error;
+pub mod fs;
+pub mod git;
 pub mod kernel;
 pub mod provider;
 
 pub use error::{Error, Result};
+pub use fs::FileEntry;
+pub use git::{CommitInfo, GitChange};
 pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };

@@ -8,9 +8,11 @@ mod wiring;
 
 use std::sync::Arc;
 
-use ah_infra::{FsConfigStore, HttpProviderProbe, KeyringSecretStore, init_tracing};
+use ah_infra::{
+    FsConfigStore, GitCli, HttpProviderProbe, KeyringSecretStore, LocalFileStore, init_tracing,
+};
 use ah_kernel_pi::PiKernelAdapter;
-use ah_services::{KernelRegistry, KernelService, ProviderService};
+use ah_services::{FileService, GitService, KernelRegistry, KernelService, ProviderService};
 use state::AppState;
 
 slint::include_modules!();
@@ -39,7 +41,19 @@ fn main() {
     let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
     let kernel_service = Arc::new(KernelService::new(registry, providers, secrets, probe));
 
-    let app_state = Arc::new(AppState::new(kernel_service, default_kernel, project_dir()));
+    let project = project_dir();
+    let files = Arc::new(FileService::new(
+        Arc::new(LocalFileStore::new()),
+        project.clone(),
+    ));
+    let git = Arc::new(GitService::new(Arc::new(GitCli::new())));
+    let app_state = Arc::new(AppState::new(
+        kernel_service,
+        files,
+        git,
+        default_kernel,
+        project,
+    ));
 
     let app = AppWindow::new().expect("failed to create main window");
     wiring::wire(&app, &app_state);

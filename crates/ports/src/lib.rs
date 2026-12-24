@@ -5,11 +5,15 @@
 //! never on concrete implementations.
 
 pub mod adapter;
+pub mod fs;
+pub mod git;
 pub mod probe;
 pub mod session;
 pub mod store;
 
 pub use adapter::{KernelAdapter, SessionOptions};
+pub use fs::{FileStore, MAX_TEXT_BYTES, read_error};
+pub use git::GitRunner;
 pub use probe::{ProbeOutcome, ProviderProbe};
 pub use session::{KernelSession, SessionError, SessionResult};
 pub use store::{ConfigStore, SecretStore};

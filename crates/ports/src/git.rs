@@ -1,0 +1,24 @@
+//! Port: git operations through the git CLI (ADR-0004).
+
+use ah_domain::{CommitInfo, GitChange, Result};
+use std::path::Path;
+
+pub trait GitRunner: Send + Sync {
+    /// `git status --porcelain` entries.
+    fn status(&self, repo: &Path) -> Result<Vec<GitChange>>;
+
+    /// Unified diff; `None` paths diff the whole worktree.
+    fn diff(&self, repo: &Path, path: Option<&str>) -> Result<String>;
+
+    /// Recent commits, newest first.
+    fn log(&self, repo: &Path, limit: usize) -> Result<Vec<CommitInfo>>;
+
+    /// Stages the given paths (`.` for everything).
+    fn stage(&self, repo: &Path, paths: &[&str]) -> Result<()>;
+
+    /// Commits staged changes; returns the new short hash.
+    fn commit(&self, repo: &Path, message: &str) -> Result<String>;
+
+    #[must_use]
+    fn is_repo(&self, repo: &Path) -> bool;
+}

@@ -1,0 +1,49 @@
+//! Git use cases over the CLI runner (ADR-0004).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use ah_domain::{CommitInfo, GitChange, Result};
+use ah_ports::GitRunner;
+use tracing::instrument;
+
+pub struct GitService {
+    runner: Arc<dyn GitRunner>,
+}
+
+impl GitService {
+    #[must_use]
+    pub fn new(runner: Arc<dyn GitRunner>) -> Self {
+        Self { runner }
+    }
+
+    #[must_use]
+    pub fn is_repo(&self, repo: &Path) -> bool {
+        self.runner.is_repo(repo)
+    }
+
+    #[instrument(skip(self), name = "gitsvc.status")]
+    pub fn status(&self, repo: &Path) -> Result<Vec<GitChange>> {
+        self.runner.status(repo)
+    }
+
+    #[instrument(skip(self), name = "gitsvc.diff")]
+    pub fn diff(&self, repo: &Path, path: Option<&str>) -> Result<String> {
+        self.runner.diff(repo, path)
+    }
+
+    #[instrument(skip(self), name = "gitsvc.log")]
+    pub fn log(&self, repo: &Path, limit: usize) -> Result<Vec<CommitInfo>> {
+        self.runner.log(repo, limit)
+    }
+
+    #[instrument(skip(self), name = "gitsvc.stage")]
+    pub fn stage(&self, repo: &Path, paths: &[&str]) -> Result<()> {
+        self.runner.stage(repo, paths)
+    }
+
+    #[instrument(skip(self, message), name = "gitsvc.commit")]
+    pub fn commit(&self, repo: &Path, message: &str) -> Result<String> {
+        self.runner.commit(repo, message)
+    }
+}
