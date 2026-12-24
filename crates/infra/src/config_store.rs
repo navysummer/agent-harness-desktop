@@ -84,6 +84,7 @@ mod tests {
             name: id.into(),
             base_url: "https://api.example.com".into(),
             api_key_ref: format!("keyring:{id}"),
+            api_key_expr: String::new(),
             model: "default".into(),
             notes: String::new(),
             active,

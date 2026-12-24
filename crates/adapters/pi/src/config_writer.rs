@@ -93,10 +93,15 @@ fn write_models_json(
     })?;
 
     let provider_id = format!("ah-{}", profile.id);
+    let key_value = if profile.api_key_expr.is_empty() {
+        format!("${env_name}")
+    } else {
+        profile.api_key_expr.clone()
+    };
     let mut entry = serde_json::json!({
         "baseUrl": profile.base_url,
         "api": api_type_for(profile),
-        "apiKey": format!("${env_name}"),
+        "apiKey": key_value,
     });
     if !profile.model.is_empty() {
         entry["models"] = serde_json::json!([{ "id": profile.model }]);
@@ -151,6 +156,7 @@ mod tests {
             name: id.into(),
             base_url: "https://relay.example.com/v1".into(),
             api_key_ref: String::new(),
+            api_key_expr: String::new(),
             model: model.into(),
             notes: String::new(),
             active: false,
@@ -274,6 +280,18 @@ mod tests {
 /// Ids are prefixed with `native:` so callers can tell them from profiles
 /// the app itself stores; the active one is marked from `settings.json`.
 #[must_use]
+/// Keeps non-secret key expressions (`!command`, `$ENV`) verbatim; plain
+/// keys are never copied out of the native config (secrets stay out of
+/// JSON per ADR-0002).
+fn native_key_expr(entry: &serde_json::Value) -> String {
+    entry
+        .get("apiKey")
+        .and_then(|v| v.as_str())
+        .filter(|k| k.starts_with('!') || k.starts_with('$'))
+        .unwrap_or_default()
+        .to_owned()
+}
+
 pub fn read_providers(agent_dir: &std::path::Path) -> Vec<ProviderProfile> {
     let models_path = agent_dir.join("models.json");
     let settings_path = agent_dir.join("settings.json");
@@ -324,6 +342,7 @@ pub fn read_providers(agent_dir: &std::path::Path) -> Vec<ProviderProfile> {
             name: key.clone(),
             base_url,
             api_key_ref: String::new(),
+            api_key_expr: native_key_expr(entry),
             model,
             notes,
             active: default_provider.as_deref() == Some(key.as_str()),
@@ -412,6 +431,29 @@ mod native_tests {
         assert_eq!(read_providers(dir.path()).len(), 0);
         std::fs::write(dir.path().join("models.json"), b"not json").expect("seed");
         assert_eq!(read_providers(dir.path()).len(), 0);
+    }
+
+    #[test]
+    fn activate_writes_native_key_expression_verbatim() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let profile = ProviderProfile {
+            id: "sensenova".into(),
+            name: "sensenova".into(),
+            base_url: "https://token.sensenova.cn/v1".into(),
+            api_key_ref: String::new(),
+            api_key_expr: "!security fetch".into(),
+            model: "m1".into(),
+            notes: String::new(),
+            active: false,
+        };
+        activate(dir.path(), &profile, None).expect("activate");
+        let models: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("models.json")).expect("read"))
+                .expect("json");
+        assert_eq!(
+            models["providers"]["ah-sensenova"]["apiKey"], "!security fetch",
+            "expression preserved verbatim"
+        );
     }
 
     #[test]

@@ -439,6 +439,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                 name: name.trim().to_owned(),
                 base_url: url.trim().to_owned(),
                 api_key_ref: String::new(),
+                api_key_expr: String::new(),
                 model: model.trim().to_owned(),
                 notes: String::new(),
                 active: false,
@@ -732,7 +733,8 @@ fn wire_files(app: &AppWindow, state: Arc<AppState>) {
     wire_open_entry(app, &state);
     wire_go_up(app, &state);
     wire_preview_toggle(app);
-    wire_save_file(app, state);
+    wire_save_file(app, Arc::clone(&state));
+    start_open_file_watcher(app, state);
 }
 
 fn wire_open_entry(app: &AppWindow, state: &Arc<AppState>) {
@@ -788,6 +790,7 @@ fn open_text_file(app: &AppWindow, state: &Arc<AppState>, path: &str) {
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
             if let Ok((lines, text)) = read {
+                state.note_open_file(std::path::Path::new(&path));
                 app.set_editor_path(path.into());
                 app.set_editor_text(text.into());
                 app.set_editor_dirty(false);
@@ -859,6 +862,85 @@ fn wire_preview_toggle(app: &AppWindow) {
     });
 }
 
+/// Watches the open file for external changes once per second. Reloads
+/// the editor when it is clean; only warns when the editor is dirty.
+fn start_open_file_watcher(app: &AppWindow, state: Arc<AppState>) {
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            if weak.upgrade().is_none() {
+                return;
+            }
+            let Some(watch) = state.open_file_watch() else {
+                continue;
+            };
+            let changed = match std::fs::metadata(&watch.path) {
+                Ok(meta) => meta.modified().ok() != watch.mtime || meta.len() != watch.size,
+                Err(_) => true,
+            };
+            if !changed {
+                continue;
+            }
+            let path = watch.path.display().to_string();
+            let deleted = std::fs::metadata(&watch.path).is_err();
+            let read = if deleted {
+                Err("deleted".to_owned())
+            } else {
+                state
+                    .files()
+                    .read_text(&path)
+                    .map(|text| {
+                        let extension = watch
+                            .path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or_default()
+                            .to_owned();
+                        (crate::highlight::highlight(&extension, &text), text)
+                    })
+                    .map_err(|e| e.to_string())
+            };
+            // A change is "consumed" either way so the warning fires once.
+            state.note_open_file(&watch.path);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                if deleted {
+                    app.set_files_status(state.text().msg_file_deleted.into());
+                    return;
+                }
+                match read {
+                    Ok((lines, text)) if !app.get_editor_dirty() => {
+                        app.set_editor_text(text.into());
+                        let rows: Vec<crate::CodeLine> = lines
+                            .into_iter()
+                            .map(|tokens| crate::CodeLine {
+                                tokens: ModelRc::from(Rc::new(VecModel::from(
+                                    tokens
+                                        .into_iter()
+                                        .map(|(kind, text)| crate::CodeToken {
+                                            kind: kind.into(),
+                                            text: text.into(),
+                                        })
+                                        .collect::<Vec<_>>(),
+                                ))),
+                            })
+                            .collect();
+                        app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        app.set_files_status(state.text().msg_reloaded.into());
+                    }
+                    Ok(_) => {
+                        app.set_files_status(state.text().msg_externally_modified.into());
+                    }
+                    Err(_) => {}
+                }
+            });
+        }
+    });
+}
+
 fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
     app.on_save_file({
         let weak = app.as_weak();
@@ -877,6 +959,7 @@ fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(()) => {
+                            state.note_open_file(std::path::Path::new(&path));
                             app.set_editor_dirty(false);
                             app.set_files_status(
                                 state.text().msg_save_ok.replace("{e}", &path).into(),

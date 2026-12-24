@@ -79,6 +79,9 @@ pub struct UiTexts {
     pub msg_change_count: &'static str,
     pub msg_git_failed: &'static str,
     pub msg_runs_count: &'static str,
+    pub msg_reloaded: &'static str,
+    pub msg_externally_modified: &'static str,
+    pub msg_file_deleted: &'static str,
     pub lang_zh: &'static str,
     pub lang_en: &'static str,
 }
@@ -158,6 +161,9 @@ const ZH: UiTexts = UiTexts {
     msg_change_count: "{e} 处变更",
     msg_git_failed: "git 失败：{e}",
     msg_runs_count: "最近 {e} 条运行记录",
+    msg_reloaded: "文件已被外部修改，已重新加载",
+    msg_externally_modified: "文件已被外部修改，保存将覆盖外部更改",
+    msg_file_deleted: "文件已被删除",
     lang_zh: "中文",
     lang_en: "English",
 };
@@ -237,6 +243,9 @@ const EN: UiTexts = UiTexts {
     msg_change_count: "{e} changes",
     msg_git_failed: "git failed: {e}",
     msg_runs_count: "Last {e} runs",
+    msg_reloaded: "File changed externally; reloaded",
+    msg_externally_modified: "File changed externally; saving will overwrite it",
+    msg_file_deleted: "File was deleted",
     lang_zh: "中文",
     lang_en: "English",
 };

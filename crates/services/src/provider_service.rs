@@ -35,10 +35,15 @@ impl ProviderService {
     ) -> Result<KernelProviders> {
         profile.validate()?;
         profile.api_key_ref = format!("ah/{}/{}", kernel.0, profile.id);
-        if let Some(key) = api_key
-            && !key.trim().is_empty()
-        {
-            self.secrets.set(&profile.api_key_ref, key)?;
+        if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+            // `!command`/`$ENV` forms are non-secret expressions: keep them
+            // verbatim instead of putting them into the keyring.
+            if key.trim_start().starts_with('!') {
+                key.trim().clone_into(&mut profile.api_key_expr);
+                profile.api_key_ref = String::new();
+            } else {
+                self.secrets.set(&profile.api_key_ref, key)?;
+            }
         }
         let mut set = self.config.load_kernel_providers(kernel)?;
         if set.profiles.iter().any(|p| p.id == profile.id) {
@@ -62,12 +67,21 @@ impl ProviderService {
         api_key: Option<&str>,
     ) -> Result<KernelProviders> {
         profile.validate()?;
+        let mut set = self.config.load_kernel_providers(kernel)?;
         profile.api_key_ref = format!("ah/{}/{}", kernel.0, profile.id);
-        if api_key.is_some_and(|key| !key.trim().is_empty()) {
+        if let Some(key) = api_key.filter(|key| !key.trim().is_empty())
+            && key.trim_start().starts_with('!')
+        {
+            key.trim().clone_into(&mut profile.api_key_expr);
+            profile.api_key_ref = String::new();
+        } else if api_key.is_some_and(|key| !key.trim().is_empty()) {
             self.secrets
                 .set(&profile.api_key_ref, api_key.expect("checked above"))?;
+            profile.api_key_expr = String::new();
+        } else if let Some(old) = set.profiles.iter().find(|p| p.id == profile.id) {
+            // No new key: keep whatever expression the profile already had.
+            old.api_key_expr.clone_into(&mut profile.api_key_expr);
         }
-        let mut set = self.config.load_kernel_providers(kernel)?;
         let position = set
             .profiles
             .iter()
@@ -77,11 +91,6 @@ impl ProviderService {
         self.config.save_kernel_providers(kernel, &set)?;
         Ok(set)
     }
-
-    /// cc-switch "one-click switch": exclusively activate a profile. The
-    /// caller receives the updated set; writing the kernel's native config
-    /// file (with backup) is the adapter's job and lands in M1.
-    #[instrument(skip(self), name = "providers.activate", fields(kernel = %kernel))]
     pub fn activate(&self, kernel: &KernelId, profile_id: &str) -> Result<KernelProviders> {
         let mut set = self.config.load_kernel_providers(kernel)?;
         set.activate(profile_id)?;
@@ -171,6 +180,7 @@ mod tests {
             name: id.into(),
             base_url: "https://api.example.com".into(),
             api_key_ref: String::new(),
+            api_key_expr: String::new(),
             model: "m".into(),
             notes: String::new(),
             active: false,
@@ -207,5 +217,42 @@ mod tests {
             svc.activate(&kernel, "ghost"),
             Err(Error::UnknownProvider(_, _))
         ));
+    }
+
+    #[test]
+    fn bang_key_becomes_expression_not_secret() {
+        let kernel = KernelId::new("pi");
+        let svc = service();
+        let mut profile = profile("cmd");
+        profile.base_url = "https://x.example".into();
+        svc.add(&kernel, profile, Some("!security fetch-key"))
+            .expect("add");
+        let set = svc.list(&kernel).expect("list");
+        let stored = set.profiles.iter().find(|p| p.id == "cmd").expect("found");
+        assert_eq!(stored.api_key_expr, "!security fetch-key");
+        assert!(stored.api_key_ref.is_empty(), "no keyring ref for expr");
+    }
+
+    #[test]
+    fn update_without_key_keeps_existing_expression() {
+        let kernel = KernelId::new("pi");
+        let svc = service();
+        let mut profile = profile("cmd");
+        profile.base_url = "https://x.example".into();
+        svc.add(&kernel, profile, Some("!security fetch-key"))
+            .expect("add");
+        let mut edited = svc
+            .list(&kernel)
+            .expect("list")
+            .profiles
+            .into_iter()
+            .find(|p| p.id == "cmd")
+            .expect("found");
+        edited.model = "m2".into();
+        svc.update(&kernel, edited, None).expect("update");
+        let set = svc.list(&kernel).expect("list");
+        let stored = set.profiles.iter().find(|p| p.id == "cmd").expect("found");
+        assert_eq!(stored.model, "m2");
+        assert_eq!(stored.api_key_expr, "!security fetch-key");
     }
 }

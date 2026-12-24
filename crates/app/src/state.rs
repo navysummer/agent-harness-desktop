@@ -6,6 +6,14 @@ use ah_services::KernelService;
 
 use crate::chat::ChatHub;
 
+/// The file currently open in the editor, watched for external changes.
+#[derive(Debug, Clone)]
+pub struct OpenFileWatch {
+    pub path: std::path::PathBuf,
+    pub mtime: Option<std::time::SystemTime>,
+    pub size: u64,
+}
+
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
     files: std::sync::Arc<ah_services::FileService>,
@@ -14,6 +22,7 @@ pub struct AppState {
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
     active_run: std::sync::Mutex<Option<u64>>,
+    open_file: std::sync::Mutex<Option<OpenFileWatch>>,
     runs_cache: std::sync::Mutex<Vec<ah_domain::RunRecord>>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
@@ -44,6 +53,7 @@ impl AppState {
             settings,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
+            open_file: std::sync::Mutex::new(None),
             runs_cache: std::sync::Mutex::new(Vec::new()),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
@@ -108,6 +118,23 @@ impl AppState {
             .ok()?;
         *self.active_run.lock().ok()? = Some(id);
         Some(id)
+    }
+
+    /// Records the open file's stat snapshot for external-change watching.
+    pub fn note_open_file(&self, path: &std::path::Path) {
+        let watch = std::fs::metadata(path).ok().map(|meta| OpenFileWatch {
+            path: path.to_path_buf(),
+            mtime: meta.modified().ok(),
+            size: meta.len(),
+        });
+        if let Ok(mut slot) = self.open_file.lock() {
+            *slot = watch;
+        }
+    }
+
+    #[must_use]
+    pub fn open_file_watch(&self) -> Option<OpenFileWatch> {
+        self.open_file.lock().ok()?.clone()
     }
 
     /// Stores the recent-run listing for the detail view.

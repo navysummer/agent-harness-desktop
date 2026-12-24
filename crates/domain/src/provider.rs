@@ -15,6 +15,10 @@ pub struct ProviderProfile {
     pub base_url: String,
     /// Reference into the OS keyring; the secret itself never lives in JSON.
     pub api_key_ref: String,
+    /// Non-secret key expression to write verbatim (e.g. `!command` or
+    /// `$ENV` forms). Empty when the key lives in the keyring.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub api_key_expr: String,
     /// Model identifier the kernel should use when this profile is active.
     pub model: String,
     /// Free-form notes shown in the provider list.
@@ -116,6 +120,7 @@ mod tests {
             name: id.to_string(),
             base_url: "https://api.example.com".into(),
             api_key_ref: format!("keyring:{id}"),
+            api_key_expr: String::new(),
             model: "default".into(),
             notes: String::new(),
             active: false,

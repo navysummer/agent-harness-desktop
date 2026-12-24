@@ -175,6 +175,7 @@ impl KernelService {
             name: native.name,
             base_url: native.base_url,
             api_key_ref: String::new(),
+            api_key_expr: native.api_key_expr,
             model: native.model,
             notes: "导入自原生配置".into(),
             active: false,
