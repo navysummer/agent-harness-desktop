@@ -349,34 +349,6 @@ component RailItem inherits Rectangle {
     }
 }
 
-component NavItem inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    callback clicked;
-
-    height: 36px;
-    border-radius: Theme.radius;
-    background: active ? Theme.nav-active : transparent;
-    animate background { duration: 120ms; }
-
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        alignment: center;
-
-        Text {
-            text: root.label;
-            color: root.active ? Theme.text : Theme.text-dim;
-            font-size: Theme.font-body;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-    }
-
-    TouchArea {
-        clicked => root.clicked();
-    }
-}
 component ConsoleTab inherits Rectangle {
     in property <string> label;
     in property <bool> active;
@@ -682,6 +654,7 @@ export component AppWindow inherits Window {
     in-out property <string> tokens-out: "↓ 0";
     callback select-session(int);
     callback attach-file();
+    callback copy-to-clipboard(string);
     in-out property <string> session-side: "workspace";
     in-out property <bool> show-checkpoints: true;
     in-out property <string> budget-usage: "";
@@ -877,14 +850,16 @@ export component AppWindow inherits Window {
                                 if root.session-side == "workspace": VerticalLayout {
                                     spacing: 0;
 
-                                    Text {
-                                        text: Texts.nav-sessions;
-                                        font-size: Theme.font-small;
-                                        color: Theme.text-dim;
-                                        horizontal-alignment: left;
+                                    HorizontalLayout {
                                         padding-left: 4px;
                                         padding-top: 4px;
                                         padding-bottom: 4px;
+                                        Text {
+                                            text: Texts.nav-sessions;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
                                     }
 
                                     if root.session-tree.length <= 1: VerticalLayout {
@@ -917,7 +892,8 @@ export component AppWindow inherits Window {
                                         vertical-stretch: 1;
                                         for entry in root.session-tree: Rectangle {
                                             height: 30px;
-                                            background: transparent;
+                                            border-radius: 8px;
+                                            background: !entry.is-project && entry.index == root.history-index ? Theme.nav-active : transparent;
                                             HorizontalLayout {
                                                 padding-left: entry.is-project ? 2px : 18px;
                                                 padding-right: 8px;
@@ -940,14 +916,17 @@ export component AppWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
-                                        text: Texts.label-project + " · " + root.project-dir;
-                                        font-size: Theme.font-small;
-                                        color: Theme.text-dim;
+                                    HorizontalLayout {
                                         padding-left: 4px;
                                         padding-top: 6px;
                                         padding-bottom: 4px;
-                                        overflow: elide;
+                                        Text {
+                                            text: Texts.label-project + " · " + root.project-dir;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
                                     }
                                 }
 
@@ -1036,30 +1015,44 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 12px;
                                         spacing: 8px;
-                                        for block in root.chat-blocks: Rectangle {
-                                            background: block.kind == "user" ? Theme.accent-soft
-                                                : block.kind == "tool" ? Theme.panel-raised
-                                                : block.kind == "error" ? Theme.danger
-                                                : Theme.panel-raised;
-                                            opacity: block.kind == "thinking" ? 0.8 : 1.0;
-                                            border-radius: 12px;
-                                            max-width: 760px;
-                                            min-width: 280px;
-                                            horizontal-stretch: 0;
-                                            border-width: block.kind == "tool" || block.kind == "user" ? 1px : 0;
-                                            border-color: Theme.border;
-                                            HorizontalLayout {
-                                                padding-left: 14px;
-                                                padding-right: 14px;
-                                                padding-top: block.kind == "assistant" || block.kind == "user" ? 10px : 6px;
-                                                padding-bottom: block.kind == "assistant" || block.kind == "user" ? 10px : 6px;
-                                                Text {
-                                                    text: block.text;
-                                                    color: block.kind == "error" ? white : Theme.text;
-                                                    font-size: block.kind == "thinking" || block.kind == "tool" ? Theme.font-small : Theme.font-body;
-                                                    wrap: word-wrap;
-                                                    horizontal-stretch: 1;
-                                                    vertical-alignment: top;
+                                        for block in root.chat-blocks: HorizontalLayout {
+                                            alignment: block.kind == "user" ? LayoutAlignment.end : LayoutAlignment.start;
+                                            Rectangle {
+                                                background: block.kind == "user" ? Theme.accent-soft
+                                                    : block.kind == "tool" ? Theme.panel-raised
+                                                    : block.kind == "error" ? Theme.danger
+                                                    : Theme.panel-raised;
+                                                opacity: block.kind == "thinking" ? 0.8 : 1.0;
+                                                border-radius: 12px;
+                                                max-width: 680px;
+                                                border-width: block.kind == "tool" || block.kind == "user" ? 1px : 0;
+                                                border-color: Theme.border;
+                                                VerticalLayout {
+                                                    padding-left: 14px;
+                                                    padding-right: 14px;
+                                                    padding-top: block.kind == "assistant" || block.kind == "user" ? 10px : 6px;
+                                                    padding-bottom: block.kind == "assistant" || block.kind == "user" ? 10px : 6px;
+                                                    spacing: 4px;
+                                                    Text {
+                                                        text: block.text;
+                                                        color: block.kind == "error" ? white : Theme.text;
+                                                        font-size: block.kind == "thinking" || block.kind == "tool" ? Theme.font-small : Theme.font-body;
+                                                        wrap: word-wrap;
+                                                        horizontal-stretch: 1;
+                                                        vertical-alignment: top;
+                                                    }
+                                                    if block.kind == "assistant": HorizontalLayout {
+                                                        alignment: LayoutAlignment.end;
+                                                        Text {
+                                                            text: "⧉";
+                                                            font-size: 12px;
+                                                            color: Theme.text-dim;
+                                                            TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => { root.copy-to-clipboard(block.text); }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1076,8 +1069,8 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         border-radius: 20px;
                                         background: Theme.panel-raised;
-                                        border-width: 1px;
-                                        border-color: Theme.border;
+                                        border-width: root.glow-input ? 2px : 1px;
+                                        border-color: root.glow-input ? Theme.accent : Theme.border;
                                         height: 118px;
 
                                         VerticalLayout {
@@ -2838,7 +2831,7 @@ export component AppWindow inherits Window {
                                             padding: 16px;
                                             spacing: 0;
 
-                                            Text { text: Texts.nav-settings-general; font-size: Theme.font-body; font-weight: 600; color: Theme.text; padding-bottom: 8px; }
+                                            VerticalLayout { padding-bottom: 8px; Text { text: Texts.nav-settings-general; font-size: Theme.font-body; font-weight: 600; color: Theme.text; } }
 
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
@@ -2881,7 +2874,7 @@ export component AppWindow inherits Window {
                                                 Rectangle { horizontal-stretch: 1; }
                                                 LineEdit { text <=> root.assistant-name; width: 320px; horizontal-alignment: right; }
                                             }
-                                            Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; padding-top: 6px; }
+                                            VerticalLayout { padding-top: 6px; Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; } }
                                         }
                                     }
 
@@ -2947,7 +2940,7 @@ export component AppWindow inherits Window {
                                             }
                                             Text { text: Texts.hint-icon-theme; font-size: Theme.font-small; color: Theme.text-dim; }
 
-                                            Rectangle { height: 1px; background: Theme.border; padding-top: 6px; }
+                                            VerticalLayout { padding-top: 6px; Rectangle { height: 1px; background: Theme.border; } }
                                             HorizontalLayout {
                                                 padding-top: 10px;
                                                 Text { text: Texts.label-glow-app; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
@@ -3000,7 +2993,7 @@ export component AppWindow inherits Window {
                                             padding: 16px;
                                             spacing: 0;
 
-                                            Text { text: Texts.nav-settings-ai; font-size: Theme.font-body; font-weight: 600; color: Theme.text; padding-bottom: 8px; }
+                                            VerticalLayout { padding-bottom: 8px; Text { text: Texts.nav-settings-ai; font-size: Theme.font-body; font-weight: 600; color: Theme.text; } }
 
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
@@ -3067,7 +3060,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
 
-                                    Text { text: Texts.section-defaults; font-size: Theme.font-body; font-weight: 700; color: Theme.text; padding-top: 4px; }
+                                    VerticalLayout { padding-top: 4px; Text { text: Texts.section-defaults; font-size: Theme.font-body; font-weight: 700; color: Theme.text; } }
 
                                     Rectangle {
                                         background: Theme.panel-raised;

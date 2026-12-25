@@ -116,6 +116,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_project_switch(app, state);
     wire_open_log_dir(app, state);
     wire_attach_file(app);
+    wire_clipboard(app);
     wire_tools_allowlist(app, state);
     wire_budget(app, state);
     wire_mcp(app, state);
@@ -158,6 +159,32 @@ fn wire_settings_search(app: &AppWindow, state: &Arc<AppState>) {
                     || hits(t.nav_pet)
                     || hits(t.nav_market),
             );
+        }
+    });
+}
+
+/// Copies chat text to the system clipboard via the platform tool.
+fn wire_clipboard(app: &AppWindow) {
+    app.on_copy_to_clipboard({
+        move |text| {
+            let tool = if cfg!(target_os = "macos") {
+                "pbcopy"
+            } else if cfg!(target_os = "windows") {
+                "clip"
+            } else {
+                "xclip"
+            };
+            if let Ok(mut child) = std::process::Command::new(tool)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write;
+                    let _ = stdin.write_all(text.as_bytes());
+                    let _ = stdin.flush();
+                }
+                let _ = child.wait();
+            }
         }
     });
 }
