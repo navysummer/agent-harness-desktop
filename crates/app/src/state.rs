@@ -23,6 +23,8 @@ pub struct AppServices {
     pub runs: std::sync::Arc<ah_services::RunService>,
     pub prompts: std::sync::Arc<ah_services::PromptService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+    /// The app config root (logs and settings.json live here).
+    pub config_dir: std::path::PathBuf,
 }
 
 pub struct AppState {
@@ -41,6 +43,8 @@ pub struct AppState {
     pub chat: std::sync::Mutex<ChatHub>,
     /// Working directory sessions run in (a project picker arrives in M3).
     project_dir: std::sync::RwLock<std::path::PathBuf>,
+    /// App config root (logs, settings.json).
+    pub config_dir: std::path::PathBuf,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -60,8 +64,10 @@ impl AppState {
             runs,
             prompts,
             settings,
+            config_dir,
         } = services;
         Self {
+            config_dir,
             kernel,
             files,
             git,

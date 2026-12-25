@@ -38,6 +38,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_runs(app, state);
     wire_language(app, state);
     wire_project_switch(app, state);
+    wire_open_log_dir(app, state);
     wire_mcp(app, state);
     wire_prompts(app, state);
     wire_agents(app, state);
@@ -1848,4 +1849,39 @@ fn refresh_agents(app: &AppWindow, state: &Arc<AppState>) {
                 .into(),
         ),
     }
+}
+
+// --------------------------------------------------------------- log folder
+
+fn wire_open_log_dir(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_open_log_dir({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let dir = ah_infra::logging::log_dir(&state.config_dir);
+            std::thread::spawn(move || {
+                let _ = std::fs::create_dir_all(&dir);
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else if cfg!(target_os = "windows") {
+                    "explorer"
+                } else {
+                    "xdg-open"
+                };
+                let spawn_result = std::process::Command::new(opener)
+                    .arg(&dir)
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = spawn_result {
+                        app.set_probe_status(format!("打开日志目录失败：{e}").into());
+                    }
+                });
+            });
+        }
+    });
 }

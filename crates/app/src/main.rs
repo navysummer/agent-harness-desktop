@@ -23,7 +23,7 @@ use state::AppState;
 slint::include_modules!();
 
 fn main() {
-    init_tracing();
+    init_tracing(&config_root());
     install_panic_hook();
 
     // -- composition root wiring --
@@ -71,6 +71,7 @@ fn main() {
             runs,
             prompts,
             settings: settings_store,
+            config_dir: config_root(),
         },
         default_kernel,
         project,

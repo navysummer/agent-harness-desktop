@@ -52,6 +52,7 @@ pub struct UiTexts {
     pub msg_agent_deleted: &'static str,
     pub msg_agent_failed: &'static str,
     pub agents_hint: &'static str,
+    pub btn_open_logs: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -157,6 +158,7 @@ const ZH: UiTexts = UiTexts {
     msg_agent_deleted: "已删除 {e}",
     msg_agent_failed: "Agent 操作失败：{e}",
     agents_hint: "保存为 <名称>.md（frontmatter + 正文）",
+    btn_open_logs: "打开日志目录",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -262,6 +264,7 @@ const EN: UiTexts = UiTexts {
     msg_agent_deleted: "Removed {e}",
     msg_agent_failed: "Agent operation failed: {e}",
     agents_hint: "Saved as <name>.md (frontmatter + body)",
+    btn_open_logs: "Open log folder",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -366,6 +369,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_agent_name(t.ph_agent_name.into());
     global.set_ph_agent_description(t.ph_agent_description.into());
     global.set_agents_hint(t.agents_hint.into());
+    global.set_btn_open_logs(t.btn_open_logs.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

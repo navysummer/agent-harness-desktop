@@ -56,6 +56,7 @@ export global Texts {
     in-out property <string> ph-agent-name: "名称（英文短横线）";
     in-out property <string> ph-agent-description: "一句话描述";
     in-out property <string> agents-hint: "保存为 <名称>.md（frontmatter + 正文）";
+    in-out property <string> btn-open-logs: "打开日志目录";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -259,6 +260,7 @@ export component AppWindow inherits Window {
 
     // Language
     callback set-language(string);
+    callback open-log-dir();
 
     // Project
     in-out property <string> project-input;
@@ -1138,6 +1140,11 @@ export component AppWindow inherits Window {
                                         label: Texts.lang-en;
                                         primary: false;
                                         clicked => { root.set-language("en"); }
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-open-logs;
+                                        primary: false;
+                                        clicked => { root.open-log-dir(); }
                                     }
                                 }
                                 ListView {
