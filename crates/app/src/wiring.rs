@@ -402,6 +402,85 @@ fn refresh_console_panes(app: &AppWindow, state: &AppState, records: &[ah_domain
         state.tools_allowlist()
     );
     app.set_context_overview(context_text.into());
+    refresh_console_reports(app, state, records, spend);
+}
+
+/// Fills the policy, evaluation and diagnostics console panes.
+fn refresh_console_reports(
+    app: &AppWindow,
+    state: &AppState,
+    records: &[ah_domain::RunRecord],
+    spend: f64,
+) {
+    // Policy overview: spend ceiling, tool allowlist, kernel options.
+    let budget = state.budget_usd();
+    let allowlist = state.tools_allowlist();
+    let policy_text = format!(
+        "{}: ${:.2}{}\n{}: {}\n{}",
+        "花费上限",
+        budget,
+        if budget > 0.0 { "" } else { "（不限制）" },
+        "工具白名单",
+        if allowlist.is_empty() {
+            "未限制（内核全部工具可用）"
+        } else {
+            allowlist.as_str()
+        },
+        state.status_line()
+    );
+    app.set_policy_overview(policy_text.into());
+
+    // Evaluation overview: success rate, duration, cost aggregates.
+    let total = records.len();
+    let ok_count = records
+        .iter()
+        .filter(|r| r.status == ah_domain::RunStatus::Ok)
+        .count();
+    let failed = total - ok_count;
+    let durations: Vec<u64> = records
+        .iter()
+        .map(|r| {
+            r.finished_at
+                .unwrap_or(r.started_at)
+                .saturating_sub(r.started_at)
+        })
+        .collect();
+    let avg_duration = if durations.is_empty() {
+        0
+    } else {
+        durations.iter().sum::<u64>() / durations.len() as u64
+    };
+    let avg_cost = if total == 0 {
+        0.0
+    } else {
+        spend / f64::from(u32::try_from(total).unwrap_or(u32::MAX))
+    };
+    let eval_text = format!(
+        "成功/失败：{}/{}\n成功率：{:.0}%\n平均耗时：{}s\n平均花费：${avg_cost:.4}\n样本数：{}",
+        ok_count,
+        failed,
+        if total == 0 {
+            0.0
+        } else {
+            f64::from(u32::try_from(ok_count * 100 / total.max(1)).unwrap_or(0))
+        },
+        avg_duration,
+        total
+    );
+    app.set_eval_overview(eval_text.into());
+
+    // Diagnostics overview: kernel, paths, log location.
+    let diag_text = format!(
+        "{}\n{}: {}\n{}: {}\n{}: {}",
+        state.status_line(),
+        "项目目录",
+        state.project_dir().display(),
+        "配置目录",
+        state.config_dir.display(),
+        "日志目录",
+        ah_infra::logging::log_dir(&state.config_dir).display()
+    );
+    app.set_diagnostics_overview(diag_text.into());
 }
 
 fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {

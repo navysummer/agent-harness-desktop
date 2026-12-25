@@ -642,6 +642,9 @@ export component AppWindow inherits Window {
     in-out property <[TimelineRow]> timeline-rows;
     in-out property <string> project-overview;
     in-out property <string> context-overview;
+    in-out property <string> policy-overview;
+    in-out property <string> eval-overview;
+    in-out property <string> diagnostics-overview;
     in-out property <[string]> compare-options;
     in-out property <int> compare-a-index: -1;
     in-out property <int> compare-b-index: -1;
@@ -2249,6 +2252,22 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // Diagnostics
+                            if root.console-tab-index == 12: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.diagnostics-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
                             // Project
                             if root.console-tab-index == 13: Flickable {
                                 vertical-stretch: 1;
@@ -2256,6 +2275,22 @@ export component AppWindow inherits Window {
                                     padding: 12px;
                                     Text {
                                         text: root.project-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Policy
+                            if root.console-tab-index == 8: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.policy-overview;
                                         color: Theme.text;
                                         font-size: Theme.font-body;
                                         wrap: word-wrap;
@@ -2345,13 +2380,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Not implemented tabs
-                            if root.console-tab-index != 0 && root.console-tab-index != 1
-                                && root.console-tab-index != 2 && root.console-tab-index != 3
-                                && root.console-tab-index != 4 && root.console-tab-index != 5
-                                && root.console-tab-index != 9 && root.console-tab-index != 10
-                                && root.console-tab-index != 13 && root.console-tab-index != 14
-                                && root.console-tab-index != 15 && root.console-tab-index != 16
-                                && root.console-tab-index != 17: Rectangle {
+                            if root.console-tab-index == 6 || root.console-tab-index == 7: Rectangle {
                                 vertical-stretch: 1;
                                 Text {
                                     text: Texts.msg-console-todo;
