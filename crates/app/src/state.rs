@@ -14,11 +14,23 @@ pub struct OpenFileWatch {
     pub size: u64,
 }
 
+/// Services bundle passed to [`AppState::new`] (keeps the constructor's
+/// arity lint-clean as services accumulate).
+pub struct AppServices {
+    pub kernel: std::sync::Arc<KernelService>,
+    pub files: std::sync::Arc<ah_services::FileService>,
+    pub git: std::sync::Arc<ah_services::GitService>,
+    pub runs: std::sync::Arc<ah_services::RunService>,
+    pub prompts: std::sync::Arc<ah_services::PromptService>,
+    pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+}
+
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
     files: std::sync::Arc<ah_services::FileService>,
     git: std::sync::Arc<ah_services::GitService>,
     runs: std::sync::Arc<ah_services::RunService>,
+    prompts: std::sync::Arc<ah_services::PromptService>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
     active_run: std::sync::Mutex<Option<u64>>,
@@ -36,20 +48,25 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(
-        kernel: std::sync::Arc<KernelService>,
-        files: std::sync::Arc<ah_services::FileService>,
-        git: std::sync::Arc<ah_services::GitService>,
-        runs: std::sync::Arc<ah_services::RunService>,
-        settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+        services: AppServices,
         default_kernel: KernelId,
         project_dir: std::path::PathBuf,
     ) -> Self {
-        let texts = crate::text::texts_for(&settings.language());
+        let texts = crate::text::texts_for(&services.settings.language());
+        let AppServices {
+            kernel,
+            files,
+            git,
+            runs,
+            prompts,
+            settings,
+        } = services;
         Self {
             kernel,
             files,
             git,
             runs,
+            prompts,
             settings,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
@@ -75,6 +92,11 @@ impl AppState {
     #[must_use]
     pub fn runs(&self) -> &std::sync::Arc<ah_services::RunService> {
         &self.runs
+    }
+
+    #[must_use]
+    pub fn prompts(&self) -> &std::sync::Arc<ah_services::PromptService> {
+        &self.prompts
     }
 
     /// Snapshot of the current project directory.

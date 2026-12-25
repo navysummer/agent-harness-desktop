@@ -12,7 +12,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
 use crate::{
-    AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, ProviderRow, RunRow,
+    AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, PromptRow, ProviderRow,
+    RunRow,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
@@ -38,6 +39,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_language(app, state);
     wire_project_switch(app, state);
     wire_mcp(app, state);
+    wire_prompts(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -1539,4 +1541,179 @@ fn refresh_mcp(app: &AppWindow, state: &Arc<AppState>) {
                 .into(),
         ),
     }
+}
+
+// ------------------------------------------------------------------ prompts
+
+fn wire_prompts(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_prompts_status("".into());
+    refresh_prompts(app, state);
+    wire_prompt_save(app, state);
+    wire_prompt_delete(app, state);
+    wire_prompt_use(app, state);
+}
+
+fn wire_prompt_save(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_save_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let name = app.get_prompt_name().trim().to_string();
+            let text = app.get_prompt_text().to_string();
+            if name.is_empty() || text.trim().is_empty() {
+                app.set_prompts_status(
+                    state
+                        .text()
+                        .msg_prompt_failed
+                        .replace("{e}", "名称与内容必填")
+                        .into(),
+                );
+                return;
+            }
+            let id = {
+                let index = app.get_prompt_edit_index();
+                let rows = app.get_prompt_rows();
+                usize::try_from(index)
+                    .ok()
+                    .filter(|i| *i < rows.row_count())
+                    .and_then(|i| rows.row_data(i))
+                    .map_or_else(
+                        || {
+                            name.to_lowercase()
+                                .chars()
+                                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                                .collect::<String>()
+                        },
+                        |row| {
+                            let existing = state
+                                .prompts()
+                                .list()
+                                .into_iter()
+                                .nth(usize::try_from(row.index).unwrap_or(usize::MAX));
+                            existing.map_or_else(
+                                || {
+                                    name.to_lowercase()
+                                        .chars()
+                                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                                        .collect::<String>()
+                                },
+                                |prompt| prompt.id,
+                            )
+                        },
+                    )
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state
+                    .prompts()
+                    .upsert(ah_domain::PromptTemplate {
+                        id,
+                        name: name.clone(),
+                        text: text.clone(),
+                    })
+                    .map(|_| ());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_prompt_name("".into());
+                            app.set_prompt_text("".into());
+                            app.set_prompt_edit_index(-1);
+                            app.set_prompts_status(state.text().msg_prompt_saved.into());
+                            refresh_prompts(&app, &state);
+                        }
+                        Err(e) => app.set_prompts_status(
+                            state
+                                .text()
+                                .msg_prompt_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_prompt_delete(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_delete_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |name| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let name = name.to_string();
+            let id = slug(&name);
+            std::thread::spawn(move || {
+                let result = state.prompts().remove(&id).map(|_| ());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_prompts_status(
+                                state.text().msg_prompt_deleted.replace("{e}", &name).into(),
+                            );
+                            refresh_prompts(&app, &state);
+                        }
+                        Err(e) => app.set_prompts_status(
+                            state
+                                .text()
+                                .msg_prompt_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_prompt_use(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_use_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(template) = state
+                .prompts()
+                .list()
+                .into_iter()
+                .nth(usize::try_from(index).unwrap_or(usize::MAX))
+            else {
+                return;
+            };
+            app.set_prompt_input(template.text.into());
+            app.set_current_page("sessions".into());
+            app.set_prompts_status(state.text().msg_prompt_filled.into());
+        }
+    });
+}
+
+fn slug(name: &str) -> String {
+    name.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+fn refresh_prompts(app: &AppWindow, state: &Arc<AppState>) {
+    let templates = state.prompts().list();
+    let rows: Vec<PromptRow> = templates
+        .iter()
+        .enumerate()
+        .map(|(index, template)| {
+            let preview: String = template.text.chars().take(60).collect();
+            PromptRow {
+                name: template.name.clone().into(),
+                preview: preview.into(),
+                index: i32::try_from(index).unwrap_or(-1),
+            }
+        })
+        .collect();
+    app.set_prompt_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }

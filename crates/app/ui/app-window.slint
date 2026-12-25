@@ -47,6 +47,10 @@ export global Texts {
     in-out property <string> ph-mcp-name: "名称";
     in-out property <string> ph-mcp-target: "命令或 URL";
     in-out property <string> btn-add: "添加";
+    in-out property <string> nav-prompts: "提示词";
+    in-out property <string> page-prompts: "提示词";
+    in-out property <string> ph-prompt-name: "模板名称";
+    in-out property <string> msg-editing-hint: "正在编辑已有模板，保存将覆盖";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -92,6 +96,12 @@ export struct CodeLine {
 export struct DiffRow {
     line: string,
     kind: string,
+}
+
+export struct PromptRow {
+    name: string,
+    preview: string,
+    index: int,
 }
 
 export struct McpRow {
@@ -251,6 +261,17 @@ export component AppWindow inherits Window {
     callback refresh-mcp();
     callback add-mcp();
     callback remove-mcp(string);
+
+    // Prompts
+    in-out property <[PromptRow]> prompt-rows;
+    in-out property <string> prompt-name;
+    in-out property <string> prompt-text;
+    in-out property <int> prompt-edit-index: -1;
+    in-out property <string> prompts-status;
+    callback refresh-prompts();
+    callback save-prompt();
+    callback delete-prompt(string);
+    callback use-prompt(int);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -289,6 +310,7 @@ export component AppWindow inherits Window {
                 NavItem { label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
                 NavItem { label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
                 NavItem { label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+                NavItem { label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
@@ -336,6 +358,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "files" ? Texts.page-files
                             : root.current-page == "git" ? Texts.page-git
                             : root.current-page == "runs" ? Texts.page-runs
+                            : root.current-page == "prompts" ? Texts.page-prompts
                             : Texts.page-settings;
                         font-size: Theme.font-title;
                         font-weight: 700;
@@ -789,6 +812,125 @@ export component AppWindow inherits Window {
                                             color: Theme.text;
                                             wrap: word-wrap;
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.current-page == "prompts": HorizontalLayout {
+                        spacing: 12px;
+                        vertical-stretch: 1;
+
+                        Rectangle {
+                            width: 380px;
+                            background: Theme.panel-raised;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.prompts-status;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-dim;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-new-session;
+                                        primary: false;
+                                        clicked => {
+                                            root.prompt-edit-index = -1;
+                                            root.prompt-name = "";
+                                            root.prompt-text = "";
+                                        }
+                                    }
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for prompt in root.prompt-rows: Rectangle {
+                                        height: 52px;
+                                        border-radius: 6px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 8px;
+                                            spacing: 6px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                Text {
+                                                    text: prompt.name;
+                                                    font-size: Theme.font-body;
+                                                    color: Theme.text;
+                                                }
+                                                Text {
+                                                    text: prompt.preview;
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text-dim;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            RowButton {
+                                                label: Texts.btn-edit;
+                                                primary: false;
+                                                clicked => { root.use-prompt(prompt.index); }
+                                            }
+                                            RowButton {
+                                                label: Texts.btn-delete;
+                                                primary: false;
+                                                clicked => { root.delete-prompt(prompt.name); }
+                                            }
+                                        }
+                                        TouchArea {
+                                            clicked => {
+                                                root.prompt-edit-index = prompt.index;
+                                                root.prompt-name = prompt.name;
+                                                root.prompt-text = prompt.preview;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            background: Theme.panel-raised;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                LineEdit { text <=> root.prompt-name; placeholder-text: Texts.ph-prompt-name; }
+                                TextInput {
+                                    text <=> root.prompt-text;
+                                    single-line: false;
+                                    font-size: Theme.font-body;
+                                    color: Theme.text;
+                                    vertical-stretch: 1;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.prompt-edit-index >= 0 ? Texts.msg-editing-hint : "";
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-dim;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-save;
+                                        primary: true;
+                                        clicked => { root.save-prompt(); }
                                     }
                                 }
                             }

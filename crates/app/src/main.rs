@@ -15,7 +15,8 @@ use ah_infra::{
 };
 use ah_kernel_pi::PiKernelAdapter;
 use ah_services::{
-    FileService, GitService, KernelRegistry, KernelService, ProviderService, RunService,
+    FileService, GitService, KernelRegistry, KernelService, PromptService, ProviderService,
+    RunService,
 };
 use state::AppState;
 
@@ -52,6 +53,9 @@ fn main() {
         project.clone(),
     ));
     let git = Arc::new(GitService::new(Arc::new(GitCli::new())));
+    let prompts = Arc::new(PromptService::new(Arc::new(
+        ah_infra::JsonPromptStore::new(config_root().join("prompts.json")),
+    )));
     let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
         ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
     );
@@ -60,11 +64,14 @@ fn main() {
         run_journal_path,
     ))));
     let app_state = Arc::new(AppState::new(
-        kernel_service,
-        files,
-        git,
-        runs,
-        settings_store,
+        state::AppServices {
+            kernel: kernel_service,
+            files,
+            git,
+            runs,
+            prompts,
+            settings: settings_store,
+        },
         default_kernel,
         project,
     ));

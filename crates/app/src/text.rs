@@ -35,6 +35,15 @@ pub struct UiTexts {
     pub msg_mcp_added: &'static str,
     pub msg_mcp_removed: &'static str,
     pub msg_mcp_failed: &'static str,
+    pub nav_prompts: &'static str,
+    pub page_prompts: &'static str,
+    pub ph_prompt_name: &'static str,
+    pub msg_editing_hint: &'static str,
+    pub msg_prompt_saved: &'static str,
+    pub msg_prompt_deleted: &'static str,
+    pub msg_prompt_failed: &'static str,
+    pub msg_prompt_filled: &'static str,
+    pub prompts_hint: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -123,6 +132,15 @@ const ZH: UiTexts = UiTexts {
     msg_mcp_added: "已添加 {e}",
     msg_mcp_removed: "已删除 {e}",
     msg_mcp_failed: "MCP 操作失败：{e}",
+    nav_prompts: "提示词",
+    page_prompts: "提示词",
+    ph_prompt_name: "模板名称",
+    msg_editing_hint: "正在编辑已有模板，保存将覆盖",
+    msg_prompt_saved: "已保存模板",
+    msg_prompt_deleted: "已删除 {e}",
+    msg_prompt_failed: "提示词操作失败：{e}",
+    msg_prompt_filled: "已填入会话输入框",
+    prompts_hint: "",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -211,6 +229,15 @@ const EN: UiTexts = UiTexts {
     msg_mcp_added: "Added {e}",
     msg_mcp_removed: "Removed {e}",
     msg_mcp_failed: "MCP operation failed: {e}",
+    nav_prompts: "Prompts",
+    page_prompts: "Prompts",
+    ph_prompt_name: "Template name",
+    msg_editing_hint: "Editing an existing template; saving overwrites it",
+    msg_prompt_saved: "Template saved",
+    msg_prompt_deleted: "Removed {e}",
+    msg_prompt_failed: "Prompt operation failed: {e}",
+    msg_prompt_filled: "Filled into the session input",
+    prompts_hint: "",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -306,6 +333,10 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_mcp_name(t.ph_mcp_name.into());
     global.set_ph_mcp_target(t.ph_mcp_target.into());
     global.set_btn_add(t.btn_add.into());
+    global.set_nav_prompts(t.nav_prompts.into());
+    global.set_page_prompts(t.page_prompts.into());
+    global.set_ph_prompt_name(t.ph_prompt_name.into());
+    global.set_msg_editing_hint(t.msg_editing_hint.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

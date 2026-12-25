@@ -5,6 +5,7 @@ pub mod fs;
 pub mod git;
 pub mod kernel;
 pub mod mcp;
+pub mod prompt;
 pub mod provider;
 pub mod run;
 
@@ -15,5 +16,6 @@ pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };
 pub use mcp::McpServer;
+pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderProfile};
 pub use run::{RunRecord, RunStatus};
