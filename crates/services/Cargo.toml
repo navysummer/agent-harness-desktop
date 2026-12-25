@@ -9,6 +9,7 @@ description = "Application layer: use cases over kernel adapters and provider co
 [dependencies]
 ah-domain.workspace = true
 ah-ports.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

@@ -44,6 +44,7 @@ impl RunService {
             status: RunStatus::Running,
             message: None,
             trace: vec![format!("用户：{prompt}")],
+            cost_usd: None,
         })?;
         Ok(id)
     }
@@ -55,6 +56,7 @@ impl RunService {
         status: RunStatus,
         message: Option<String>,
         reply: Option<String>,
+        cost_usd: f64,
     ) -> Result<()> {
         // Load the existing record so the finish preserves start metadata.
         let records = self.journal.load(usize::MAX)?;
@@ -72,10 +74,14 @@ impl RunService {
                 status,
                 message: None,
                 trace: Vec::new(),
+                cost_usd: None,
             });
         updated.finished_at = Some(now_ms());
         updated.status = status;
         updated.message = message;
+        if cost_usd > 0.0 {
+            updated.cost_usd = Some(cost_usd);
+        }
         if let Some(reply) = reply
             && !reply.trim().is_empty()
         {
@@ -135,7 +141,13 @@ mod tests {
             .start_run("pi", Path::new("/tmp"), None, "你好")
             .unwrap();
         service
-            .finish_run(id, RunStatus::Ok, Some("done".into()), Some("回复".into()))
+            .finish_run(
+                id,
+                RunStatus::Ok,
+                Some("done".into()),
+                Some("回复".into()),
+                0.0,
+            )
             .unwrap();
         let recent = service.recent(10);
         assert_eq!(recent.len(), 1);

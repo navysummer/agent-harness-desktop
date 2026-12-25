@@ -8,6 +8,7 @@ description = "Ports layer: trait definitions for kernels, config, secrets and p
 
 [dependencies]
 ah-domain.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [lints]

@@ -377,6 +377,56 @@ pub fn remove_mcp_server(agent_dir: &std::path::Path, name: &str) -> Result<()> 
         .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
 }
 
+/// Reads the kernel's native settings document whole.
+pub fn read_native_settings(agent_dir: &std::path::Path) -> Result<serde_json::Value> {
+    let path = agent_dir.join("settings.json");
+    let Some(bytes) = ah_infra::read_optional(&path).map_err(|e| read_io(&e))? else {
+        return Ok(serde_json::json!({}));
+    };
+    serde_json::from_slice(&bytes)
+        .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))
+}
+
+/// Writes one dot-path key (`compaction.reserveTokens`) into the native
+/// settings, preserving all other content (atomic + backup).
+pub fn write_native_setting(
+    agent_dir: &std::path::Path,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    let path = agent_dir.join("settings.json");
+    let raw = ah_infra::read_optional(&path).map_err(|e| read_io(&e))?;
+    let mut root: serde_json::Value = match raw {
+        Some(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
+        None => serde_json::json!({}),
+    };
+    let mut cursor = root
+        .as_object_mut()
+        .ok_or_else(|| Error::InvalidProfile(format!("{}: expected an object", path.display())))?;
+    let segments: Vec<&str> = key.split('.').collect();
+    for (position, segment) in segments.iter().enumerate() {
+        let last = position + 1 == segments.len();
+        if last {
+            cursor.insert((*segment).to_owned(), value.clone());
+        } else {
+            let entry = cursor
+                .entry((*segment).to_owned())
+                .or_insert_with(|| serde_json::json!({}));
+            if !entry.is_object() {
+                *entry = serde_json::json!({});
+            }
+            cursor = entry
+                .as_object_mut()
+                .ok_or_else(|| Error::InvalidProfile(format!("`{segment}` is not an object")))?;
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&root)
+        .map_err(|e| Error::Storage(format!("serializing settings.json: {e}")))?;
+    ah_infra::atomic_write_with_backup(&path, &bytes)
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
 /// Reads `agents/*.md` subagent definitions from the kernel agent dir.
 pub fn read_agent_defs(agent_dir: &std::path::Path) -> Vec<ah_domain::AgentDef> {
     let dir = agent_dir.join("agents");

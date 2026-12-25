@@ -176,6 +176,7 @@ name = "ah-ports"
 version = "0.1.0"
 dependencies = [
  "ah-domain",
+ "serde_json",
  "thiserror 2.0.24",
 ]
 
@@ -185,6 +186,7 @@ version = "0.1.0"
 dependencies = [
  "ah-domain",
  "ah-ports",
+ "serde_json",
  "thiserror 2.0.24",
  "tracing",
 ]
@@ -1768,6 +1770,7 @@ dependencies = [
  "ah-kernel-pi",
  "ah-ports",
  "ah-services",
+ "serde_json",
  "slint",
  "slint-build",
  "syntect",

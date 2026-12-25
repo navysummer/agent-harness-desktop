@@ -22,7 +22,7 @@ impl std::fmt::Display for KernelId {
 ///
 /// The model covers the *intersection* of supported kernels; per-kernel
 /// capabilities outside this set surface only when that kernel is active.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum KernelEvent {
     /// A session started (or was resumed) with the given session id.
     SessionStarted(String),
@@ -48,6 +48,8 @@ pub enum KernelEvent {
     TurnFinished,
     /// A command was rejected or a stream error occurred; UI-presentable.
     Error { message: String },
+    /// Token usage and cost reported at the end of one agent run.
+    UsageReported { cost_usd: f64, total_tokens: u64 },
     /// The kernel process exited or errored.
     Exited { code: Option<i32>, message: String },
 }

@@ -66,6 +66,13 @@ pub struct UiTexts {
     pub tools_hint: &'static str,
     pub msg_tools_saved: &'static str,
     pub msg_tools_failed: &'static str,
+    pub msg_budget_exceeded: &'static str,
+    pub section_budget: &'static str,
+    pub ph_budget: &'static str,
+    pub btn_save_budget: &'static str,
+    pub msg_budget_saved: &'static str,
+    pub msg_ai_saved: &'static str,
+    pub msg_reloaded_native: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -185,6 +192,13 @@ const ZH: UiTexts = UiTexts {
     tools_hint: "下次新建会话生效",
     msg_tools_saved: "工具白名单已保存",
     msg_tools_failed: "保存失败：{e}",
+    msg_budget_exceeded: "已达到预算上限，发送已停止；可在设置页调整或清零",
+    section_budget: "预算上限（美元/会话）",
+    ph_budget: "如 0.50（0 = 不限制）",
+    btn_save_budget: "保存预算",
+    msg_budget_saved: "预算已保存",
+    msg_ai_saved: "已写入内核设置",
+    msg_reloaded_native: "已从内核重新加载",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -304,6 +318,13 @@ const EN: UiTexts = UiTexts {
     tools_hint: "Applies to future sessions",
     msg_tools_saved: "Tool allowlist saved",
     msg_tools_failed: "Save failed: {e}",
+    msg_budget_exceeded: "Budget reached; sending stopped. Adjust or clear it in Settings",
+    section_budget: "Budget (USD per session)",
+    ph_budget: "e.g. 0.50 (0 = no limit)",
+    btn_save_budget: "Save budget",
+    msg_budget_saved: "Budget saved",
+    msg_ai_saved: "Written to kernel settings",
+    msg_reloaded_native: "Reloaded from kernel",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -418,6 +439,9 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_tools(t.ph_tools.into());
     global.set_btn_save_tools(t.btn_save_tools.into());
     global.set_tools_hint(t.tools_hint.into());
+    global.set_section_budget(t.section_budget.into());
+    global.set_ph_budget(t.ph_budget.into());
+    global.set_btn_save_budget(t.btn_save_budget.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

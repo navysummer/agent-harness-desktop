@@ -27,7 +27,9 @@ pub enum RpcRecord {
 #[derive(Debug, Clone)]
 pub enum RpcSessionEvent {
     AgentStart,
-    AgentEnd,
+    AgentEnd {
+        usage: Option<AgentUsage>,
+    },
     AgentSettled,
     TurnStart,
     TurnEnd,
@@ -71,6 +73,13 @@ pub enum AssistantMessageEvent {
     Error {
         message: String,
     },
+}
+
+/// Token/cost usage from the final assistant message of an agent run.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AgentUsage {
+    pub total_tokens: u64,
+    pub cost_usd: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,7 +130,29 @@ pub fn parse_line(line: &str) -> Option<RpcRecord> {
 fn parse_session_event(kind: &str, rest: &Value) -> Option<RpcSessionEvent> {
     let event = match kind {
         "agent_start" => RpcSessionEvent::AgentStart,
-        "agent_end" => RpcSessionEvent::AgentEnd,
+        "agent_end" => RpcSessionEvent::AgentEnd {
+            usage: rest
+                .get("messages")
+                .and_then(Value::as_array)
+                .and_then(|messages| {
+                    messages
+                        .iter()
+                        .rev()
+                        .find(|m| m.get("role").and_then(Value::as_str) == Some("assistant"))
+                        .and_then(|m| m.get("usage"))
+                })
+                .map(|usage| AgentUsage {
+                    total_tokens: usage
+                        .get("totalTokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    cost_usd: usage
+                        .get("cost")
+                        .and_then(|cost| cost.get("total"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                }),
+        },
         "agent_settled" => RpcSessionEvent::AgentSettled,
         "turn_start" => RpcSessionEvent::TurnStart,
         "turn_end" => RpcSessionEvent::TurnEnd,
@@ -248,7 +279,6 @@ fn string_at(value: &Value, path: &[&str]) -> String {
 pub fn map_event(event: &RpcSessionEvent) -> Vec<KernelEvent> {
     match event {
         RpcSessionEvent::AgentStart
-        | RpcSessionEvent::AgentEnd
         | RpcSessionEvent::TurnStart
         | RpcSessionEvent::TurnEnd
         | RpcSessionEvent::CompactionStart
@@ -258,6 +288,12 @@ pub fn map_event(event: &RpcSessionEvent) -> Vec<KernelEvent> {
             | AssistantMessageEvent::ToolCallEnd { .. }
             | AssistantMessageEvent::Done,
         ) => Vec::new(),
+        RpcSessionEvent::AgentEnd { usage } => usage.as_ref().map_or_else(Vec::new, |usage| {
+            vec![KernelEvent::UsageReported {
+                cost_usd: usage.cost_usd,
+                total_tokens: usage.total_tokens,
+            }]
+        }),
         RpcSessionEvent::AgentSettled => vec![KernelEvent::TurnFinished],
         RpcSessionEvent::MessageUpdate(AssistantMessageEvent::TextDelta { delta, .. }) => {
             vec![KernelEvent::TextDelta(delta.clone())]

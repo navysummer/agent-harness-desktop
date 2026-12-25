@@ -106,7 +106,9 @@ impl ChatViewModel {
                     },
                 });
             }
-            KernelEvent::SessionStarted(_) | KernelEvent::FileChange { .. } => {}
+            KernelEvent::UsageReported { .. }
+            | KernelEvent::SessionStarted(_)
+            | KernelEvent::FileChange { .. } => {}
         }
     }
 
@@ -187,6 +189,8 @@ pub struct ChatHub {
     controller: SessionController,
     receiver: Option<std::sync::mpsc::Receiver<KernelEvent>>,
     vm: ChatViewModel,
+    spent_usd: f64,
+    turn_cost_usd: f64,
 }
 
 impl ChatHub {
@@ -196,6 +200,8 @@ impl ChatHub {
             controller: SessionController::new(),
             receiver: None,
             vm: ChatViewModel::new(),
+            spent_usd: 0.0,
+            turn_cost_usd: 0.0,
         }
     }
 
@@ -214,6 +220,8 @@ impl ChatHub {
         let rx = self.controller.start(service, cwd, resume, None, tools)?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
+        self.spent_usd = 0.0;
+        self.turn_cost_usd = 0.0;
         Ok(())
     }
 
@@ -232,6 +240,8 @@ impl ChatHub {
             .start(service, cwd, None, Some(fork_from), tools)?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
+        self.spent_usd = 0.0;
+        self.turn_cost_usd = 0.0;
         Ok(())
     }
 
@@ -280,10 +290,29 @@ impl ChatHub {
         };
         let mut changed = false;
         while let Ok(event) = receiver.try_recv() {
+            if let KernelEvent::UsageReported {
+                cost_usd,
+                total_tokens: _,
+            } = &event
+            {
+                self.spent_usd += cost_usd;
+                self.turn_cost_usd += cost_usd;
+            }
             self.vm.apply(&event);
             changed = true;
         }
         changed
+    }
+
+    /// Cumulative spend of the live session.
+    #[must_use]
+    pub fn spent_usd(&self) -> f64 {
+        self.spent_usd
+    }
+
+    /// Consumes the accumulated cost of the last turn.
+    pub fn take_turn_cost(&mut self) -> f64 {
+        std::mem::take(&mut self.turn_cost_usd)
     }
 
     #[must_use]

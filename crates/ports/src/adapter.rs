@@ -102,4 +102,16 @@ pub trait KernelAdapter: Send + Sync {
         let _ = name;
         Ok(())
     }
+
+    /// The kernel's native settings document (e.g. pi `settings.json`).
+    fn native_settings(&self) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({}))
+    }
+
+    /// Writes one key (dot paths create nested objects) into the kernel's
+    /// native settings, preserving everything else (atomic + backup).
+    fn write_native_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        let _ = (key, value);
+        Ok(())
+    }
 }

@@ -11,7 +11,7 @@ pub enum RunStatus {
     Interrupted,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// Millisecond epoch id; unique enough for a single-machine journal.
     pub id: u64,
@@ -30,6 +30,9 @@ pub struct RunRecord {
     /// Short human-readable trace: the prompt and the reply excerpt.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<String>,
+    /// Actual cost reported by the kernel for this run, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
 }
 
 impl RunRecord {

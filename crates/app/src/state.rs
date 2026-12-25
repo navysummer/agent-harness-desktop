@@ -112,6 +112,23 @@ impl AppState {
     }
 
     #[must_use]
+    pub fn ui_settings(&self) -> &std::sync::Arc<dyn ah_ports::UiSettingsStore> {
+        &self.settings
+    }
+
+    #[must_use]
+    pub fn budget_usd(&self) -> f64 {
+        self.settings.budget_usd()
+    }
+
+    /// Persists the per-session spend ceiling.
+    pub fn set_budget_usd(&self, budget_usd: f64) -> Result<(), String> {
+        self.settings
+            .set_budget_usd(budget_usd)
+            .map_err(|e| e.to_string())
+    }
+
+    #[must_use]
     pub fn tools_allowlist(&self) -> String {
         self.tools_allowlist
             .read()

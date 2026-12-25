@@ -15,4 +15,34 @@ pub trait UiSettingsStore: Send + Sync {
     fn set_tools_allowlist(&self, _allowlist: &str) -> Result<()> {
         Ok(())
     }
+
+    /// Per-session spend ceiling in USD; `0.0` disables the limit.
+    fn budget_usd(&self) -> f64 {
+        0.0
+    }
+    fn set_budget_usd(&self, _budget_usd: f64) -> Result<()> {
+        Ok(())
+    }
+
+    /// Chat profile labels shown in the transcript.
+    fn my_name(&self) -> String {
+        String::new()
+    }
+    fn set_my_name(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+    fn assistant_name(&self) -> String {
+        String::new()
+    }
+    fn set_assistant_name(&self, _name: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Dark theme preference.
+    fn dark_theme(&self) -> bool {
+        true
+    }
+    fn set_dark_theme(&self, _dark: bool) -> Result<()> {
+        Ok(())
+    }
 }

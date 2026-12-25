@@ -13,7 +13,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::state::AppState;
 use crate::{
     AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
-    PromptRow, ProviderRow, RunRow,
+    PromptRow, ProviderRow, RunRow, Theme,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
@@ -33,6 +33,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_session(app, Arc::clone(state));
     wire_session_history(app, Arc::clone(state));
     wire_checkpoints(app, state);
+    wire_settings_pages(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -41,6 +42,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_project_switch(app, state);
     wire_open_log_dir(app, state);
     wire_tools_allowlist(app, state);
+    wire_budget(app, state);
     wire_mcp(app, state);
     wire_prompts(app, state);
     wire_agents(app, state);
@@ -652,6 +654,7 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
                             ah_domain::RunStatus::Interrupted,
                             None,
                             None,
+                            0.0,
                         );
                     }
                 });
@@ -697,11 +700,9 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .ok()
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
-                let reply = state
-                    .chat
-                    .lock()
-                    .ok()
-                    .and_then(|hub| hub.last_assistant_text());
+                let (reply, turn_cost) = state.chat.lock().ok().map_or((None, 0.0), |mut hub| {
+                    (hub.last_assistant_text(), hub.take_turn_cost())
+                });
                 if let Some((ok, message)) = outcome {
                     let state = Arc::clone(&state);
                     let session_file = state.chat.lock().ok().and_then(|hub| {
@@ -720,6 +721,7 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                                     },
                                     message,
                                     reply,
+                                    turn_cost,
                                 )
                                 .is_ok()
                         });
@@ -749,13 +751,20 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(rows))));
     app.set_chat_running(hub.is_running());
     let texts = state.text();
+    let base = if hub.blocks().is_empty() {
+        texts.status_not_started
+    } else if hub.is_running() {
+        texts.status_running
+    } else {
+        texts.status_idle
+    };
+    let budget = state.budget_usd();
+    let spend = hub.spent_usd();
     app.set_session_status(
-        if hub.blocks().is_empty() {
-            texts.status_not_started
-        } else if hub.is_running() {
-            texts.status_running
+        if budget > 0.0 || spend > 0.0 {
+            format!("{base} · 已花费 ${spend:.4} / 上限 ${budget:.2}")
         } else {
-            texts.status_idle
+            base.to_owned()
         }
         .into(),
     );
@@ -1940,6 +1949,11 @@ fn send_prompt_text(app: &AppWindow, state: &Arc<AppState>, text: &str) {
         app.set_session_status(state.text().msg_still_running.into());
         return;
     }
+    let budget = state.budget_usd();
+    if budget > 0.0 && state.chat.lock().is_ok_and(|hub| hub.spent_usd() >= budget) {
+        app.set_session_status(state.text().msg_budget_exceeded.into());
+        return;
+    }
     app.set_prompt_input("".into());
     let state = Arc::clone(state);
     let weak = app.as_weak();
@@ -2111,4 +2125,257 @@ fn wire_tools_allowlist(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
+}
+
+// -------------------------------------------------------------------- budget
+
+fn wire_budget(app: &AppWindow, state: &Arc<AppState>) {
+    let budget = state.budget_usd();
+    app.set_budget_input(
+        if budget > 0.0 {
+            format!("{budget:.2}")
+        } else {
+            String::new()
+        }
+        .into(),
+    );
+    app.on_save_budget({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |value| {
+            let parsed = value.trim().parse::<f64>().unwrap_or(0.0);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let normalized = if parsed > 0.0 {
+                format!("{parsed:.2}")
+            } else {
+                String::new()
+            };
+            std::thread::spawn(move || {
+                let result = state.set_budget_usd(parsed);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_budget_input(normalized.into());
+                            app.set_probe_status(state.text().msg_budget_saved.into());
+                            sync_chat(&app, &state);
+                        }
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_tools_failed
+                                .replace("{e}", e.as_str())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+// ----------------------------------------------------- settings pages wiring
+
+fn wire_save_ai_settings(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_save_ai_settings({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let options = app.get_thinking_options();
+            let level = usize::try_from(app.get_default_thinking_index())
+                .ok()
+                .filter(|i| *i < options.row_count())
+                .and_then(|i| options.row_data(i))
+                .map_or_else(|| "medium".to_owned(), |v| v.to_string());
+            let compaction = app.get_compaction_enabled();
+            let reserve = app
+                .get_reserve_tokens()
+                .trim()
+                .parse::<u64>()
+                .unwrap_or(16_384);
+            let keep = app
+                .get_keep_tokens()
+                .trim()
+                .parse::<u64>()
+                .unwrap_or(20_000);
+            let retry = app.get_retry_enabled();
+            let max_retries = app.get_max_retries().trim().parse::<u64>().unwrap_or(3);
+            let kernel = state.current_kernel();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let service = state.kernel();
+                let result = (|| -> Result<(), ah_domain::Error> {
+                    service.write_native_setting(
+                        &kernel,
+                        "defaultThinkingLevel",
+                        &serde_json::json!(level),
+                    )?;
+                    service.write_native_setting(
+                        &kernel,
+                        "compaction.enabled",
+                        &serde_json::json!(compaction),
+                    )?;
+                    service.write_native_setting(
+                        &kernel,
+                        "compaction.reserveTokens",
+                        &serde_json::json!(reserve),
+                    )?;
+                    service.write_native_setting(
+                        &kernel,
+                        "compaction.keepRecentTokens",
+                        &serde_json::json!(keep),
+                    )?;
+                    service.write_native_setting(
+                        &kernel,
+                        "retry.enabled",
+                        &serde_json::json!(retry),
+                    )?;
+                    service.write_native_setting(
+                        &kernel,
+                        "retry.maxRetries",
+                        &serde_json::json!(max_retries),
+                    )?;
+                    Ok(())
+                })();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_ai_settings_status(match result {
+                        Ok(()) => state.text().msg_ai_saved.into(),
+                        Err(e) => format!("保存失败：{e}").into(),
+                    });
+                });
+            });
+        }
+    });
+}
+
+fn wire_settings_pages(app: &AppWindow, state: &Arc<AppState>) {
+    // General: theme + profile names.
+    let dark = state.ui_settings().dark_theme();
+    app.set_dark_theme(dark);
+    app.global::<Theme>().set_dark(dark);
+    app.set_my_name(state.ui_settings().my_name().into());
+    app.set_assistant_name(state.ui_settings().assistant_name().into());
+    app.set_locale(state.text().language.into());
+
+    app.on_set_dark_theme({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |dark| {
+            let Some(app) = weak.upgrade() else { return };
+            app.global::<Theme>().set_dark(dark);
+            app.set_dark_theme(dark);
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let _ = state.ui_settings().set_dark_theme(dark);
+            });
+        }
+    });
+    app.on_save_profile({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let my = app.get_my_name().trim().to_string();
+            let assistant = app.get_assistant_name().trim().to_string();
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let _ = state.ui_settings().set_my_name(&my);
+                let _ = state.ui_settings().set_assistant_name(&assistant);
+            });
+        }
+    });
+
+    wire_save_ai_settings(app, state);
+    // AI page: load current values from the kernel's native settings.
+    {
+        let kernel = state.current_kernel();
+        if let Ok(settings) = state.kernel().native_settings(&kernel) {
+            apply_ai_settings(app, &settings);
+        }
+    }
+    app.on_toggle_compaction({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_compaction_enabled(!app.get_compaction_enabled());
+        }
+    });
+    app.on_toggle_retry({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_retry_enabled(!app.get_retry_enabled());
+        }
+    });
+    app.on_reload_ai_settings({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().native_settings(&kernel);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(settings) => {
+                            apply_ai_settings(&app, &settings);
+                            app.set_ai_settings_status(state.text().msg_reloaded_native.into());
+                        }
+                        Err(e) => app.set_ai_settings_status(format!("读取失败：{e}").into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Loads the AI page fields from the kernel's native settings document.
+fn apply_ai_settings(app: &AppWindow, settings: &serde_json::Value) {
+    let options = app.get_thinking_options();
+    let level = settings
+        .get("defaultThinkingLevel")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("medium");
+    let index = (0..options.row_count())
+        .find(|i| options.row_data(*i).is_some_and(|v| v == level))
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(3);
+    app.set_default_thinking_index(index);
+    let compaction = settings.get("compaction");
+    app.set_compaction_enabled(
+        compaction
+            .and_then(|c| c.get("enabled"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true),
+    );
+    if let Some(value) = compaction
+        .and_then(|c| c.get("reserveTokens"))
+        .and_then(serde_json::Value::as_u64)
+    {
+        app.set_reserve_tokens(value.to_string().into());
+    }
+    if let Some(value) = compaction
+        .and_then(|c| c.get("keepRecentTokens"))
+        .and_then(serde_json::Value::as_u64)
+    {
+        app.set_keep_tokens(value.to_string().into());
+    }
+    let retry = settings.get("retry");
+    app.set_retry_enabled(
+        retry
+            .and_then(|r| r.get("enabled"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true),
+    );
+    if let Some(value) = retry
+        .and_then(|r| r.get("maxRetries"))
+        .and_then(serde_json::Value::as_u64)
+    {
+        app.set_max_retries(value.to_string().into());
+    }
 }

@@ -188,6 +188,14 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::delete_agent_def(&self.agent_dir, name)
     }
 
+    fn native_settings(&self) -> Result<serde_json::Value> {
+        config_writer::read_native_settings(&self.agent_dir)
+    }
+
+    fn write_native_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        config_writer::write_native_setting(&self.agent_dir, key, value)
+    }
+
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>> {
         Ok(sessions::list_sessions(&self.agent_dir, cwd))
     }

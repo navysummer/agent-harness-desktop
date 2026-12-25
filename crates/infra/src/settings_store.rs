@@ -7,12 +7,37 @@ use ah_ports::UiSettingsStore;
 
 use crate::fs_util::{atomic_write_with_backup, read_optional};
 
-#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Settings {
     #[serde(default)]
     language: String,
     #[serde(default)]
     tools_allowlist: String,
+    #[serde(default)]
+    budget_usd: f64,
+    #[serde(default)]
+    my_name: String,
+    #[serde(default)]
+    assistant_name: String,
+    #[serde(default = "default_true")]
+    dark_theme: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: String::new(),
+            tools_allowlist: String::new(),
+            budget_usd: 0.0,
+            my_name: String::new(),
+            assistant_name: String::new(),
+            dark_theme: true,
+        }
+    }
 }
 
 pub struct JsonSettingsStore {
@@ -61,12 +86,59 @@ impl UiSettingsStore for JsonSettingsStore {
         self.read().tools_allowlist
     }
 
+    fn budget_usd(&self) -> f64 {
+        self.read().budget_usd
+    }
+
+    fn set_budget_usd(&self, budget_usd: f64) -> Result<()> {
+        let mut settings = self.read();
+        settings.budget_usd = budget_usd;
+        self.write(&settings)
+    }
+
     fn set_tools_allowlist(&self, allowlist: &str) -> Result<()> {
         let mut settings = self.read();
         allowlist
             .trim()
             .to_owned()
             .clone_into(&mut settings.tools_allowlist);
+        self.write(&settings)
+    }
+
+    fn my_name(&self) -> String {
+        self.read().my_name
+    }
+
+    fn set_my_name(&self, name: &str) -> Result<()> {
+        let mut settings = self.read();
+        name.trim().to_owned().clone_into(&mut settings.my_name);
+        self.write(&settings)
+    }
+
+    fn assistant_name(&self) -> String {
+        let name = self.read().assistant_name;
+        if name.is_empty() {
+            "Pi".to_owned()
+        } else {
+            name
+        }
+    }
+
+    fn set_assistant_name(&self, name: &str) -> Result<()> {
+        let mut settings = self.read();
+        name.trim()
+            .to_owned()
+            .clone_into(&mut settings.assistant_name);
+        self.write(&settings)
+    }
+
+    fn dark_theme(&self) -> bool {
+        self.read().dark_theme
+    }
+
+    fn set_dark_theme(&self, dark: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.dark_theme = dark;
         self.write(&settings)
     }
 }
@@ -82,5 +154,11 @@ fn language_round_trips() {
     assert_eq!(store.tools_allowlist(), "");
     store.set_tools_allowlist("read,edit").unwrap();
     assert_eq!(store.tools_allowlist(), "read,edit");
+    assert!(store.dark_theme());
+    store.set_dark_theme(false).unwrap();
+    assert!(!store.dark_theme());
+    store.set_my_name("我").unwrap();
+    assert_eq!(store.my_name(), "我");
+    assert_eq!(store.assistant_name(), "Pi");
     let _ = std::fs::remove_dir_all(&dir);
 }

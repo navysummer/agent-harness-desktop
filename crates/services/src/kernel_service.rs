@@ -339,6 +339,31 @@ impl KernelService {
             .save_agent_def(def)
     }
 
+    /// The kernel's native settings document.
+    pub fn native_settings(&self, kernel: &KernelId) -> Result<serde_json::Value> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .native_settings()
+    }
+
+    /// Writes one dot-path key into the kernel's native settings.
+    pub fn write_native_setting(
+        &self,
+        kernel: &KernelId,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .write_native_setting(key, value)
+    }
+
     /// Deletes one subagent definition.
     pub fn remove_agent_def(&self, kernel: &KernelId, name: &str) -> Result<()> {
         self.registry
