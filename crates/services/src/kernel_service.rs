@@ -314,4 +314,34 @@ impl KernelService {
             .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
             .remove_mcp_server(name)
     }
+
+    /// Subagent definitions the kernel loads (P1.5 "Skills 管理").
+    pub fn agent_defs(&self, kernel: &KernelId) -> Result<Vec<ah_domain::AgentDef>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .agent_defs()
+    }
+
+    /// Writes one subagent definition.
+    pub fn save_agent_def(&self, kernel: &KernelId, def: &ah_domain::AgentDef) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .save_agent_def(def)
+    }
+
+    /// Deletes one subagent definition.
+    pub fn remove_agent_def(&self, kernel: &KernelId, name: &str) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .remove_agent_def(name)
+    }
 }

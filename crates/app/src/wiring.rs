@@ -12,8 +12,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
 use crate::{
-    AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, PromptRow, ProviderRow,
-    RunRow,
+    AgentRow, AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, PromptRow,
+    ProviderRow, RunRow,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
@@ -40,6 +40,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_project_switch(app, state);
     wire_mcp(app, state);
     wire_prompts(app, state);
+    wire_agents(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -1716,4 +1717,135 @@ fn refresh_prompts(app: &AppWindow, state: &Arc<AppState>) {
         })
         .collect();
     app.set_prompt_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+// ------------------------------------------------------------------- agents
+
+fn wire_agents(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_agents_status("".into());
+    refresh_agents(app, state);
+    wire_agent_save(app, state);
+    app.on_edit_agent({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |name| {
+            let Some(app) = weak.upgrade() else { return };
+            let kernel = state.current_kernel();
+            if let Some(def) = state
+                .kernel()
+                .agent_defs(&kernel)
+                .unwrap_or_default()
+                .into_iter()
+                .find(|d| d.name.as_str() == name.as_str())
+            {
+                app.set_agent_name(def.name.into());
+                app.set_agent_description(def.description.into());
+                app.set_agent_body(def.body.into());
+            }
+        }
+    });
+    app.on_delete_agent({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |name| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let name = name.to_string();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().remove_agent_def(&kernel, &name);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_agents_status(
+                                state.text().msg_agent_deleted.replace("{e}", &name).into(),
+                            );
+                            refresh_agents(&app, &state);
+                        }
+                        Err(e) => app.set_agents_status(
+                            state
+                                .text()
+                                .msg_agent_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_agent_save(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_save_agent({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let def = ah_domain::AgentDef {
+                name: app.get_agent_name().trim().to_string(),
+                description: app.get_agent_description().trim().to_string(),
+                body: app.get_agent_body().to_string(),
+            };
+            if def.name.is_empty() {
+                app.set_agents_status(
+                    state
+                        .text()
+                        .msg_agent_failed
+                        .replace("{e}", "名称必填")
+                        .into(),
+                );
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().save_agent_def(&kernel, &def);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_agents_status(state.text().msg_agent_saved.into());
+                            refresh_agents(&app, &state);
+                        }
+                        Err(e) => app.set_agents_status(
+                            state
+                                .text()
+                                .msg_agent_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn refresh_agents(app: &AppWindow, state: &Arc<AppState>) {
+    let kernel = state.current_kernel();
+    match state.kernel().agent_defs(&kernel) {
+        Ok(defs) => {
+            let rows: Vec<AgentRow> = defs
+                .iter()
+                .map(|def| AgentRow {
+                    name: def.name.clone().into(),
+                    description: def.description.clone().into(),
+                    index: 0,
+                })
+                .collect();
+            let count = rows.len();
+            app.set_agent_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            app.set_agents_status(format!("{count} 个 Agent 定义").into());
+        }
+        Err(e) => app.set_agents_status(
+            state
+                .text()
+                .msg_agent_failed
+                .replace("{e}", &e.to_string())
+                .into(),
+        ),
+    }
 }

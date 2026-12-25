@@ -377,6 +377,62 @@ pub fn remove_mcp_server(agent_dir: &std::path::Path, name: &str) -> Result<()> 
         .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
 }
 
+/// Reads `agents/*.md` subagent definitions from the kernel agent dir.
+pub fn read_agent_defs(agent_dir: &std::path::Path) -> Vec<ah_domain::AgentDef> {
+    let dir = agent_dir.join("agents");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut defs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(contents) = String::from_utf8(bytes) else {
+            continue;
+        };
+        defs.push(ah_domain::parse_agent_markdown(&stem, &contents));
+    }
+    defs.sort_by(|a, b| a.name.cmp(&b.name));
+    defs
+}
+
+/// Writes one agent definition as `<name>.md` (name validated to keep the
+/// write inside the agents dir).
+pub fn write_agent_def(agent_dir: &std::path::Path, def: &ah_domain::AgentDef) -> Result<()> {
+    def.validate().map_err(Error::InvalidProfile)?;
+    let dir = agent_dir.join("agents");
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Storage(format!("io: {e}")))?;
+    let path = dir.join(format!("{}.md", def.name.trim()));
+    ah_infra::atomic_write_with_backup(&path, def.to_markdown().as_bytes())
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+/// Deletes `<name>.md`; hostile names are rejected before touching disk.
+pub fn delete_agent_def(agent_dir: &std::path::Path, name: &str) -> Result<()> {
+    if name.trim().is_empty()
+        || name
+            .chars()
+            .any(|c| c.is_whitespace() || c == '/' || c == '\\')
+    {
+        return Err(Error::InvalidProfile("invalid agent name".into()));
+    }
+    let path = agent_dir.join("agents").join(format!("{name}.md"));
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| Error::Storage(format!("io: {e}")))?;
+    }
+    Ok(())
+}
+
 fn read_io(e: &std::io::Error) -> Error {
     Error::Storage(format!("io: {e}"))
 }

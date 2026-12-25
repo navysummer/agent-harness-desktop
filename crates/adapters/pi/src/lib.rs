@@ -155,6 +155,18 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::remove_mcp_server(&self.agent_dir, name)
     }
 
+    fn agent_defs(&self) -> Result<Vec<ah_domain::AgentDef>> {
+        Ok(config_writer::read_agent_defs(&self.agent_dir))
+    }
+
+    fn save_agent_def(&self, def: &ah_domain::AgentDef) -> Result<()> {
+        config_writer::write_agent_def(&self.agent_dir, def)
+    }
+
+    fn remove_agent_def(&self, name: &str) -> Result<()> {
+        config_writer::delete_agent_def(&self.agent_dir, name)
+    }
+
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>> {
         Ok(sessions::list_sessions(&self.agent_dir, cwd))
     }

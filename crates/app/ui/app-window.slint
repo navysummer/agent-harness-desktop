@@ -51,6 +51,11 @@ export global Texts {
     in-out property <string> page-prompts: "提示词";
     in-out property <string> ph-prompt-name: "模板名称";
     in-out property <string> msg-editing-hint: "正在编辑已有模板，保存将覆盖";
+    in-out property <string> nav-agents: "Agents";
+    in-out property <string> page-agents: "Agents";
+    in-out property <string> ph-agent-name: "名称（英文短横线）";
+    in-out property <string> ph-agent-description: "一句话描述";
+    in-out property <string> agents-hint: "保存为 <名称>.md（frontmatter + 正文）";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -96,6 +101,12 @@ export struct CodeLine {
 export struct DiffRow {
     line: string,
     kind: string,
+}
+
+export struct AgentRow {
+    name: string,
+    description: string,
+    index: int,
 }
 
 export struct PromptRow {
@@ -272,6 +283,17 @@ export component AppWindow inherits Window {
     callback save-prompt();
     callback delete-prompt(string);
     callback use-prompt(int);
+
+    // Agents (subagent definitions)
+    in-out property <[AgentRow]> agent-rows;
+    in-out property <string> agent-name;
+    in-out property <string> agent-description;
+    in-out property <string> agent-body;
+    in-out property <string> agents-status;
+    callback refresh-agents();
+    callback save-agent();
+    callback delete-agent(string);
+    callback edit-agent(string);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -311,6 +333,7 @@ export component AppWindow inherits Window {
                 NavItem { label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
                 NavItem { label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
                 NavItem { label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
+                NavItem { label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
@@ -359,6 +382,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "git" ? Texts.page-git
                             : root.current-page == "runs" ? Texts.page-runs
                             : root.current-page == "prompts" ? Texts.page-prompts
+                            : root.current-page == "agents" ? Texts.page-agents
                             : Texts.page-settings;
                         font-size: Theme.font-title;
                         font-weight: 700;
@@ -931,6 +955,119 @@ export component AppWindow inherits Window {
                                         label: Texts.btn-save;
                                         primary: true;
                                         clicked => { root.save-prompt(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.current-page == "agents": HorizontalLayout {
+                        spacing: 12px;
+                        vertical-stretch: 1;
+
+                        Rectangle {
+                            width: 380px;
+                            background: Theme.panel-raised;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.agents-status;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-dim;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-new-session;
+                                        primary: false;
+                                        clicked => {
+                                            root.agent-name = "";
+                                            root.agent-description = "";
+                                            root.agent-body = "";
+                                        }
+                                    }
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for agent in root.agent-rows: Rectangle {
+                                        height: 48px;
+                                        border-radius: 6px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 8px;
+                                            spacing: 6px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                Text {
+                                                    text: agent.name;
+                                                    font-size: Theme.font-body;
+                                                    color: Theme.text;
+                                                }
+                                                Text {
+                                                    text: agent.description;
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text-dim;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            RowButton {
+                                                label: Texts.btn-edit;
+                                                primary: false;
+                                                clicked => { root.edit-agent(agent.name); }
+                                            }
+                                            RowButton {
+                                                label: Texts.btn-delete;
+                                                primary: false;
+                                                clicked => { root.delete-agent(agent.name); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            background: Theme.panel-raised;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                LineEdit { text <=> root.agent-name; placeholder-text: Texts.ph-agent-name; }
+                                LineEdit { text <=> root.agent-description; placeholder-text: Texts.ph-agent-description; }
+                                TextInput {
+                                    text <=> root.agent-body;
+                                    single-line: false;
+                                    font-size: Theme.font-body;
+                                    color: Theme.text;
+                                    vertical-stretch: 1;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: Texts.agents-hint;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-dim;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                    RowButton {
+                                        label: Texts.btn-save;
+                                        primary: true;
+                                        clicked => { root.save-agent(); }
                                     }
                                 }
                             }

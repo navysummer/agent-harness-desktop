@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId, McpServer, ProviderProfile, Result, SessionSummary};
+use ah_domain::{
+    AgentDef, KernelDetection, KernelId, McpServer, ProviderProfile, Result, SessionSummary,
+};
 
 use crate::session::KernelSession;
 
@@ -75,6 +77,24 @@ pub trait KernelAdapter: Send + Sync {
 
     /// Removes one MCP server from the kernel's global config.
     fn remove_mcp_server(&self, name: &str) -> Result<()> {
+        let _ = name;
+        Ok(())
+    }
+
+    /// Subagent definitions the kernel loads (P1.5 "Skills 管理").
+    fn agent_defs(&self) -> Result<Vec<AgentDef>> {
+        Ok(Vec::new())
+    }
+
+    /// Writes one subagent definition (`<name>.md` in the kernel's agent
+    /// dir); rejects path-hostile names.
+    fn save_agent_def(&self, def: &AgentDef) -> Result<()> {
+        let _ = def;
+        Ok(())
+    }
+
+    /// Deletes one subagent definition file.
+    fn remove_agent_def(&self, name: &str) -> Result<()> {
         let _ = name;
         Ok(())
     }

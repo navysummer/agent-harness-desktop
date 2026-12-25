@@ -44,6 +44,14 @@ pub struct UiTexts {
     pub msg_prompt_failed: &'static str,
     pub msg_prompt_filled: &'static str,
     pub prompts_hint: &'static str,
+    pub nav_agents: &'static str,
+    pub page_agents: &'static str,
+    pub ph_agent_name: &'static str,
+    pub ph_agent_description: &'static str,
+    pub msg_agent_saved: &'static str,
+    pub msg_agent_deleted: &'static str,
+    pub msg_agent_failed: &'static str,
+    pub agents_hint: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -141,6 +149,14 @@ const ZH: UiTexts = UiTexts {
     msg_prompt_failed: "提示词操作失败：{e}",
     msg_prompt_filled: "已填入会话输入框",
     prompts_hint: "",
+    nav_agents: "Agents",
+    page_agents: "Agents",
+    ph_agent_name: "名称（英文短横线）",
+    ph_agent_description: "一句话描述",
+    msg_agent_saved: "已保存 Agent 定义",
+    msg_agent_deleted: "已删除 {e}",
+    msg_agent_failed: "Agent 操作失败：{e}",
+    agents_hint: "保存为 <名称>.md（frontmatter + 正文）",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -238,6 +254,14 @@ const EN: UiTexts = UiTexts {
     msg_prompt_failed: "Prompt operation failed: {e}",
     msg_prompt_filled: "Filled into the session input",
     prompts_hint: "",
+    nav_agents: "Agents",
+    page_agents: "Agents",
+    ph_agent_name: "Name (english-dashed)",
+    ph_agent_description: "One-line description",
+    msg_agent_saved: "Agent definition saved",
+    msg_agent_deleted: "Removed {e}",
+    msg_agent_failed: "Agent operation failed: {e}",
+    agents_hint: "Saved as <name>.md (frontmatter + body)",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -337,6 +361,11 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_page_prompts(t.page_prompts.into());
     global.set_ph_prompt_name(t.ph_prompt_name.into());
     global.set_msg_editing_hint(t.msg_editing_hint.into());
+    global.set_nav_agents(t.nav_agents.into());
+    global.set_page_agents(t.page_agents.into());
+    global.set_ph_agent_name(t.ph_agent_name.into());
+    global.set_ph_agent_description(t.ph_agent_description.into());
+    global.set_agents_hint(t.agents_hint.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());
