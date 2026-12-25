@@ -221,6 +221,90 @@ fn refresh_console_data(app: &AppWindow, state: &AppState) {
         .map(|r| format!("{} · {}", humantime_millis(r.started_at), r.status_label()).into())
         .collect();
     app.set_compare_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+    refresh_console_panes(app, state, &records);
+}
+
+/// Fills the run tree, timeline, project and context console panes.
+fn refresh_console_panes(app: &AppWindow, state: &AppState, records: &[ah_domain::RunRecord]) {
+    let spend: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
+    let checkpoints = state.checkpoints().list().len();
+    let prompts = state.prompts().list().len();
+    // Run tree: runs grouped by project directory.
+    let mut tree: Vec<crate::SessionTreeRow> = Vec::new();
+    let mut last_dir = String::new();
+    for (i, r) in records.iter().rev().enumerate() {
+        if r.cwd != last_dir {
+            last_dir.clone_from(&r.cwd);
+            tree.push(crate::SessionTreeRow {
+                label: last_dir.clone().into(),
+                is_project: true,
+                index: -1,
+            });
+        }
+        tree.push(crate::SessionTreeRow {
+            label: format!("{} · {}", humantime_millis(r.started_at), r.status_label()).into(),
+            is_project: false,
+            index: i32::try_from(i).unwrap_or(-1),
+        });
+    }
+    app.set_run_tree(ModelRc::from(Rc::new(VecModel::from(tree))));
+
+    // Timeline: one bar per run, width relative to the longest duration.
+    let durations: Vec<u64> = records
+        .iter()
+        .map(|r| {
+            r.finished_at
+                .unwrap_or(r.started_at)
+                .saturating_sub(r.started_at)
+        })
+        .collect();
+    let longest = durations.iter().copied().max().unwrap_or(0);
+    let bars: Vec<crate::TimelineRow> = records
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, r)| {
+            let duration = durations.get(records.len() - 1 - i).copied().unwrap_or(0);
+            crate::TimelineRow {
+                label: humantime_millis(r.started_at).into(),
+                status: r.status_label().into(),
+                fraction: duration
+                    .checked_mul(100)
+                    .and_then(|scaled| scaled.checked_div(longest))
+                    .and_then(|pct| i32::try_from(pct).ok())
+                    .unwrap_or(0),
+            }
+        })
+        .collect();
+    app.set_timeline_rows(ModelRc::from(Rc::new(VecModel::from(bars))));
+
+    // Project overview.
+    let project = state.project_dir();
+    let sessions = state.history_rows().len();
+    let project_text = format!(
+        "项目目录：{}\n会话数：{}\n最近运行：{}\n提示词模板：{}\n检查点：{}",
+        project.display(),
+        sessions,
+        records.len(),
+        prompts,
+        checkpoints
+    );
+    app.set_project_overview(project_text.into());
+
+    // Context overview: live session facts without blocking the UI thread.
+    let running = state.chat.lock().is_ok_and(|hub| hub.is_running());
+    let tokens_in = state.chat.lock().ok().map_or(0, |hub| hub.tokens_in());
+    let tokens_out = state.chat.lock().ok().map_or(0, |hub| hub.tokens_out());
+    let context_text = format!(
+        "会话状态：{}\n令牌 ↑{} / ↓{}\n已花费：${:.4} / 上限 ${:.2}\n工具白名单：{}",
+        if running { "运行中" } else { "空闲" },
+        fmt_tokens(tokens_in),
+        fmt_tokens(tokens_out),
+        spend,
+        state.budget_usd(),
+        state.tools_allowlist()
+    );
+    app.set_context_overview(context_text.into());
 }
 
 fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {

@@ -190,6 +190,12 @@ export struct McpRow {
     transport: string,
 }
 
+export struct TimelineRow {
+    label: string,
+    status: string,
+    fraction: int,
+}
+
 export struct SessionTreeRow {
     label: string,
     is-project: bool,
@@ -519,6 +525,10 @@ export component AppWindow inherits Window {
     in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
     in-out property <string> console-stats;
+    in-out property <[SessionTreeRow]> run-tree;
+    in-out property <[TimelineRow]> timeline-rows;
+    in-out property <string> project-overview;
+    in-out property <string> context-overview;
     in-out property <[string]> compare-options;
     in-out property <int> compare-a-index: -1;
     in-out property <int> compare-b-index: -1;
@@ -1616,6 +1626,36 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // Run tree (runs grouped by project)
+                            if root.console-tab-index == 3: ListView {
+                                vertical-stretch: 1;
+                                for entry in root.run-tree: Rectangle {
+                                    height: 30px;
+                                    HorizontalLayout {
+                                        padding-left: entry.is-project ? 12px : 28px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: entry.label;
+                                            font-size: Theme.font-small;
+                                            font-weight: entry.is-project ? 700 : 400;
+                                            color: entry.is-project ? Theme.text : Theme.text-dim;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            TouchArea {
+                                                mouse-cursor: entry.is-project ? default : pointer;
+                                                clicked => {
+                                                    if (!entry.is-project) {
+                                                        root.show-run-detail(entry.index);
+                                                        root.console-tab-index = 2;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Run compare
                             if root.console-tab-index == 4: VerticalLayout {
                                 padding: 12px;
@@ -1685,6 +1725,43 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // Timeline
+                            if root.console-tab-index == 5: ListView {
+                                vertical-stretch: 1;
+                                for item in root.timeline-rows: Rectangle {
+                                    height: 30px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: item.label;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            width: 170px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: 10px;
+                                                border-radius: 5px;
+                                                background: item.status == "失败" ? Theme.danger : item.status == "运行中" ? Theme.warning : Theme.accent;
+                                                width: Math.max(4px, item.fraction * (root.width - 320px) / 100);
+                                            }
+                                        }
+                                        Text {
+                                            text: item.status;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                }
+                            }
+
                             // Checkpoints
                             if root.console-tab-index == 9: ListView {
                                 vertical-stretch: 1;
@@ -1706,6 +1783,85 @@ export component AppWindow inherits Window {
                                             label: Texts.checkpoints-restore;
                                             primary: false;
                                             clicked => { root.restore-checkpoint(checkpoint.index); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Context
+                            if root.console-tab-index == 14: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.context-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Project
+                            if root.console-tab-index == 13: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.project-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Restore (checkpoint restore view)
+                            if root.console-tab-index == 10: ListView {
+                                vertical-stretch: 1;
+                                for checkpoint in root.checkpoint-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: checkpoint.label;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        RowButton {
+                                            label: Texts.checkpoints-restore;
+                                            primary: false;
+                                            clicked => { root.restore-checkpoint(checkpoint.index); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Sessions
+                            if root.console-tab-index == 16: ListView {
+                                vertical-stretch: 1;
+                                for entry in root.session-tree: Rectangle {
+                                    height: 28px;
+                                    HorizontalLayout {
+                                        padding-left: entry.is-project ? 12px : 26px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: entry.label;
+                                            font-size: Theme.font-small;
+                                            font-weight: entry.is-project ? 700 : 400;
+                                            color: entry.is-project ? Theme.text : Theme.text-dim;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
                                         }
                                     }
                                 }
@@ -1745,8 +1901,11 @@ export component AppWindow inherits Window {
 
                             // Not implemented tabs
                             if root.console-tab-index != 0 && root.console-tab-index != 1
-                                && root.console-tab-index != 2 && root.console-tab-index != 4
-                                && root.console-tab-index != 9 && root.console-tab-index != 15
+                                && root.console-tab-index != 2 && root.console-tab-index != 3
+                                && root.console-tab-index != 4 && root.console-tab-index != 5
+                                && root.console-tab-index != 9 && root.console-tab-index != 10
+                                && root.console-tab-index != 13 && root.console-tab-index != 14
+                                && root.console-tab-index != 15 && root.console-tab-index != 16
                                 && root.console-tab-index != 17: Rectangle {
                                 vertical-stretch: 1;
                                 Text {
