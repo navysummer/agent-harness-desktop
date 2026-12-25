@@ -545,7 +545,7 @@ fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
                 .provider_rows(&kernel)
                 .into_iter()
                 .find(|(pid, ..)| id.as_str() == pid.as_str());
-            let Some((_, name, base_url, model, _, _)) = profile else {
+            let Some((_, name, base_url, model, _, _, _)) = profile else {
                 return;
             };
             app.set_editing_id(id.clone());
@@ -739,15 +739,18 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
     let rows: Vec<ProviderRow> = state
         .provider_rows(&kernel)
         .into_iter()
-        .map(|(id, name, base_url, model, active, native)| ProviderRow {
-            id: id.into(),
-            name: name.into(),
-            base_url: base_url.into(),
-            model: model.into(),
-            active,
-            native,
-            probe: String::new().into(),
-        })
+        .map(
+            |(id, name, base_url, model, active, native, account)| ProviderRow {
+                id: id.into(),
+                name: name.into(),
+                base_url: base_url.into(),
+                model: model.into(),
+                active,
+                native,
+                probe: String::new().into(),
+                account: account.into(),
+            },
+        )
         .collect();
     app.set_providers(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
@@ -2651,6 +2654,12 @@ fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
                                 .collect();
                             let count = rows.len();
                             app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+                            app.set_catalog_updated(
+                                format!("目录更新于 {}", humantime_millis(now_ms)).into(),
+                            );
                             app.set_probe_status(
                                 state
                                     .text()

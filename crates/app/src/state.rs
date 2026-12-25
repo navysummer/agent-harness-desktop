@@ -313,7 +313,7 @@ impl AppState {
     pub fn provider_rows(
         &self,
         kernel: &KernelId,
-    ) -> Vec<(String, String, String, String, bool, bool)> {
+    ) -> Vec<(String, String, String, String, bool, bool, String)> {
         self.kernel
             .list_providers_merged(kernel)
             .iter()
@@ -325,9 +325,21 @@ impl AppState {
                     p.model.clone(),
                     p.active,
                     p.id.starts_with("native:"),
+                    Self::masked_account(p),
                 )
             })
             .collect()
+    }
+
+    /// Masked description of where a provider's key lives; never the secret.
+    fn masked_account(profile: &ProviderProfile) -> String {
+        if !profile.api_key_expr.is_empty() {
+            "已配置（命令表达式）".to_owned()
+        } else if !profile.api_key_ref.is_empty() {
+            "已配置（钥匙串）".to_owned()
+        } else {
+            "未配置密钥".to_owned()
+        }
     }
 
     /// One-line summary for the status bar.
