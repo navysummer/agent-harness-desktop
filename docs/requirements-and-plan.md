@@ -63,6 +63,13 @@
 
 > **已确认（2026-12-24）**：P2 功能全部保留在 roadmap（不承诺排期）；MCP / Skills / 提示词管理归入 P2。3.2 节的 9 个补充依赖全部通过。
 
+**P2 评估记录**：
+- 11 Checkpoints / Recovery：第一刀已交付（2026-12-25，快照 + 恢复 + 自动快照）。
+- 12 Policy / Budget：第一刀已交付（工具白名单、预算上限）。
+- 14 Evaluation / Replay / Run Compare：第一、二刀已交付（运行对比 A/B、运行重放；Trace 回放源为 JSONL 运行记录，查询需求出现前不引入 SQLite——见 3.2 依赖 9）。
+- 15 MCP / Skills / 提示词管理：已提前至 P1.5 交付（MCP、提示词、Agents 定义管理）。
+- 13 多 Agent（Teams / DAG / worktree 隔离）：**评估后暂缓（2026-12-25）**——当前 pi RPC 协议没有子智能体编排/任务图的原生接口，worktree 隔离需要引入 git2 或额外进程编排层，改动面横跨 adapters/ports/services 三层；在内核协议支持多会话并行编排前实现会是纯模拟，收益低风险高。待 pi 提供相应能力或出现明确需求再评估。
+
 ### 2.3 非功能需求
 
 - 单个原生二进制，冷启动 < 1s，空闲内存显著低于 Electron 方案（Slint 的核心卖点之一）。
