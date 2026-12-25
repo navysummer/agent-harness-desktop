@@ -37,6 +37,11 @@ fn main() {
     registry
         .register(PiKernelAdapter::from_env(runtime.handle().clone()))
         .expect("pi adapter must register once");
+    for spec in ah_kernel_generic::KERNEL_SPECS {
+        registry
+            .register(ah_kernel_generic::GenericCliAdapter::new(spec))
+            .expect("generic adapter must register once");
+    }
     let default_kernel = ah_domain::KernelId::new("pi");
 
     let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());

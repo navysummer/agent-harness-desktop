@@ -4,6 +4,7 @@ members = [
     "crates/domain",
     "crates/ports",
     "crates/adapters/pi",
+    "crates/adapters/generic",
     "crates/infra",
     "crates/services",
     "crates/app",
@@ -23,6 +24,7 @@ ah-ports = { path = "crates/ports" }
 ah-infra = { path = "crates/infra" }
 ah-services = { path = "crates/services" }
 ah-kernel-pi = { path = "crates/adapters/pi" }
+ah-kernel-generic = { path = "crates/adapters/generic" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

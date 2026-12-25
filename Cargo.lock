@@ -157,6 +157,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ah-kernel-generic"
+version = "0.1.0"
+dependencies = [
+ "ah-domain",
+ "ah-ports",
+]
+
+[[package]]
 name = "ah-kernel-pi"
 version = "0.1.0"
 dependencies = [
@@ -1801,6 +1809,7 @@ version = "0.1.0"
 dependencies = [
  "ah-domain",
  "ah-infra",
+ "ah-kernel-generic",
  "ah-kernel-pi",
  "ah-ports",
  "ah-services",
