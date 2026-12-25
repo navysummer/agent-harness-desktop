@@ -24,6 +24,32 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Appearance extras (界面态 defaults, persisted with the app settings).
+    fn app_icon(&self) -> u32 {
+        0
+    }
+    fn set_app_icon(&self, _index: u32) -> Result<()> {
+        Ok(())
+    }
+    fn glow_app(&self) -> bool {
+        false
+    }
+    fn set_glow_app(&self, _on: bool) -> Result<()> {
+        Ok(())
+    }
+    fn glow_screen(&self) -> bool {
+        false
+    }
+    fn set_glow_screen(&self, _on: bool) -> Result<()> {
+        Ok(())
+    }
+    fn glow_input(&self) -> bool {
+        true
+    }
+    fn set_glow_input(&self, _on: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Per-session spend ceiling in USD; `0.0` disables the limit.
     fn budget_usd(&self) -> f64 {
         0.0

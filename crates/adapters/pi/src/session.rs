@@ -421,6 +421,7 @@ impl KernelSession for RpcSession {
                 provider: string_field(m, "provider").unwrap_or_default(),
                 model_id: string_field(m, "id").unwrap_or_default(),
                 name: string_field(m, "name").unwrap_or_default(),
+                api: m.get("api").and_then(|a| a.as_str()).map(str::to_owned),
             })
             .filter(|m| !m.model_id.is_empty())
             .collect())

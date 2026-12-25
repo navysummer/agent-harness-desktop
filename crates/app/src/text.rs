@@ -65,6 +65,10 @@ pub struct UiTexts {
     pub label_default_perms: &'static str,
     pub label_default_agent: &'static str,
     pub page_settings_ai_sub: &'static str,
+    pub page_console_title: &'static str,
+    pub page_console_sub: &'static str,
+    pub console_unavailable: &'static str,
+    pub console_unavailable_hint: &'static str,
     pub opt_all_tools: &'static str,
     pub opt_full_access: &'static str,
     pub opt_agent_mode: &'static str,
@@ -265,6 +269,10 @@ const ZH: UiTexts = UiTexts {
     label_default_perms: "默认权限模式",
     label_default_agent: "默认智能体模式",
     page_settings_ai_sub: "设置助手的思考方式、上下文使用和错误重试。",
+    page_console_title: "HARNESS 控制台",
+    page_console_sub: "由 Pi Agent Harness 驱动",
+    console_unavailable: "Harness 状态暂不可用",
+    console_unavailable_hint: "启动或继续该会话，然后刷新 Inspector。",
     opt_all_tools: "全部",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
@@ -465,6 +473,10 @@ const EN: UiTexts = UiTexts {
     label_default_perms: "Default permission mode",
     label_default_agent: "Default agent mode",
     page_settings_ai_sub: "How the assistant thinks, uses context and retries",
+    page_console_title: "HARNESS CONSOLE",
+    page_console_sub: "Powered by Pi Agent Harness",
+    console_unavailable: "Harness status unavailable",
+    console_unavailable_hint: "Start or resume a session, then refresh the inspector.",
     opt_all_tools: "All tools",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
@@ -665,6 +677,10 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_label_default_perms(t.label_default_perms.into());
     global.set_label_default_agent(t.label_default_agent.into());
     global.set_page_settings_ai_sub(t.page_settings_ai_sub.into());
+    global.set_page_console_title(t.page_console_title.into());
+    global.set_page_console_sub(t.page_console_sub.into());
+    global.set_console_unavailable(t.console_unavailable.into());
+    global.set_console_unavailable_hint(t.console_unavailable_hint.into());
     global.set_opt_all_tools(t.opt_all_tools.into());
     global.set_opt_full_access(t.opt_full_access.into());
     global.set_opt_agent_mode(t.opt_agent_mode.into());

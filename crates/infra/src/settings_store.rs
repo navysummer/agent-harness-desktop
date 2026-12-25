@@ -8,6 +8,7 @@ use ah_ports::UiSettingsStore;
 use crate::fs_util::{atomic_write_with_backup, read_optional};
 
 #[derive(serde::Deserialize, serde::Serialize)]
+#[allow(clippy::struct_excessive_bools)] // appearance toggles are flat by design
 struct Settings {
     #[serde(default)]
     language: String,
@@ -19,6 +20,14 @@ struct Settings {
     my_name: String,
     #[serde(default)]
     last_project: String,
+    #[serde(default)]
+    app_icon: u32,
+    #[serde(default)]
+    glow_app: bool,
+    #[serde(default)]
+    glow_screen: bool,
+    #[serde(default = "default_true")]
+    glow_input: bool,
     #[serde(default)]
     assistant_name: String,
     #[serde(default = "default_true")]
@@ -37,6 +46,10 @@ impl Default for Settings {
             budget_usd: 0.0,
             my_name: String::new(),
             last_project: String::new(),
+            app_icon: 0,
+            glow_app: false,
+            glow_screen: false,
+            glow_input: true,
             assistant_name: String::new(),
             dark_theme: true,
         }
@@ -92,6 +105,46 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_last_project(&self, dir: &str) -> Result<()> {
         let mut settings = self.read();
         dir.to_owned().clone_into(&mut settings.last_project);
+        self.write(&settings)
+    }
+
+    fn app_icon(&self) -> u32 {
+        self.read().app_icon
+    }
+
+    fn set_app_icon(&self, index: u32) -> Result<()> {
+        let mut settings = self.read();
+        settings.app_icon = index;
+        self.write(&settings)
+    }
+
+    fn glow_app(&self) -> bool {
+        self.read().glow_app
+    }
+
+    fn set_glow_app(&self, on: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.glow_app = on;
+        self.write(&settings)
+    }
+
+    fn glow_screen(&self) -> bool {
+        self.read().glow_screen
+    }
+
+    fn set_glow_screen(&self, on: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.glow_screen = on;
+        self.write(&settings)
+    }
+
+    fn glow_input(&self) -> bool {
+        self.read().glow_input
+    }
+
+    fn set_glow_input(&self, on: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.glow_input = on;
         self.write(&settings)
     }
 

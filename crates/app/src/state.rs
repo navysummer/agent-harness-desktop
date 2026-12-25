@@ -54,6 +54,8 @@ pub struct AppState {
     active_run: std::sync::Mutex<Option<u64>>,
     open_file: std::sync::Mutex<Option<OpenFileWatch>>,
     runs_cache: std::sync::Mutex<Vec<ah_domain::RunRecord>>,
+    /// Last model catalog returned by the kernel, for provider table stats.
+    catalog_cache: std::sync::Mutex<Vec<ah_domain::ModelInfo>>,
     current_kernel: std::sync::RwLock<KernelId>,
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
@@ -97,6 +99,7 @@ impl AppState {
             active_run: std::sync::Mutex::new(None),
             open_file: std::sync::Mutex::new(None),
             runs_cache: std::sync::Mutex::new(Vec::new()),
+            catalog_cache: std::sync::Mutex::new(Vec::new()),
             current_kernel: std::sync::RwLock::new(default_kernel),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir: std::sync::RwLock::new(project_dir),
@@ -239,7 +242,22 @@ impl AppState {
         }
     }
 
+    /// Stores the last model catalog and returns its snapshot.
+    pub fn set_model_catalog(&self, models: Vec<ah_domain::ModelInfo>) {
+        if let Ok(mut cache) = self.catalog_cache.lock() {
+            *cache = models;
+        }
+    }
+
+    /// Snapshot of the last model catalog.
     #[must_use]
+    pub fn model_catalog(&self) -> Vec<ah_domain::ModelInfo> {
+        match self.catalog_cache.lock() {
+            Ok(cache) => cache.clone(),
+            Err(_) => Vec::new(),
+        }
+    }
+
     /// Run record by UI row index (rows are newest-first).
     pub fn run_at(&self, index: usize) -> Option<ah_domain::RunRecord> {
         let cache = self.runs_cache.lock().ok()?;
@@ -281,6 +299,12 @@ impl AppState {
             .expect("poisoned sessions")
             .get(index)
             .map(|s| s.file.clone())
+    }
+
+    /// The UI settings store (language, appearance, allowlist, budget).
+    #[must_use]
+    pub fn settings(&self) -> &std::sync::Arc<dyn ah_ports::UiSettingsStore> {
+        &self.settings
     }
 
     #[must_use]

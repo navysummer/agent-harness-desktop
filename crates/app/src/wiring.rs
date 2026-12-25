@@ -20,29 +20,33 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
     sync_settings_combos(app, state);
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
-    app.on_search_settings({
+    wire_settings_extras(app, state);
+    wire_settings_search(app, state);
+    app.set_app_icon_index(i32::try_from(state.settings().app_icon()).unwrap_or(0));
+    app.set_glow_app(state.settings().glow_app());
+    app.set_glow_screen(state.settings().glow_screen());
+    app.set_glow_input(state.settings().glow_input());
+}
+
+/// Console filter, language combo and appearance persistence hooks.
+fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_icon_picked({
         let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move |text| {
-            let Some(app) = weak.upgrade() else { return };
-            let needle = text.trim().to_lowercase();
-            let t = state.text();
-            let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(&needle);
-            app.set_nav_vis_general(hits(t.nav_settings_general));
-            app.set_nav_vis_ai(hits(t.nav_settings_ai));
-            app.set_nav_vis_providers(hits(t.nav_settings_providers));
-            app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
-            app.set_nav_vis_agents(hits(t.nav_settings_agents));
-            app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
-            app.set_nav_vis_stubs(
-                needle.is_empty()
-                    || hits(t.nav_voice)
-                    || hits(t.nav_shortcuts)
-                    || hits(t.nav_menu_order)
-                    || hits(t.nav_themes)
-                    || hits(t.nav_pet)
-                    || hits(t.nav_market),
-            );
+        move |index| {
+            let _ = state
+                .settings()
+                .set_app_icon(u32::try_from(index).unwrap_or(0));
+        }
+    });
+    app.on_glow_changed({
+        let state = Arc::clone(state);
+        move |kind, on| {
+            let result = match kind.as_str() {
+                "app" => state.settings().set_glow_app(on),
+                "screen" => state.settings().set_glow_screen(on),
+                _ => state.settings().set_glow_input(on),
+            };
+            let _ = result;
         }
     });
     app.on_language_picked({
@@ -113,6 +117,35 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
         app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
         refresh_session_tree(app, state);
     }
+}
+
+/// Filters the settings sub-navigation by search text.
+fn wire_settings_search(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_search_settings({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            let needle = text.trim().to_lowercase();
+            let t = state.text();
+            let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(&needle);
+            app.set_nav_vis_general(hits(t.nav_settings_general));
+            app.set_nav_vis_ai(hits(t.nav_settings_ai));
+            app.set_nav_vis_providers(hits(t.nav_settings_providers));
+            app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
+            app.set_nav_vis_agents(hits(t.nav_settings_agents));
+            app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
+            app.set_nav_vis_stubs(
+                needle.is_empty()
+                    || hits(t.nav_voice)
+                    || hits(t.nav_shortcuts)
+                    || hits(t.nav_menu_order)
+                    || hits(t.nav_themes)
+                    || hits(t.nav_pet)
+                    || hits(t.nav_market),
+            );
+        }
+    });
 }
 
 fn wire_attach_file(app: &AppWindow) {
@@ -872,6 +905,19 @@ pub(crate) fn refresh_kernels(app: &AppWindow, state: &AppState) {
 
 pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
     let kernel = state.current_kernel();
+    let catalog = state.model_catalog();
+    let catalog_stats = |provider: &str| -> (String, String) {
+        let matching: Vec<&ah_domain::ModelInfo> =
+            catalog.iter().filter(|m| m.provider == provider).collect();
+        if matching.is_empty() {
+            return ("—".to_owned(), "—".to_owned());
+        }
+        let protocol = matching
+            .iter()
+            .find_map(|m| m.api.clone())
+            .unwrap_or_else(|| "—".to_owned());
+        (protocol, matching.len().to_string())
+    };
     let rows: Vec<ProviderRow> = state
         .provider_rows(&kernel)
         .into_iter()
@@ -881,6 +927,7 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     .chars()
                     .next()
                     .map_or("?".to_owned(), |c| c.to_uppercase().to_string());
+                let (protocol, models_count) = catalog_stats(&name);
                 ProviderRow {
                     id: id.into(),
                     name: name.into(),
@@ -890,8 +937,8 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     native,
                     probe: String::new().into(),
                     account: account.into(),
-                    protocol: "—".into(),
-                    models_count: "—".into(),
+                    protocol: protocol.into(),
+                    models_count: models_count.into(),
                     updated: updated.map_or("—".into(), relative_time).into(),
                     avatar: avatar.into(),
                 }
@@ -2845,6 +2892,7 @@ fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
                                 })
                                 .collect();
                             let count = rows.len();
+                            state.set_model_catalog(models.clone());
                             app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
                             let now_ms = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
@@ -2852,6 +2900,7 @@ fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
                             app.set_catalog_updated(
                                 format!("目录更新于 {}", humantime_millis(now_ms)).into(),
                             );
+                            refresh_providers(&app, &state);
                             app.set_probe_status(
                                 state
                                     .text()

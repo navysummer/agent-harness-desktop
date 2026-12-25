@@ -92,6 +92,8 @@ pub struct ModelInfo {
     pub provider: String,
     pub model_id: String,
     pub name: String,
+    /// Wire API family reported by the kernel (e.g. `openai-completions`).
+    pub api: Option<String>,
 }
 
 /// Result of probing whether a kernel is installed and usable.
