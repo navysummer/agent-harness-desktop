@@ -29,3 +29,43 @@ pub use settings_store::JsonSettingsStore;
 /// Re-export so the composition root can initialize logging through infra
 /// without depending on tracing-subscriber directly.
 pub use tracing_subscriber::EnvFilter;
+
+/// Extra probe dirs for GUI-launched apps (macOS gives them a minimal `PATH`).
+#[must_use]
+pub fn executable_probe_dirs() -> Vec<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")
+        .map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from);
+    let mut dirs = vec![
+        home.join(".local/bin"),
+        home.join("bin"),
+        home.join(".cargo/bin"),
+        home.join(".kimi-code/bin"),
+        home.join("Library/pnpm"),
+        home.join(".volta/bin"),
+        std::path::PathBuf::from("/opt/homebrew/bin"),
+        std::path::PathBuf::from("/usr/local/bin"),
+    ];
+    let fnm_root = home.join(".local/share/fnm/node-versions");
+    if let Ok(entries) = std::fs::read_dir(&fnm_root) {
+        for entry in entries.flatten() {
+            dirs.push(entry.path().join("installation/bin"));
+        }
+    }
+    dirs
+}
+
+/// Finds `name` on `PATH` plus the common user-level install locations.
+#[must_use]
+pub fn find_executable(name: &str) -> Option<std::path::PathBuf> {
+    if let Some(hit) = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(name))
+            .find(|candidate| candidate.is_file())
+    }) {
+        return Some(hit);
+    }
+    executable_probe_dirs()
+        .into_iter()
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}

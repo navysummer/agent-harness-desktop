@@ -8,6 +8,7 @@ description = "Generic CLI kernel adapter: headless one-shot sessions for switch
 
 [dependencies]
 ah-domain.workspace = true
+ah-infra.workspace = true
 ah-ports.workspace = true
 
 [lints]

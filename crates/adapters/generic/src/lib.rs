@@ -33,6 +33,12 @@ pub struct KernelSpec {
     pub headless_args: &'static [&'static str],
     /// Arguments that print a version string, for detection.
     pub version_args: &'static [&'static str],
+    /// Env var carrying the API key at session spawn.
+    pub env_api_key: &'static str,
+    /// Env var carrying the API base URL, when the CLI supports one.
+    pub env_base_url: Option<&'static str>,
+    /// Env var carrying the model id, when the CLI supports one.
+    pub env_model: Option<&'static str>,
 }
 
 /// The switchable kernel catalogue (order = settings list order).
@@ -43,6 +49,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["claude"],
         headless_args: &["-p"],
         version_args: &["--version"],
+        env_api_key: "ANTHROPIC_AUTH_TOKEN",
+        env_base_url: Some("ANTHROPIC_BASE_URL"),
+        env_model: Some("ANTHROPIC_MODEL"),
     },
     KernelSpec {
         id: "codex",
@@ -50,6 +59,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["codex"],
         headless_args: &["exec"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "gemini-cli",
@@ -57,6 +69,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["gemini"],
         headless_args: &["-p"],
         version_args: &["--version"],
+        env_api_key: "GEMINI_API_KEY",
+        env_base_url: None,
+        env_model: None,
     },
     KernelSpec {
         id: "grok-build",
@@ -64,6 +79,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["grok"],
         headless_args: &["build"],
         version_args: &["--version"],
+        env_api_key: "XAI_API_KEY",
+        env_base_url: Some("XAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "opencode",
@@ -71,6 +89,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["opencode"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "openclaw",
@@ -78,6 +99,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["openclaw"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "hermes",
@@ -85,6 +109,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["hermes"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "minimax-code",
@@ -92,6 +119,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["minimax-code", "minimax"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "MINIMAX_API_KEY",
+        env_base_url: None,
+        env_model: None,
     },
     KernelSpec {
         id: "kimi-code",
@@ -99,6 +129,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["kimi-code", "kimi"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "MOONSHOT_API_KEY",
+        env_base_url: Some("MOONSHOT_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "deepseek-harness",
@@ -106,6 +139,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["deepseek-harness", "deepseek"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "DEEPSEEK_API_KEY",
+        env_base_url: Some("DEEPSEEK_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "antigravity",
@@ -113,6 +149,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["antigravity"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "oh-my-pi",
@@ -120,6 +159,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["oh-my-pi", "omp"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
     KernelSpec {
         id: "zcode",
@@ -127,15 +169,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["zcode"],
         headless_args: &["run"],
         version_args: &["--version"],
+        env_api_key: "OPENAI_API_KEY",
+        env_base_url: Some("OPENAI_BASE_URL"),
+        env_model: None,
     },
 ];
-
-fn find_in_path(exec: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(exec))
-        .find(|candidate| candidate.is_file())
-}
 
 /// Adapter for one generic CLI kernel.
 pub struct GenericCliAdapter {
@@ -157,7 +195,7 @@ impl GenericCliAdapter {
         self.spec
             .exec_candidates
             .iter()
-            .find_map(|exec| find_in_path(exec))
+            .find_map(|exec| ah_infra::find_executable(exec))
     }
 }
 
@@ -201,6 +239,7 @@ impl KernelAdapter for GenericCliAdapter {
             inner: Arc::new(Inner {
                 executable,
                 headless_args: self.spec.headless_args,
+                extra_env: options.extra_env.clone(),
                 cwd: options.cwd.clone(),
                 running: AtomicBool::new(false),
                 child: Mutex::new(None),
@@ -210,15 +249,26 @@ impl KernelAdapter for GenericCliAdapter {
         }))
     }
 
-    fn session_env(&self, _profile: &ProviderProfile, _api_key: &str) -> Vec<(String, String)> {
-        Vec::new()
+    fn session_env(&self, profile: &ProviderProfile, api_key: &str) -> Vec<(String, String)> {
+        let mut env = vec![(self.spec.env_api_key.to_owned(), api_key.to_owned())];
+        if let Some(base) = self
+            .spec
+            .env_base_url
+            .filter(|_| !profile.base_url.is_empty())
+        {
+            env.push((base.to_owned(), profile.base_url.clone()));
+        }
+        if let Some(model) = self.spec.env_model.filter(|_| !profile.model.is_empty()) {
+            env.push((model.to_owned(), profile.model.clone()));
+        }
+        env
     }
 
     fn activate_provider(&self, _profile: &ProviderProfile, _api_key: Option<&str>) -> Result<()> {
-        Err(ah_domain::Error::Storage(format!(
-            "{} 未接入供应商配置管理；请使用该内核自带的登录/配置方式",
-            self.spec.display
-        )))
+        // Activation is recorded in the cockpit's per-kernel provider store;
+        // sessions receive the credentials via `session_env`, so no native
+        // config write is needed for CLIs without a known provider file.
+        Ok(())
     }
 
     fn read_providers(&self) -> Result<Vec<ProviderProfile>> {
@@ -258,6 +308,7 @@ impl KernelAdapter for GenericCliAdapter {
 struct Inner {
     executable: PathBuf,
     headless_args: &'static [&'static str],
+    extra_env: Vec<(String, String)>,
     cwd: PathBuf,
     running: AtomicBool,
     child: Mutex<Option<Child>>,
@@ -279,6 +330,7 @@ impl Inner {
             .args(self.headless_args)
             .arg(message)
             .current_dir(&self.cwd)
+            .envs(self.extra_env.iter().map(|(k, v)| (k.clone(), v.clone())))
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn();

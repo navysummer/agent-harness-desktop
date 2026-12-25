@@ -32,8 +32,9 @@ impl PiKernelAdapter {
     /// `~/.pi/agent`, run sessions on `runtime`.
     #[must_use]
     pub fn from_env(runtime: tokio::runtime::Handle) -> Self {
-        let search_paths =
+        let mut search_paths: Vec<std::path::PathBuf> =
             std::env::var_os("PATH").map_or_default(|p| std::env::split_paths(&p).collect());
+        search_paths.extend(ah_infra::executable_probe_dirs());
         Self::new(runtime, search_paths, default_agent_dir())
     }
 
