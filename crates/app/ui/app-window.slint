@@ -19,6 +19,7 @@ export global Texts {
     in-out property <string> page-settings: "设置";
     in-out property <string> btn-new-session: "新建会话";
     in-out property <string> btn-attach: "附件";
+    in-out property <string> btn-replay: "重放";
     in-out property <string> label-project: "项目";
     in-out property <string> label-sessions-group: "会话";
     in-out property <string> btn-abort: "中断";
@@ -295,6 +296,7 @@ component ConsoleTab inherits Rectangle {
 component RowButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
+    in property <bool> enabled: true;
     callback clicked;
 
     height: 26px;
@@ -303,6 +305,7 @@ component RowButton inherits Rectangle {
     background: primary ? Theme.accent : Theme.panel-raised;
     border-width: 1px;
     border-color: Theme.border;
+    opacity: root.enabled ? 1.0 : 0.45;
 
     Text {
         text: root.label;
@@ -311,7 +314,10 @@ component RowButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    TouchArea { clicked => root.clicked(); }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
 }
 
 export component AppWindow inherits Window {
@@ -388,6 +394,8 @@ export component AppWindow inherits Window {
     in-out property <[RunRow]> run-rows;
     in-out property <string> runs-status;
     in-out property <string> run-detail;
+    in-out property <int> run-detail-index: -1;
+    callback replay-run();
     callback refresh-runs();
     callback show-run-detail(int);
 
@@ -1202,18 +1210,32 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 }
-                                Rectangle {
+                                VerticalLayout {
                                     width: 380px;
-                                    background: Theme.background;
-                                    border-radius: Theme.radius;
-                                    border-width: 1px;
-                                    border-color: Theme.border;
-                                    Flickable {
-                                        Text {
-                                            text: root.run-detail == "" ? "点击一条运行查看详情" : root.run-detail;
-                                            font-size: Theme.font-small;
-                                            color: Theme.text;
-                                            wrap: word-wrap;
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Rectangle { horizontal-stretch: 1; }
+                                        RowButton {
+                                            label: Texts.btn-replay;
+                                            primary: false;
+                                            enabled: root.run-detail-index >= 0;
+                                            clicked => { root.replay-run(); }
+                                        }
+                                    }
+                                    Rectangle {
+                                        background: Theme.background;
+                                        border-radius: Theme.radius;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        vertical-stretch: 1;
+                                        Flickable {
+                                            Text {
+                                                text: root.run-detail == "" ? "点击一条运行查看详情" : root.run-detail;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text;
+                                                wrap: word-wrap;
+                                            }
                                         }
                                     }
                                 }
@@ -1565,10 +1587,21 @@ export component AppWindow inherits Window {
                             }
 
                             // Run detail
-                            if root.console-tab-index == 2: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
+                            if root.console-tab-index == 2: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { horizontal-stretch: 1; }
+                                    RowButton {
+                                        label: Texts.btn-replay;
+                                        primary: false;
+                                        enabled: root.run-detail-index >= 0;
+                                        clicked => { root.replay-run(); }
+                                    }
+                                }
+                                Flickable {
+                                    vertical-stretch: 1;
                                     Text {
                                         text: root.run-detail;
                                         color: Theme.text;

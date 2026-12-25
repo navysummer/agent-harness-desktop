@@ -16,6 +16,9 @@ pub struct UiTexts {
     pub page_settings: &'static str,
     pub btn_new_session: &'static str,
     pub btn_attach: &'static str,
+    pub btn_replay: &'static str,
+    pub msg_replay_started: &'static str,
+    pub msg_replay_no_prompt: &'static str,
     pub msg_attach_failed: &'static str,
     pub label_project: &'static str,
     pub label_sessions_group: &'static str,
@@ -168,6 +171,9 @@ const ZH: UiTexts = UiTexts {
     page_settings: "设置",
     btn_new_session: "新建会话",
     btn_attach: "附件",
+    btn_replay: "重放",
+    msg_replay_started: "已重放该运行的提示词（新会话）",
+    msg_replay_no_prompt: "该运行没有记录原始提示词，无法重放",
     msg_attach_failed: "选择文件失败：{e}",
     label_project: "项目",
     label_sessions_group: "会话",
@@ -320,6 +326,9 @@ const EN: UiTexts = UiTexts {
     page_settings: "Settings",
     btn_new_session: "New session",
     btn_attach: "Attach",
+    btn_replay: "Replay",
+    msg_replay_started: "Replayed this run's prompt in a new session",
+    msg_replay_no_prompt: "This run has no recorded prompt to replay",
     msg_attach_failed: "Could not pick file: {e}",
     label_project: "Project",
     label_sessions_group: "Sessions",
@@ -478,6 +487,8 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_msg_console_todo(t.msg_console_todo.into());
     global.set_hint_queue(t.hint_queue.into());
     global.set_label_project(t.label_project.into());
+    global.set_btn_attach(t.btn_attach.into());
+    global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());
     global.set_nav_runs(t.nav_runs.into());

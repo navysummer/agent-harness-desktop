@@ -36,6 +36,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_checkpoints(app, state);
     wire_models_page(app, state);
     wire_session_tree(app, state);
+    wire_replay_run(app, state);
     wire_compare(app, state);
     wire_settings_pages(app, state);
     wire_model_controls(app, state);
@@ -110,6 +111,61 @@ fn refresh_session_tree(app: &AppWindow, state: &AppState) {
         });
     }
     app.set_session_tree(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Starts a fresh session and re-sends a past run's recorded prompt.
+fn wire_replay_run(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_replay_run({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let record =
+                state.run_at(usize::try_from(app.get_run_detail_index()).unwrap_or(usize::MAX));
+            let Some(record) = record else { return };
+            let Some(prompt) = record.message.clone() else {
+                app.set_session_status(state.text().msg_replay_no_prompt.into());
+                return;
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => hub
+                        .start(
+                            state.kernel(),
+                            &state.project_dir(),
+                            None,
+                            Some(state.tools_allowlist()),
+                        )
+                        .and_then(|()| hub.prompt(prompt.as_str())),
+                    Err(e) => Err(e.to_string()),
+                };
+                if result.is_ok() {
+                    state.start_run(state.current_kernel().0.as_str(), prompt.as_str());
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match &result {
+                        Ok(()) => {
+                            app.set_session_status(state.text().msg_replay_started.into());
+                            app.set_current_page("sessions".into());
+                        }
+                        Err(e) => {
+                            app.set_session_status(
+                                state
+                                    .text()
+                                    .msg_send_failed
+                                    .replace("{e}", &e.clone())
+                                    .into(),
+                            );
+                        }
+                    }
+                    sync_chat(&app, &state);
+                });
+            });
+        }
+    });
 }
 
 /// Rebuilds the console tab strip for the active language.
@@ -1432,6 +1488,7 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             let record = state.run_at(usize::try_from(index).unwrap_or(usize::MAX));
             if let Some(record) = record {
+                app.set_run_detail_index(index);
                 app.set_run_detail(run_detail_text(&record).into());
             }
         }
