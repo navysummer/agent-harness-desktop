@@ -43,6 +43,7 @@ crates/
 - **M4 补充**：运行 Trace 详情已补齐（JSONL 中 trace 字段 + 详情面板）。
 - **P2-12 第一刀：工具白名单**：设置页可配置逗号分隔的工具白名单（pi `--tools`），持久化在 settings.json，新建/恢复/副本/从检查点恢复的会话都会带上。
 - **P2-11 第一刀：检查点**：会话页新增检查点条——"存检查点"手动快照当前会话文件，且每次成功回合后自动快照；列表可"从此恢复"（用 pi --fork 从快照分叉新会话）。存储在 `<配置目录>/checkpoints/`（快照 + index.json，原子 + 备份）。
+- **pi-harness UI 对齐 2/4：模型页重构**：导航新增"模型"页，三个 Tab 对照截图：提供商（供应商列表 + 启用开关 + 复制副本按钮 + MCP 服务器列）、模型（"刷新目录"按钮经内核 RPC 临时会话读取 pi `get_available_models`，表格展示 provider/模型 ID/名称）、用量与额度（近 50 条运行费用汇总 + 预算上限编辑 + 各运行费用行）。
 - **pi-harness UI 对齐 1/4：设置页重构**：设置页改为子导航结构（偏好：通用/AI/提供商；智能体：指令/子智能体；工作区：项目与日志）。通用页：语言切换、深浅主题（实时生效并持久化）、我的名称/助手名称。AI 页对照 pi settings.schema.json 真实键名：默认思考级别（defaultThinkingLevel）、自动压缩上下文（compaction.enabled）、预留/保留令牌数（reserveTokens/keepRecentTokens）、自动重试（retry.enabled/maxRetries），"保存更改"写入 `~/.pi/agent/settings.json`（原子+备份，其余键保留），"重新加载"从内核回读。
 - **日志落盘**：tracing 日志同时写入 `<配置目录>/logs/app-<日期>.log`（与 stderr 双写，§2.3 非功能需求），设置页新增"打开日志目录"按钮（open/explorer/xdg-open）。
 - **安全修复**：原生供应商的非机密 apiKey 表达式（`!command` / `$ENV`）在导入/启用时原样保留并写回 models.json，不再被 `$AH_PROVIDER_*` 空引用覆盖；明文密钥仍绝不落盘（keyring 路径不变）。同时实现编辑器外部修改检测：文件被外部改动时自动重载（未编辑时）或提示保存将覆盖（已编辑时）。

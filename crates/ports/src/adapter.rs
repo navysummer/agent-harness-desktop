@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use ah_domain::{
-    AgentDef, KernelDetection, KernelId, McpServer, ProviderProfile, Result, SessionSummary,
+    AgentDef, KernelDetection, KernelId, McpServer, ModelInfo, ProviderProfile, Result,
+    SessionSummary,
 };
 
 use crate::session::KernelSession;
@@ -101,6 +102,12 @@ pub trait KernelAdapter: Send + Sync {
     fn remove_agent_def(&self, name: &str) -> Result<()> {
         let _ = name;
         Ok(())
+    }
+
+    /// Lists the models the kernel offers, without a live session (P1.5
+    /// 模型页). Implementations may spawn a short-lived control session.
+    fn catalog_models(&self) -> Result<Vec<ModelInfo>> {
+        Ok(Vec::new())
     }
 
     /// The kernel's native settings document (e.g. pi `settings.json`).

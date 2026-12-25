@@ -188,6 +188,29 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::delete_agent_def(&self.agent_dir, name)
     }
 
+    fn catalog_models(&self) -> Result<Vec<ah_domain::ModelInfo>> {
+        let executable = self
+            .find_executable()
+            .ok_or_else(|| ah_domain::Error::UnknownKernel("pi (not found on PATH)".into()))?;
+        let args = vec![
+            "--mode".to_owned(),
+            "rpc".to_owned(),
+            "--no-session".to_owned(),
+        ];
+        let mut session = session::RpcSession::spawn(
+            self.runtime.clone(),
+            &executable.to_string_lossy(),
+            &args,
+            std::path::Path::new("."),
+            &[],
+        )?;
+        let models = session
+            .available_models()
+            .map_err(|e| ah_domain::Error::Storage(e.to_string()));
+        session.shutdown();
+        models
+    }
+
     fn native_settings(&self) -> Result<serde_json::Value> {
         config_writer::read_native_settings(&self.agent_dir)
     }

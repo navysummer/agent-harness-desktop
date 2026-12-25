@@ -339,6 +339,16 @@ impl KernelService {
             .save_agent_def(def)
     }
 
+    /// Models the kernel offers without a live session (模型页).
+    pub fn catalog_models(&self, kernel: &KernelId) -> Result<Vec<ah_domain::ModelInfo>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .catalog_models()
+    }
+
     /// The kernel's native settings document.
     pub fn native_settings(&self, kernel: &KernelId) -> Result<serde_json::Value> {
         self.registry

@@ -58,6 +58,14 @@ export global Texts {
     in-out property <string> ph-prompt-name: "模板名称";
     in-out property <string> msg-editing-hint: "正在编辑已有模板，保存将覆盖";
     in-out property <string> nav-agents: "Agents";
+    in-out property <string> nav-models: "模型";
+    in-out property <string> page-models: "模型";
+    in-out property <string> page-models-title: "模型";
+    in-out property <string> models-tab-providers: "提供商";
+    in-out property <string> models-tab-models: "模型";
+    in-out property <string> models-tab-usage: "用量与额度";
+    in-out property <string> models-catalog-hint: "从内核目录加载可用模型（无需启动会话）";
+    in-out property <string> btn-duplicate: "复制";
     in-out property <string> page-agents: "Agents";
     in-out property <string> ph-agent-name: "名称（英文短横线）";
     in-out property <string> ph-agent-description: "一句话描述";
@@ -171,6 +179,12 @@ export struct PromptRow {
 export struct McpRow {
     name: string,
     transport: string,
+}
+
+export struct ModelCatalogRow {
+    provider: string,
+    model-id: string,
+    name: string,
 }
 
 export struct RunRow {
@@ -444,6 +458,14 @@ export component AppWindow inherits Window {
     in-out property <int> model-index;
     in-out property <[string]> thinking-options: ["off", "minimal", "low", "medium", "high"];
     in-out property <[CheckpointRow]> checkpoint-rows;
+
+    // Models page (pi-harness parity)
+    in-out property <string> models-tab: "providers";
+    in-out property <[ModelCatalogRow]> model-catalog;
+    in-out property <string> usage-summary;
+    in-out property <[RunRow]> run-cost-rows;
+    callback refresh-model-catalog();
+    callback duplicate-provider(string);
     in-out property <int> thinking-index: 2;
 
     HorizontalLayout {
@@ -473,6 +495,7 @@ export component AppWindow inherits Window {
                 NavItem { label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
                 NavItem { label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
                 NavItem { label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+                NavItem { label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
                 NavItem { label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
                 NavItem { label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
@@ -522,6 +545,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "files" ? Texts.page-files
                             : root.current-page == "git" ? Texts.page-git
                             : root.current-page == "runs" ? Texts.page-runs
+                            : root.current-page == "models" ? Texts.page-models
                             : root.current-page == "prompts" ? Texts.page-prompts
                             : root.current-page == "agents" ? Texts.page-agents
                             : Texts.page-settings;
@@ -1039,6 +1063,266 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    // ---- Models page (pi-harness parity) ----
+                    if root.current-page == "models": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: Texts.page-models-title; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text {
+                                    text: root.probe-status;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                RowButton { label: Texts.models-tab-providers; primary: root.models-tab == "providers"; clicked => { root.models-tab = "providers"; } }
+                                RowButton { label: Texts.models-tab-models; primary: root.models-tab == "models"; clicked => { root.models-tab = "models"; } }
+                                RowButton { label: Texts.models-tab-usage; primary: root.models-tab == "usage"; clicked => { root.models-tab = "usage"; } }
+                            }
+
+                            if root.models-tab == "providers": HorizontalLayout {
+                                vertical-stretch: 1;
+                                spacing: 12px;
+                        Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: Texts.section-providers;
+                                    font-size: Theme.font-body;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: root.probe-status;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for provider in root.providers: Rectangle {
+                                        height: 56px;
+                                        background: provider.active ? Theme.accent-soft : transparent;
+                                        border-radius: Theme.radius;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 2px;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    Text {
+                                                        text: provider.name + (provider.active ? "  ●" : "") + (provider.native ? "  (原生)" : "");
+                                                        font-size: Theme.font-body;
+                                                        color: Theme.text;
+                                                        font-weight: provider.active ? 700 : 400;
+                                                    }
+                                                }
+                                                Text {
+                                                    text: provider.base-url + "  ·  " + provider.model;
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text-dim;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            RowButton {
+                                                label: provider.active ? "已启用" : "启用";
+                                                primary: !provider.active;
+                                                clicked => { root.activate-provider(provider.id); }
+                                            }
+                                            if !provider.native: RowButton {
+                                                label: Texts.btn-edit;
+                                                primary: false;
+                                                clicked => { root.edit-provider(provider.id); }
+                                            }
+                                            if provider.native: RowButton {
+                                                label: Texts.btn-import;
+                                                primary: false;
+                                                clicked => { root.adopt-native-provider(provider.id); }
+                                            }
+                                            if !provider.native: RowButton {
+                                                    label: Texts.btn-duplicate;
+                                                    primary: false;
+                                                    clicked => { root.duplicate-provider(provider.id); }
+                                                }
+                                                RowButton {
+                                                label: Texts.btn-delete;
+                                                primary: false;
+                                                clicked => { root.remove-provider(provider.id); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Add-provider form
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    LineEdit { text <=> root.new-name; placeholder-text: Texts.ph-name; }
+                                    LineEdit { text <=> root.new-url; placeholder-text: "Base URL"; horizontal-stretch: 2; }
+                                    LineEdit { text <=> root.new-model; placeholder-text: Texts.ph-model; }
+                                    LineEdit { text <=> root.new-key; placeholder-text: Texts.ph-key; horizontal-stretch: 2; input-type: password; }
+                                    RowButton {
+                                        label: root.editing-id == "" ? "添加" : "保存修改";
+                                        primary: true;
+                                        clicked => { root.add-provider(); }
+                                    }
+                                }
+                            }
+                        }
+
+                                // MCP column
+                    Rectangle {
+                        width: 360px;
+                        background: Theme.panel-raised;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "MCP";
+                                font-size: Theme.font-body;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: root.mcp-status;
+                                font-size: Theme.font-small;
+                                color: Theme.text-dim;
+                                overflow: elide;
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for mcp in root.mcp-rows: Rectangle {
+                                    height: 34px;
+                                    border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: mcp.name;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            width: 110px;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: mcp.transport;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        RowButton {
+                                            label: Texts.btn-delete;
+                                            primary: false;
+                                            clicked => { root.remove-mcp(mcp.name); }
+                                        }
+                                    }
+                                }
+                            }
+                            LineEdit { text <=> root.mcp-name; placeholder-text: Texts.ph-mcp-name; }
+                            LineEdit { text <=> root.mcp-target; placeholder-text: Texts.ph-mcp-target; }
+                            RowButton {
+                                label: Texts.btn-add;
+                                primary: true;
+                                clicked => { root.add-mcp(); }
+                            }
+                        }
+                    }
+                            }
+
+                            if root.models-tab == "models": VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.models-catalog-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; vertical-alignment: center; }
+                                    RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-model-catalog(); } }
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for model in root.model-catalog: Rectangle {
+                                        height: 30px;
+                                        border-radius: 6px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            spacing: 8px;
+                                            Text { text: model.provider; font-size: Theme.font-small; color: Theme.accent; width: 120px; overflow: elide; vertical-alignment: center; }
+                                            Text { text: model.model-id; font-size: Theme.font-small; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: model.name; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.models-tab == "usage": VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.usage-summary;
+                                        font-size: Theme.font-body;
+                                        color: Theme.text;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.section-budget; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                    LineEdit { text <=> root.budget-input; placeholder-text: Texts.ph-budget; horizontal-stretch: 1; }
+                                    RowButton { label: Texts.btn-save-budget; primary: false; clicked => { root.save-budget(root.budget-input); } }
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for run in root.run-cost-rows: Rectangle {
+                                        height: 28px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            spacing: 8px;
+                                            Text { text: run.started; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: run.status; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: run.detail; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+
                     if root.current-page == "prompts": HorizontalLayout {
                         spacing: 12px;
                         vertical-stretch: 1;
@@ -1543,99 +1827,6 @@ export component AppWindow inherits Window {
                         }
 
                         // Providers column
-                        Rectangle {
-                            background: Theme.panel;
-                            border-radius: Theme.radius;
-                            border-width: 1px;
-                            border-color: Theme.border;
-
-                            VerticalLayout {
-                                padding: 14px;
-                                spacing: 8px;
-
-                                Text {
-                                    text: Texts.section-providers;
-                                    font-size: Theme.font-body;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                }
-                                Text {
-                                    text: root.probe-status;
-                                    font-size: Theme.font-small;
-                                    color: Theme.text-dim;
-                                }
-                                ListView {
-                                    vertical-stretch: 1;
-                                    for provider in root.providers: Rectangle {
-                                        height: 56px;
-                                        background: provider.active ? Theme.accent-soft : transparent;
-                                        border-radius: Theme.radius;
-                                        HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
-                                            spacing: 8px;
-                                            VerticalLayout {
-                                                alignment: center;
-                                                spacing: 2px;
-                                                HorizontalLayout {
-                                                    spacing: 6px;
-                                                    Text {
-                                                        text: provider.name + (provider.active ? "  ●" : "") + (provider.native ? "  (原生)" : "");
-                                                        font-size: Theme.font-body;
-                                                        color: Theme.text;
-                                                        font-weight: provider.active ? 700 : 400;
-                                                    }
-                                                }
-                                                Text {
-                                                    text: provider.base-url + "  ·  " + provider.model;
-                                                    font-size: Theme.font-small;
-                                                    color: Theme.text-dim;
-                                                    overflow: elide;
-                                                }
-                                            }
-                                            RowButton {
-                                                label: provider.active ? "已启用" : "启用";
-                                                primary: !provider.active;
-                                                clicked => { root.activate-provider(provider.id); }
-                                            }
-                                            if !provider.native: RowButton {
-                                                label: Texts.btn-edit;
-                                                primary: false;
-                                                clicked => { root.edit-provider(provider.id); }
-                                            }
-                                            if provider.native: RowButton {
-                                                label: Texts.btn-import;
-                                                primary: false;
-                                                clicked => { root.adopt-native-provider(provider.id); }
-                                            }
-                                            if !provider.native: RowButton {
-                                                label: Texts.btn-delete;
-                                                primary: false;
-                                                clicked => { root.remove-provider(provider.id); }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Add-provider form
-                                Rectangle {
-                                    height: 1px;
-                                    background: Theme.border;
-                                }
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    LineEdit { text <=> root.new-name; placeholder-text: Texts.ph-name; }
-                                    LineEdit { text <=> root.new-url; placeholder-text: "Base URL"; horizontal-stretch: 2; }
-                                    LineEdit { text <=> root.new-model; placeholder-text: Texts.ph-model; }
-                                    LineEdit { text <=> root.new-key; placeholder-text: Texts.ph-key; horizontal-stretch: 2; input-type: password; }
-                                    RowButton {
-                                        label: root.editing-id == "" ? "添加" : "保存修改";
-                                        primary: true;
-                                        clicked => { root.add-provider(); }
-                                    }
-                                }
-                            }
-                        }
                         }
 
                         // ---- Prompts pointer ----

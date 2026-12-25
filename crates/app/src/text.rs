@@ -31,6 +31,7 @@ pub struct UiTexts {
     pub btn_stage_all: &'static str,
     pub btn_commit: &'static str,
     pub btn_edit: &'static str,
+    pub btn_duplicate: &'static str,
     pub btn_import: &'static str,
     pub btn_delete: &'static str,
     pub btn_preview: &'static str,
@@ -52,6 +53,15 @@ pub struct UiTexts {
     pub msg_prompt_filled: &'static str,
     pub prompts_hint: &'static str,
     pub nav_agents: &'static str,
+    pub nav_models: &'static str,
+    pub page_models: &'static str,
+    pub page_models_title: &'static str,
+    pub models_tab_providers: &'static str,
+    pub models_tab_models: &'static str,
+    pub models_tab_usage: &'static str,
+    pub models_catalog_hint: &'static str,
+    pub msg_models_catalog: &'static str,
+    pub msg_models_catalog_failed: &'static str,
     pub page_agents: &'static str,
     pub ph_agent_name: &'static str,
     pub ph_agent_description: &'static str,
@@ -157,6 +167,7 @@ const ZH: UiTexts = UiTexts {
     btn_stage_all: "全部暂存",
     btn_commit: "提交",
     btn_edit: "编辑",
+    btn_duplicate: "复制",
     btn_import: "导入",
     btn_delete: "删除",
     btn_preview: "预览",
@@ -178,6 +189,15 @@ const ZH: UiTexts = UiTexts {
     msg_prompt_filled: "已填入会话输入框",
     prompts_hint: "",
     nav_agents: "Agents",
+    nav_models: "模型",
+    page_models: "模型",
+    page_models_title: "模型",
+    models_tab_providers: "提供商",
+    models_tab_models: "模型",
+    models_tab_usage: "用量与额度",
+    models_catalog_hint: "从内核目录加载可用模型（无需启动会话）",
+    msg_models_catalog: "共 {e} 个模型",
+    msg_models_catalog_failed: "模型目录加载失败：{e}",
     page_agents: "Agents",
     ph_agent_name: "名称（英文短横线）",
     ph_agent_description: "一句话描述",
@@ -283,6 +303,7 @@ const EN: UiTexts = UiTexts {
     btn_stage_all: "Stage all",
     btn_commit: "Commit",
     btn_edit: "Edit",
+    btn_duplicate: "Duplicate",
     btn_import: "Import",
     btn_delete: "Delete",
     btn_preview: "Preview",
@@ -304,6 +325,15 @@ const EN: UiTexts = UiTexts {
     msg_prompt_filled: "Filled into the session input",
     prompts_hint: "",
     nav_agents: "Agents",
+    nav_models: "Models",
+    page_models: "Models",
+    page_models_title: "Models",
+    models_tab_providers: "Providers",
+    models_tab_models: "Models",
+    models_tab_usage: "Usage & quota",
+    models_catalog_hint: "Load the kernel model catalog (no session needed)",
+    msg_models_catalog: "{e} models available",
+    msg_models_catalog_failed: "Model catalog failed: {e}",
     page_agents: "Agents",
     ph_agent_name: "Name (english-dashed)",
     ph_agent_description: "One-line description",
@@ -417,6 +447,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_stage_all(t.btn_stage_all.into());
     global.set_btn_commit(t.btn_commit.into());
     global.set_btn_edit(t.btn_edit.into());
+    global.set_btn_duplicate(t.btn_duplicate.into());
     global.set_btn_import(t.btn_import.into());
     global.set_btn_delete(t.btn_delete.into());
     global.set_btn_preview(t.btn_preview.into());
@@ -430,6 +461,13 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_prompt_name(t.ph_prompt_name.into());
     global.set_msg_editing_hint(t.msg_editing_hint.into());
     global.set_nav_agents(t.nav_agents.into());
+    global.set_nav_models(t.nav_models.into());
+    global.set_page_models(t.page_models.into());
+    global.set_page_models_title(t.page_models_title.into());
+    global.set_models_tab_providers(t.models_tab_providers.into());
+    global.set_models_tab_models(t.models_tab_models.into());
+    global.set_models_tab_usage(t.models_tab_usage.into());
+    global.set_models_catalog_hint(t.models_catalog_hint.into());
     global.set_page_agents(t.page_agents.into());
     global.set_ph_agent_name(t.ph_agent_name.into());
     global.set_ph_agent_description(t.ph_agent_description.into());

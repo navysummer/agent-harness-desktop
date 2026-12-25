@@ -33,6 +33,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_session(app, Arc::clone(state));
     wire_session_history(app, Arc::clone(state));
     wire_checkpoints(app, state);
+    wire_models_page(app, state);
     wire_settings_pages(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
@@ -2159,6 +2160,7 @@ fn wire_budget(app: &AppWindow, state: &Arc<AppState>) {
                         Ok(()) => {
                             app.set_budget_input(normalized.into());
                             app.set_probe_status(state.text().msg_budget_saved.into());
+                            refresh_usage_view(&app, &state);
                             sync_chat(&app, &state);
                         }
                         Err(e) => app.set_probe_status(
@@ -2378,4 +2380,125 @@ fn apply_ai_settings(app: &AppWindow, settings: &serde_json::Value) {
     {
         app.set_max_retries(value.to_string().into());
     }
+}
+
+// ---------------------------------------------------------------- models page
+
+fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_refresh_model_catalog({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().catalog_models(&kernel);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(models) => {
+                            let rows: Vec<crate::ModelCatalogRow> = models
+                                .iter()
+                                .map(|m| crate::ModelCatalogRow {
+                                    provider: m.provider.clone().into(),
+                                    model_id: m.model_id.clone().into(),
+                                    name: m.name.clone().into(),
+                                })
+                                .collect();
+                            let count = rows.len();
+                            app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            app.set_probe_status(
+                                state
+                                    .text()
+                                    .msg_models_catalog
+                                    .replace("{e}", &count.to_string())
+                                    .into(),
+                            );
+                        }
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_models_catalog_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+    let weak_dup = app.as_weak();
+    app.on_duplicate_provider({
+        let state = Arc::clone(state);
+        let weak = weak_dup;
+        move |id| {
+            let kernel = state.current_kernel();
+            let source = state
+                .kernel()
+                .list_providers_merged(&kernel)
+                .into_iter()
+                .find(|p| p.id.as_str() == id.as_str());
+            let Some(mut profile) = source else { return };
+            profile.id = format!("{}-copy", profile.id);
+            profile.name = format!("{} 副本", profile.name);
+            profile.active = false;
+            profile.api_key_ref = String::new();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state
+                    .kernel()
+                    .add_provider(&kernel, profile, None)
+                    .map(|_| ());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_probe_status(state.text().msg_saved.into());
+                            refresh_providers(&app, &state);
+                        }
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_add_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+    refresh_usage_view(app, state);
+}
+
+/// Summarizes run costs for the 用量与额度 tab.
+fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
+    let records = state.runs().recent(50);
+    let total: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
+    let budget = state.budget_usd();
+    app.set_usage_summary(
+        format!(
+            "最近 {} 次运行累计花费 ${total:.4} · 预算上限 ${budget:.2}",
+            records.len()
+        )
+        .into(),
+    );
+    let rows: Vec<RunRow> = records
+        .iter()
+        .rev()
+        .map(|r| RunRow {
+            started: humantime_millis(r.started_at).into(),
+            status: r.status_label().into(),
+            detail: format!(
+                "{} · ${:.4}",
+                r.cwd.rsplit('/').next().unwrap_or("-"),
+                r.cost_usd.unwrap_or(0.0)
+            )
+            .into(),
+            index: 0,
+        })
+        .collect();
+    app.set_run_cost_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
