@@ -23,6 +23,11 @@ pub struct UiTexts {
     pub label_project: &'static str,
     pub label_sessions_group: &'static str,
     pub msg_session_selected: &'static str,
+    pub side_workspace: &'static str,
+    pub side_tools: &'static str,
+    pub msg_no_sessions: &'static str,
+    pub hint_no_sessions: &'static str,
+    pub hint_keys: &'static str,
     pub nav_console: &'static str,
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
@@ -178,6 +183,11 @@ const ZH: UiTexts = UiTexts {
     label_project: "项目",
     label_sessions_group: "会话",
     msg_session_selected: "已选择会话，可继续或分叉",
+    side_workspace: "工作区",
+    side_tools: "工具",
+    msg_no_sessions: "暂无会话",
+    hint_no_sessions: "无需打开项目，直接发送消息即可创建。",
+    hint_keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止",
     nav_console: "控制台",
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
@@ -333,6 +343,11 @@ const EN: UiTexts = UiTexts {
     label_project: "Project",
     label_sessions_group: "Sessions",
     msg_session_selected: "Session selected; resume or fork it",
+    side_workspace: "Workspace",
+    side_tools: "Tools",
+    msg_no_sessions: "No sessions yet",
+    hint_no_sessions: "Just send a message to start one — no need to open a project.",
+    hint_keys: "Enter to send · ⌘+Enter to queue · Shift+Enter newline · Esc to stop",
     nav_console: "Console",
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
@@ -488,6 +503,11 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_hint_queue(t.hint_queue.into());
     global.set_label_project(t.label_project.into());
     global.set_btn_attach(t.btn_attach.into());
+    global.set_side_workspace(t.side_workspace.into());
+    global.set_side_tools(t.side_tools.into());
+    global.set_msg_no_sessions(t.msg_no_sessions.into());
+    global.set_hint_no_sessions(t.hint_no_sessions.into());
+    global.set_hint_keys(t.hint_keys.into());
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());

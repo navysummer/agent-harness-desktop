@@ -1,21 +1,21 @@
 // App-wide theme: single source of truth for colors, dark/light switchable.
 
 export global Theme {
-    in-out property <bool> dark: true;
+    in-out property <bool> dark: false;
 
-    // Surfaces
-    out property <color> background: dark ? #14161a : #f5f6f8;
+    // Surfaces (light palette mirrors pi-harness: soft lavender + white cards)
+    out property <color> background: dark ? #14161a : #efe9ec;
     out property <color> panel: dark ? #1c1f25 : #ffffff;
-    out property <color> panel-raised: dark ? #24272e : #ffffff;
-    out property <color> border: dark ? #2e323a : #e2e4e9;
+    out property <color> panel-raised: dark ? #24272e : #faf6f8;
+    out property <color> border: dark ? #2e323a : #e6dde3;
 
     // Text
-    out property <color> text: dark ? #e8eaed : #1f2328;
-    out property <color> text-dim: dark ? #9aa0a8 : #6a7280;
+    out property <color> text: dark ? #e8eaed : #2b2530;
+    out property <color> text-dim: dark ? #9aa0a8 : #8d8792;
 
-    // Accent
-    out property <color> accent: #4c8dff;
-    out property <color> accent-soft: dark ? #243b5e : #dce9ff;
+    // Accent (muted plum)
+    out property <color> accent: dark ? #b58aa8 : #7a5570;
+    out property <color> accent-soft: dark ? #3a2b35 : #f0e5ee;
 
     // Semantic
     out property <color> success: #3fb96f;
@@ -23,7 +23,7 @@ export global Theme {
     out property <color> danger: #e05252;
 
     // Nav
-    out property <color> nav-active: dark ? #2a2e36 : #eceef2;
+    out property <color> nav-active: dark ? #2a2e36 : #eee2ea;
 
     // Type scale
     out property <length> font-title: 20px;

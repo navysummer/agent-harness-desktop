@@ -1074,6 +1074,12 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     let spend = hub.spent_usd();
     app.set_tokens_in(fmt_tokens(hub.tokens_in()).into());
     app.set_tokens_out(fmt_tokens(hub.tokens_out()).into());
+    let usage = if budget > 0.0 && spend > 0.0 {
+        format!("{:.0}%", ((spend / budget) * 100.0).min(999.0))
+    } else {
+        String::new()
+    };
+    app.set_budget_usage(usage.into());
     drop(hub);
     refresh_console_data(app, state);
     app.set_session_status(
