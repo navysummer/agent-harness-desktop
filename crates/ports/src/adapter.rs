@@ -22,6 +22,8 @@ pub struct SessionOptions {
     pub extra_env: Vec<(String, String)>,
     /// Resume this persisted session instead of starting ephemeral.
     pub resume: Option<PathBuf>,
+    /// Fork this persisted session into a new one in `cwd`.
+    pub fork: Option<PathBuf>,
 }
 
 pub trait KernelAdapter: Send + Sync {

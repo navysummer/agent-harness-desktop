@@ -53,7 +53,34 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     }
 }
 
+fn selected_session_file(app: &AppWindow, state: &Arc<AppState>) -> Option<std::path::PathBuf> {
+    let index = app.get_history_index();
+    state.session_file_at(usize::try_from(index).unwrap_or(usize::MAX))
+}
+
 fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
+    app.on_fork_session({
+        let state = Arc::clone(&state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(file) = selected_session_file(&app, &state) else {
+                app.set_session_status(state.text().msg_no_session.into());
+                return;
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => {
+                        hub.start_forked(state.kernel(), &state.project_dir(), file.as_path())
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                finish_session_start(state, weak, result);
+            });
+        }
+    });
     app.on_resume_session({
         let weak = app.as_weak();
         move || {
@@ -525,6 +552,7 @@ fn wire_session(app: &AppWindow, state: Arc<AppState>) {
     app.set_project_dir(state.project_dir().display().to_string().into());
     wire_start_session(app, Arc::clone(&state));
     wire_send_prompt(app, Arc::clone(&state));
+    wire_retry_prompt(app, &state);
     wire_abort_session(app, Arc::clone(&state));
     start_chat_poll(app, state);
 }
@@ -1882,6 +1910,56 @@ fn wire_open_log_dir(app: &AppWindow, state: &Arc<AppState>) {
                     }
                 });
             });
+        }
+    });
+}
+
+/// Shared send path for the input box and the retry action.
+fn send_prompt_text(app: &AppWindow, state: &Arc<AppState>, text: &str) {
+    let running = state.chat.lock().is_ok_and(|hub| hub.is_running());
+    if running {
+        app.set_session_status(state.text().msg_still_running.into());
+        return;
+    }
+    app.set_prompt_input("".into());
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    let text = text.to_owned();
+    std::thread::spawn(move || {
+        let result = match state.chat.lock() {
+            Ok(mut hub) => hub.prompt(text.as_str()),
+            Err(e) => Err(e.to_string()),
+        };
+        if result.is_ok() {
+            state.start_run(state.current_kernel().0.as_str(), text.as_str());
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            if let Err(e) = &result {
+                app.set_session_status(
+                    state
+                        .text()
+                        .msg_send_failed
+                        .replace("{e}", &e.clone())
+                        .into(),
+                );
+            }
+            sync_chat(&app, &state);
+        });
+    });
+}
+
+fn wire_retry_prompt(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_retry_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let last = state.chat.lock().ok().and_then(|hub| hub.last_user_text());
+            let Some(text) = last.filter(|t| !t.trim().is_empty()) else {
+                return;
+            };
+            send_prompt_text(&app, &state, &text);
         }
     });
 }

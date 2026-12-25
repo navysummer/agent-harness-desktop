@@ -150,6 +150,16 @@ impl ChatViewModel {
         &self.blocks
     }
 
+    /// The most recent user prompt, for the retry action.
+    #[must_use]
+    pub fn last_user_text(&self) -> Option<String> {
+        self.blocks
+            .iter()
+            .rev()
+            .find(|b| b.kind == BlockKind::User)
+            .map(|b| b.text.clone())
+    }
+
     /// The most recent assistant block text, for run-trace excerpts.
     #[must_use]
     pub fn last_assistant_text(&self) -> Option<String> {
@@ -200,7 +210,22 @@ impl ChatHub {
     ) -> Result<(), String> {
         self.receiver = None;
         self.controller.stop();
-        let rx = self.controller.start(service, cwd, resume)?;
+        let rx = self.controller.start(service, cwd, resume, None)?;
+        self.receiver = Some(rx);
+        self.vm = ChatViewModel::new();
+        Ok(())
+    }
+
+    /// Starts a session as a fork of `fork_from` (new session, same history).
+    pub fn start_forked(
+        &mut self,
+        service: &KernelService,
+        cwd: &Path,
+        fork_from: &Path,
+    ) -> Result<(), String> {
+        self.receiver = None;
+        self.controller.stop();
+        let rx = self.controller.start(service, cwd, None, Some(fork_from))?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
         Ok(())
@@ -272,6 +297,11 @@ impl ChatHub {
     }
 
     #[must_use]
+    pub fn last_user_text(&self) -> Option<String> {
+        self.vm.last_user_text()
+    }
+
+    #[must_use]
     pub fn blocks(&self) -> &[ChatBlockData] {
         self.vm.blocks()
     }
@@ -292,9 +322,14 @@ impl SessionController {
         service: &KernelService,
         cwd: &Path,
         resume: Option<&Path>,
+        fork: Option<&Path>,
     ) -> Result<std::sync::mpsc::Receiver<KernelEvent>, String> {
         let (_kernel, session) = service
-            .start_session(cwd, resume.map(Path::to_path_buf))
+            .start_session(
+                cwd,
+                resume.map(Path::to_path_buf),
+                fork.map(Path::to_path_buf),
+            )
             .map_err(|e| e.to_string())?;
         // Subscribe before the first prompt so no early event is missed.
         let receiver = session.subscribe().map_err(|e| e.to_string())?;

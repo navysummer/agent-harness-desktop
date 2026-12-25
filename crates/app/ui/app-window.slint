@@ -14,6 +14,8 @@ export global Texts {
     in-out property <string> page-settings: "设置";
     in-out property <string> btn-new-session: "新建会话";
     in-out property <string> btn-abort: "中断";
+    in-out property <string> btn-retry: "重试";
+    in-out property <string> btn-fork: "副本";
     in-out property <string> btn-resume: "恢复";
     in-out property <string> btn-send: "发送";
     in-out property <string> btn-up: "上级";
@@ -221,8 +223,10 @@ export component AppWindow inherits Window {
     in-out property <string> session-status: "未启动";
 
     callback start-session();
+    callback fork-session();
     callback send-prompt();
     callback abort-session();
+    callback retry-prompt();
 
     // Files page
     in-out property <[FileRow]> file-rows;
@@ -427,6 +431,11 @@ export component AppWindow inherits Window {
                                     clicked => { root.start-session(); }
                                 }
                                 RowButton {
+                                    label: Texts.btn-retry;
+                                    primary: false;
+                                    clicked => { root.retry-prompt(); }
+                                }
+                                RowButton {
                                     label: Texts.btn-abort;
                                     primary: false;
                                     clicked => { root.abort-session(); }
@@ -444,6 +453,11 @@ export component AppWindow inherits Window {
                                     model: root.history-options;
                                     current-index <=> root.history-index;
                                     enabled: root.history-options.length > 0;
+                                }
+                                RowButton {
+                                    label: Texts.btn-fork;
+                                    primary: false;
+                                    clicked => { root.fork-session(); }
                                 }
                                 RowButton {
                                     label: Texts.btn-resume;

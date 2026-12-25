@@ -16,6 +16,8 @@ pub struct UiTexts {
     pub page_settings: &'static str,
     pub btn_new_session: &'static str,
     pub btn_abort: &'static str,
+    pub btn_retry: &'static str,
+    pub btn_fork: &'static str,
     pub btn_resume: &'static str,
     pub btn_send: &'static str,
     pub btn_up: &'static str,
@@ -122,6 +124,8 @@ const ZH: UiTexts = UiTexts {
     page_settings: "设置",
     btn_new_session: "新建会话",
     btn_abort: "中断",
+    btn_retry: "重试",
+    btn_fork: "副本",
     btn_resume: "恢复",
     btn_send: "发送",
     btn_up: "上级",
@@ -228,6 +232,8 @@ const EN: UiTexts = UiTexts {
     page_settings: "Settings",
     btn_new_session: "New session",
     btn_abort: "Abort",
+    btn_retry: "Retry",
+    btn_fork: "Fork",
     btn_resume: "Resume",
     btn_send: "Send",
     btn_up: "Up",
@@ -344,6 +350,8 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_page_settings(t.page_settings.into());
     global.set_btn_new_session(t.btn_new_session.into());
     global.set_btn_abort(t.btn_abort.into());
+    global.set_btn_retry(t.btn_retry.into());
+    global.set_btn_fork(t.btn_fork.into());
     global.set_btn_resume(t.btn_resume.into());
     global.set_btn_send(t.btn_send.into());
     global.set_btn_up(t.btn_up.into());

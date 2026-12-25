@@ -70,6 +70,23 @@ fn default_agent_dir() -> PathBuf {
     )
 }
 
+/// Builds the pi RPC invocation for a session: `--fork`/`--session`
+/// select the persisted history; bare sessions are ephemeral.
+#[must_use]
+pub fn rpc_session_args(options: &ah_ports::SessionOptions) -> Vec<String> {
+    let mut args = vec!["--mode".to_owned(), "rpc".to_owned()];
+    if let Some(fork_from) = &options.fork {
+        args.push("--fork".to_owned());
+        args.push(fork_from.display().to_string());
+    } else if let Some(resume_from) = &options.resume {
+        args.push("--session".to_owned());
+        args.push(resume_from.display().to_string());
+    } else {
+        args.push("--no-session".to_owned());
+    }
+    args
+}
+
 impl KernelAdapter for PiKernelAdapter {
     fn id(&self) -> KernelId {
         KernelId::new("pi")
@@ -111,11 +128,7 @@ impl KernelAdapter for PiKernelAdapter {
                 "pi (not found on PATH)".into(),
             ));
         };
-        let args = vec![
-            "--mode".to_owned(),
-            "rpc".to_owned(),
-            "--no-session".to_owned(),
-        ];
+        let args = rpc_session_args(options);
         let session = RpcSession::spawn(
             self.runtime.clone(),
             &executable.to_string_lossy(),
@@ -209,5 +222,32 @@ mod tests {
             Some(exe.to_string_lossy().as_ref())
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod session_args_tests {
+    use super::*;
+
+    #[test]
+    fn session_args_select_resume_fork_or_ephemeral() {
+        let mut options = ah_ports::SessionOptions::default();
+        assert_eq!(
+            rpc_session_args(&options),
+            vec![
+                "--mode".to_owned(),
+                "rpc".to_owned(),
+                "--no-session".to_owned()
+            ]
+        );
+        options.resume = Some(std::path::PathBuf::from("/s/a.jsonl"));
+        assert!(rpc_session_args(&options).contains(&"--session".to_owned()));
+        options.fork = Some(std::path::PathBuf::from("/s/b.jsonl"));
+        let args = rpc_session_args(&options);
+        assert!(args.contains(&"--fork".to_owned()));
+        assert!(
+            !args.contains(&"--session".to_owned()),
+            "fork wins over resume"
+        );
     }
 }
