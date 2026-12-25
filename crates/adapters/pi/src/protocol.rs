@@ -19,6 +19,7 @@ pub enum RpcRecord {
         command: String,
         success: bool,
         error: Option<String>,
+        data: serde_json::Value,
     },
     /// A session event.
     Session(RpcSessionEvent),
@@ -124,6 +125,7 @@ pub fn parse_line(line: &str) -> Option<RpcRecord> {
                 .get("error")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            data: raw.rest.get("data").cloned().unwrap_or(Value::Null),
         }),
         _ => parse_session_event(raw.kind.as_str(), &raw.rest).map(RpcRecord::Session),
     }
@@ -395,11 +397,13 @@ mod tests {
                 command,
                 success,
                 error,
+                data,
             } => {
                 assert_eq!(id.as_deref(), Some("req-1"));
                 assert_eq!(command, "prompt");
                 assert!(success);
                 assert!(error.is_none());
+                assert_eq!(data["disposition"], "started");
             }
             RpcRecord::Session(_) => panic!("expected response"),
         }

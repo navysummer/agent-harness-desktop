@@ -307,3 +307,26 @@ mod tools_args_tests {
         assert!(!rpc_session_args(&options).contains(&"--tools".to_owned()));
     }
 }
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    /// Real-kernel check: spawns a temporary RPC session and lists models.
+    /// Ignored by default; run with `cargo test -p ah-kernel-pi -- --ignored`.
+    #[test]
+    #[ignore = "requires the pi binary installed on this machine"]
+    fn real_pi_catalog_models() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let adapter = PiKernelAdapter::from_env(runtime.handle().clone());
+        let models = adapter.catalog_models().expect("catalog_models");
+        assert!(!models.is_empty(), "pi should expose at least one model");
+        for model in models.iter().take(3) {
+            println!("{}/{} · {}", model.provider, model.model_id, model.name);
+        }
+    }
+}

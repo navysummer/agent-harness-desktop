@@ -314,6 +314,7 @@ fn handle_line(
             command,
             success,
             error,
+            data,
         } => {
             if let Some(waiter) = id
                 .as_ref()
@@ -322,7 +323,7 @@ fn handle_line(
                 let _ = waiter.send(CommandResponse {
                     success,
                     error,
-                    data: serde_json::Value::Null,
+                    data,
                 });
                 return;
             }
