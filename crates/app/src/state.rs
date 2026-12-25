@@ -131,6 +131,12 @@ impl AppState {
         &self.prompts
     }
 
+    /// Whether the dark ink theme is active (drives std-widget palette).
+    #[must_use]
+    pub fn text_dark(&self) -> bool {
+        self.ui_settings().dark_theme()
+    }
+
     #[must_use]
     pub fn ui_settings(&self) -> &std::sync::Arc<dyn ah_ports::UiSettingsStore> {
         &self.settings

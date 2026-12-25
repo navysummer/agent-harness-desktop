@@ -1,39 +1,42 @@
-// App-wide theme: single source of truth for colors, dark/light switchable.
+// App-wide theme: 水墨金玉 (ink-wash & gold) palette, dark default.
+// Layout stays aligned with the reference cockpit; only color/typography here.
 
 export global Theme {
-    in-out property <bool> dark: false;
-    /// Accent palette index (0 藕紫 1 蓝 2 绿 3 橙 4 玫红).
+    in-out property <bool> dark: true;
+    /// Accent palette index (0 金 1 青 2 竹绿 3 绛 4 玫).
     in-out property <int> accent-index: 0;
+    /// Serif family for headings, resolved per-OS at startup.
+    in-out property <string> title-font: "Songti SC";
 
-    // Surfaces (light palette: soft lavender + white cards)
-    out property <color> background: dark ? #14161a : #efe9ec;
-    out property <color> panel: dark ? #1c1f25 : #ffffff;
-    out property <color> panel-raised: dark ? #24272e : #faf6f8;
-    out property <color> border: dark ? #2e323a : #e6dde3;
+    // Surfaces — dark: 墨色底 #0f0d0a，卡片为暖墨层次
+    out property <color> background: dark ? #0f0d0a : #f3ede1;
+    out property <color> panel: dark ? #17130e : #faf6ec;
+    out property <color> panel-raised: dark ? #201a12 : #f2ead8;
+    out property <color> border: dark ? #3a3123 : #ddd0b8;
 
-    // Text
-    out property <color> text: dark ? #e8eaed : #2b2530;
-    out property <color> text-dim: dark ? #9aa0a8 : #8d8792;
+    // Text — 正文保持现代无衬线，颜色随底色
+    out property <color> text: dark ? #ece4d4 : #2e2a22;
+    out property <color> text-dim: dark ? #9a8f7a : #86795f;
 
-    // Accent (palette-driven; light tints per hue)
+    // Accent — 金 #c9a25f 为默认；其余为青/竹绿/绛/玫
     out property <color> accent: dark ? [
-            #b58aa8, #7fa8d4, #7fbf9a, #d49a6a, #d48aa4,
+            #c9a25f, #7fa8b8, #8fae7a, #c07a6a, #b8869e,
         ][root.accent-index] : [
-            #7a5570, #3b6ea5, #3f7d5a, #b06a3b, #a54a6e,
+            #8f6f35, #3d7285, #567d43, #a34f3f, #96547a,
         ][root.accent-index];
     out property <color> accent-soft: dark ? [
-            #3a2b35, #26333f, #27392e, #3f3226, #3f2731,
+            #33291a, #1f2c33, #26331f, #33231f, #32212b,
         ][root.accent-index] : [
-            #f0e5ee, #e2ecf7, #e2f1e8, #f6ebe0, #f6e2ea,
+            #f0e4c8, #dde9ee, #e2eedb, #f2ddd8, #eedde8,
         ][root.accent-index];
 
     // Semantic
-    out property <color> success: #3fb96f;
-    out property <color> warning: #e2a03f;
-    out property <color> danger: #e05252;
+    out property <color> success: #8fbc7a;
+    out property <color> warning: #d4a24a;
+    out property <color> danger: #c65b4e;
 
     // Nav
-    out property <color> nav-active: dark ? #2a2e36 : #eee2ea;
+    out property <color> nav-active: dark ? #2a2318 : #ece3cf;
 
     // Type scale
     out property <length> font-title: 20px;

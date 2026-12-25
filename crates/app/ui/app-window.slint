@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 export { Theme }
-import { Button, ListView, LineEdit, ComboBox, Switch } from "std-widgets.slint";
+import { Button, ListView, LineEdit, ComboBox, Switch, Palette } from "std-widgets.slint";
+export { Palette }
 
 export global Texts {
     in-out property <string> nav-sessions: "会话";
@@ -733,6 +734,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "prompts" ? Texts.page-prompts
                             : root.current-page == "agents" ? Texts.page-agents
                             : Texts.page-settings;
+                        font-family: Theme.title-font;
                         font-size: Theme.font-title;
                         font-weight: 700;
                         color: Theme.text;
@@ -2002,7 +2004,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     spacing: 1px;
                                     horizontal-stretch: 1;
-                                    Text { text: Texts.page-console-title; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-console-title; font-family: Theme.title-font; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.page-console-sub; font-size: Theme.font-small; color: Theme.text-dim; }
                                 }
                                 RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-runs(); } }
@@ -2841,7 +2843,7 @@ export component AppWindow inherits Window {
                                     spacing: 14px;
                                     alignment: start;
 
-                                    Text { text: Texts.page-settings-general; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-settings-general; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.page-settings-general-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
                                     // 通用 card
@@ -3004,7 +3006,7 @@ export component AppWindow inherits Window {
                                     spacing: 14px;
                                     alignment: start;
 
-                                    Text { text: Texts.page-settings-ai; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-settings-ai; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.page-settings-ai-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
                                     Rectangle {
@@ -3148,7 +3150,7 @@ export component AppWindow inherits Window {
                                     spacing: 14px;
                                     alignment: start;
 
-                                    Text { text: Texts.nav-shortcuts; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.nav-shortcuts; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.shortcuts-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
                                     Rectangle {
@@ -3208,7 +3210,7 @@ export component AppWindow inherits Window {
                                     spacing: 14px;
                                     alignment: start;
 
-                                    Text { text: Texts.nav-themes; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.nav-themes; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.themes-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
                                     Rectangle {
@@ -3274,7 +3276,7 @@ export component AppWindow inherits Window {
                                     spacing: 14px;
                                     alignment: start;
 
-                                    Text { text: Texts.nav-menu-order; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.nav-menu-order; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.menu-order-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
                                     Rectangle {

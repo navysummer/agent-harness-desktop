@@ -65,6 +65,16 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     app.set_nav_show_agents(state.settings().nav_show_agents());
     app.global::<crate::Theme>()
         .set_accent_index(i32::try_from(state.settings().accent_index()).unwrap_or(0));
+    sync_palette(app, state);
+    let title_font = if cfg!(target_os = "macos") {
+        "Songti SC"
+    } else if cfg!(target_os = "windows") {
+        "SimSun"
+    } else {
+        "Noto Serif CJK SC"
+    };
+    app.global::<crate::Theme>()
+        .set_title_font(title_font.into());
 }
 
 /// Console filter, language combo and appearance persistence hooks.
@@ -3000,6 +3010,16 @@ fn wire_save_ai_settings(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// Aligns the std-widget palette with the ink-gold theme (dark ink / light paper).
+fn sync_palette(app: &AppWindow, state: &AppState) {
+    let scheme = if state.text_dark() {
+        slint::language::ColorScheme::Dark
+    } else {
+        slint::language::ColorScheme::Light
+    };
+    app.global::<crate::Palette>().set_color_scheme(scheme);
+}
+
 fn wire_settings_pages(app: &AppWindow, state: &Arc<AppState>) {
     // General: theme + profile names.
     let dark = state.ui_settings().dark_theme();
@@ -3016,6 +3036,7 @@ fn wire_settings_pages(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             app.global::<Theme>().set_dark(dark);
             app.set_dark_theme(dark);
+            sync_palette(&app, &state);
             let state = Arc::clone(&state);
             std::thread::spawn(move || {
                 let _ = state.ui_settings().set_dark_theme(dark);
