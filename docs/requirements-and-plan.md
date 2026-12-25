@@ -1,6 +1,6 @@
 # Agent Harness Desktop — 需求梳理与开发计划（待确认稿）
 
-> 参考：pi-harness 与 cc-switch 的公开形态（UI 骨架与配置管理方式；正文一律以"参考产品"指代）
+> 参考：两款公开驾驶舱/配置管理产品的形态（UI 骨架与配置管理方式；正文以"参考产品"指代）
 > 技术底座：Rust + Slint（原生渲染，无 Electron / 无 WebView）
 > 目标平台：Windows / Linux / macOS × x86、x86_64、arm64（Linux 另含 arm32，见"限制"一节）
 
