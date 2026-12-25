@@ -152,6 +152,7 @@ mod tests {
 
     fn profile(id: &str, model: &str) -> ProviderProfile {
         ProviderProfile {
+            updated_at: None,
             id: id.into(),
             name: id.into(),
             base_url: "https://relay.example.com/v1".into(),
@@ -533,6 +534,7 @@ pub fn read_providers(agent_dir: &std::path::Path) -> Vec<ProviderProfile> {
             "原生配置".to_owned()
         };
         profiles.push(ProviderProfile {
+            updated_at: None,
             id: format!("native:{key}"),
             name: key.clone(),
             base_url,
@@ -696,6 +698,7 @@ mod native_tests {
     fn activate_writes_native_key_expression_verbatim() {
         let dir = tempfile::tempdir().expect("tempdir");
         let profile = ProviderProfile {
+            updated_at: None,
             id: "sensenova".into(),
             name: "sensenova".into(),
             base_url: "https://token.sensenova.cn/v1".into(),

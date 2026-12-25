@@ -35,6 +35,15 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_session_history(app, Arc::clone(state));
     wire_checkpoints(app, state);
     wire_models_page(app, state);
+    app.on_filter_providers({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_provider_filter(text);
+            refresh_providers(&app, &state);
+        }
+    });
     wire_session_tree(app, state);
     wire_replay_run(app, state);
     wire_compare(app, state);
@@ -629,7 +638,7 @@ fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
                 .provider_rows(&kernel)
                 .into_iter()
                 .find(|(pid, ..)| id.as_str() == pid.as_str());
-            let Some((_, name, base_url, model, _, _, _)) = profile else {
+            let Some((_, name, base_url, model, _, _, _, _)) = profile else {
                 return;
             };
             app.set_editing_id(id.clone());
@@ -760,6 +769,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                 return;
             }
             let profile = ah_domain::ProviderProfile {
+                updated_at: None,
                 id: name
                     .trim()
                     .to_lowercase()
@@ -824,19 +834,46 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
         .provider_rows(&kernel)
         .into_iter()
         .map(
-            |(id, name, base_url, model, active, native, account)| ProviderRow {
-                id: id.into(),
-                name: name.into(),
-                base_url: base_url.into(),
-                model: model.into(),
-                active,
-                native,
-                probe: String::new().into(),
-                account: account.into(),
+            |(id, name, base_url, model, active, native, account, updated)| {
+                let avatar = name
+                    .chars()
+                    .next()
+                    .map_or("?".to_owned(), |c| c.to_uppercase().to_string());
+                ProviderRow {
+                    id: id.into(),
+                    name: name.into(),
+                    base_url: base_url.into(),
+                    model: model.into(),
+                    active,
+                    native,
+                    probe: String::new().into(),
+                    account: account.into(),
+                    protocol: "—".into(),
+                    models_count: "—".into(),
+                    updated: updated.map_or("—".into(), relative_time).into(),
+                    avatar: avatar.into(),
+                }
             },
         )
         .collect();
     app.set_providers(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Renders a millisecond epoch as a coarse relative time ("3 天前").
+fn relative_time(ms: u64) -> String {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+    let diff = now_ms.saturating_sub(ms) / 1000;
+    if diff < 60 {
+        "不到 1 分钟前".to_owned()
+    } else if diff < 3600 {
+        format!("{} 分钟前", diff / 60)
+    } else if diff < 86_400 {
+        format!("{} 小时前", diff / 3600)
+    } else {
+        format!("{} 天前", diff / 86_400)
+    }
 }
 
 fn refresh_all(app: &AppWindow, state: &AppState) {

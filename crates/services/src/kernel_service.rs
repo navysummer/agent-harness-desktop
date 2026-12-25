@@ -175,6 +175,7 @@ impl KernelService {
                 ah_domain::Error::UnknownProvider(native_id.to_string(), kernel.0.clone())
             })?;
         let profile = ProviderProfile {
+            updated_at: None,
             id: native_key.to_owned(),
             name: native.name,
             base_url: native.base_url,

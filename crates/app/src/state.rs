@@ -28,6 +28,19 @@ pub struct AppServices {
     pub config_dir: std::path::PathBuf,
 }
 
+/// One row of the providers table: (id, name, url, model, active, native,
+/// masked account, last update).
+pub type ProviderRowData = (
+    String,
+    String,
+    String,
+    String,
+    bool,
+    bool,
+    String,
+    Option<u64>,
+);
+
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
     files: std::sync::Arc<ah_services::FileService>,
@@ -310,10 +323,7 @@ impl AppState {
     /// `(id, name, base_url, model, is_active, native)` per provider
     /// profile — stored entries merged with the kernel's native config.
     #[must_use]
-    pub fn provider_rows(
-        &self,
-        kernel: &KernelId,
-    ) -> Vec<(String, String, String, String, bool, bool, String)> {
+    pub fn provider_rows(&self, kernel: &KernelId) -> Vec<ProviderRowData> {
         self.kernel
             .list_providers_merged(kernel)
             .iter()
@@ -326,6 +336,7 @@ impl AppState {
                     p.active,
                     p.id.starts_with("native:"),
                     Self::masked_account(p),
+                    p.updated_at,
                 )
             })
             .collect()

@@ -80,6 +80,7 @@ mod tests {
 
     fn profile(id: &str, active: bool) -> ProviderProfile {
         ProviderProfile {
+            updated_at: None,
             id: id.into(),
             name: id.into(),
             base_url: "https://api.example.com".into(),

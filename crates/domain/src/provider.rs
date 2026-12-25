@@ -25,6 +25,9 @@ pub struct ProviderProfile {
     pub notes: String,
     /// Whether this profile is the currently active one for its kernel.
     pub active: bool,
+    /// Millisecond epoch of the last add/update; drives the 更新时间 column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<u64>,
 }
 
 impl ProviderProfile {
@@ -116,6 +119,7 @@ mod tests {
 
     fn profile(id: &str) -> ProviderProfile {
         ProviderProfile {
+            updated_at: None,
             id: id.to_string(),
             name: id.to_string(),
             base_url: "https://api.example.com".into(),

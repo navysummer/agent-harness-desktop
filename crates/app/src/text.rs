@@ -28,6 +28,17 @@ pub struct UiTexts {
     pub msg_no_sessions: &'static str,
     pub hint_no_sessions: &'static str,
     pub hint_keys: &'static str,
+    pub th_name: &'static str,
+    pub th_protocol: &'static str,
+    pub th_models: &'static str,
+    pub th_badge: &'static str,
+    pub th_updated: &'static str,
+    pub th_gateway: &'static str,
+    pub th_actions: &'static str,
+    pub ph_filter_providers: &'static str,
+    pub btn_mask_accounts: &'static str,
+    pub btn_new_provider: &'static str,
+    pub page_models_subtitle: &'static str,
     pub nav_console: &'static str,
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
@@ -188,6 +199,17 @@ const ZH: UiTexts = UiTexts {
     msg_no_sessions: "暂无会话",
     hint_no_sessions: "无需打开项目，直接发送消息即可创建。",
     hint_keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止",
+    th_name: "名称",
+    th_protocol: "协议",
+    th_models: "模型数",
+    th_badge: "标识",
+    th_updated: "更新时间",
+    th_gateway: "网关",
+    th_actions: "操作",
+    ph_filter_providers: "筛选提供商...",
+    btn_mask_accounts: "账号打码",
+    btn_new_provider: "新建提供商",
+    page_models_subtitle: "统一管理提供商、访问凭证与模型能力",
     nav_console: "控制台",
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
@@ -348,6 +370,17 @@ const EN: UiTexts = UiTexts {
     msg_no_sessions: "No sessions yet",
     hint_no_sessions: "Just send a message to start one — no need to open a project.",
     hint_keys: "Enter to send · ⌘+Enter to queue · Shift+Enter newline · Esc to stop",
+    th_name: "Name",
+    th_protocol: "Protocol",
+    th_models: "Models",
+    th_badge: "Storage",
+    th_updated: "Updated",
+    th_gateway: "Gateway",
+    th_actions: "Actions",
+    ph_filter_providers: "Filter providers...",
+    btn_mask_accounts: "Mask accounts",
+    btn_new_provider: "New provider",
+    page_models_subtitle: "Manage providers, credentials and model capabilities",
     nav_console: "Console",
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
@@ -508,6 +541,17 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_msg_no_sessions(t.msg_no_sessions.into());
     global.set_hint_no_sessions(t.hint_no_sessions.into());
     global.set_hint_keys(t.hint_keys.into());
+    global.set_th_name(t.th_name.into());
+    global.set_th_protocol(t.th_protocol.into());
+    global.set_th_models(t.th_models.into());
+    global.set_th_badge(t.th_badge.into());
+    global.set_th_updated(t.th_updated.into());
+    global.set_th_gateway(t.th_gateway.into());
+    global.set_th_actions(t.th_actions.into());
+    global.set_ph_filter_providers(t.ph_filter_providers.into());
+    global.set_btn_mask_accounts(t.btn_mask_accounts.into());
+    global.set_btn_new_provider(t.btn_new_provider.into());
+    global.set_page_models_subtitle(t.page_models_subtitle.into());
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());

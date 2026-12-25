@@ -52,6 +52,11 @@ impl ProviderService {
                 profile.id, kernel
             )));
         }
+        profile.updated_at = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0)),
+        );
         set.profiles.push(profile);
         self.config.save_kernel_providers(kernel, &set)?;
         Ok(set)
@@ -87,6 +92,11 @@ impl ProviderService {
             .iter()
             .position(|p| p.id == profile.id)
             .ok_or_else(|| Error::UnknownProvider(profile.id.clone(), kernel.0.clone()))?;
+        profile.updated_at = Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0)),
+        );
         set.profiles[position] = profile;
         self.config.save_kernel_providers(kernel, &set)?;
         Ok(set)
@@ -176,6 +186,7 @@ mod tests {
 
     fn profile(id: &str) -> ProviderProfile {
         ProviderProfile {
+            updated_at: None,
             id: id.into(),
             name: id.into(),
             base_url: "https://api.example.com".into(),
