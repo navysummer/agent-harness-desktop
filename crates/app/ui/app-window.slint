@@ -56,6 +56,9 @@ export global Texts {
     in-out property <string> btn-mask-accounts: "账号打码";
     in-out property <string> btn-new-provider: "新建提供商";
     in-out property <string> label-local-gateway: "本地网关";
+    in-out property <string> icon-classic: "经典";
+    in-out property <string> icon-daming: "大明";
+    in-out property <string> icon-quantum: "量子";
     in-out property <string> label-waterfall-run: "选择运行";
     in-out property <string> artifact-created: "新建";
     in-out property <string> artifact-modified: "修改";
@@ -390,11 +393,12 @@ component ConsoleTab inherits Rectangle {
     Text {
         text: root.label;
         color: root.active ? Theme.accent : Theme.text-dim;
-        font-size: 12px;
+        font-size: 11px;
         horizontal-alignment: center;
         vertical-alignment: center;
-        wrap: no-wrap;
-        width: 20px;
+        wrap: word-wrap;
+        width: 14px;
+        letter-spacing: 0px;
     }
 
     TouchArea {
@@ -1036,9 +1040,12 @@ export component AppWindow inherits Window {
                                             background: block.kind == "user" ? Theme.accent-soft
                                                 : block.kind == "tool" ? Theme.panel-raised
                                                 : block.kind == "error" ? Theme.danger
-                                                : Theme.panel;
+                                                : Theme.panel-raised;
                                             opacity: block.kind == "thinking" ? 0.8 : 1.0;
                                             border-radius: 12px;
+                                            max-width: 760px;
+                                            min-width: 280px;
+                                            horizontal-stretch: 0;
                                             border-width: block.kind == "tool" || block.kind == "user" ? 1px : 0;
                                             border-color: Theme.border;
                                             HorizontalLayout {
@@ -2903,7 +2910,7 @@ export component AppWindow inherits Window {
                                                         alignment: center;
                                                         spacing: 6px;
                                                         Text { text: "⬡"; font-size: 30px; horizontal-alignment: center; color: Theme.accent; }
-                                                        Text { text: "经典"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                        Text { text: Texts.icon-classic; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
                                                     }
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 0; root.icon-picked(0); } }
                                                 }
@@ -2918,7 +2925,7 @@ export component AppWindow inherits Window {
                                                         alignment: center;
                                                         spacing: 6px;
                                                         Text { text: "🔶"; font-size: 26px; horizontal-alignment: center; }
-                                                        Text { text: "大明"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                        Text { text: Texts.icon-daming; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
                                                     }
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 1; root.icon-picked(1); } }
                                                 }
@@ -2933,7 +2940,7 @@ export component AppWindow inherits Window {
                                                         alignment: center;
                                                         spacing: 6px;
                                                         Text { text: "🌌"; font-size: 26px; horizontal-alignment: center; }
-                                                        Text { text: "量子"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                        Text { text: Texts.icon-quantum; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
                                                     }
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 2; root.icon-picked(2); } }
                                                 }
