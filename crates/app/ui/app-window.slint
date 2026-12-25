@@ -55,6 +55,7 @@ export global Texts {
     in-out property <string> ph-filter-providers: "筛选提供商...";
     in-out property <string> btn-mask-accounts: "账号打码";
     in-out property <string> btn-new-provider: "新建提供商";
+    in-out property <string> label-local-gateway: "本地网关";
     in-out property <string> page-sessions: "会话";
     in-out property <string> page-files: "文件";
     in-out property <string> page-git: "Git";
@@ -630,6 +631,7 @@ export component AppWindow inherits Window {
     callback icon-picked(int);
     callback glow-changed(string, bool);
     callback filter-providers(string);
+    callback preset-provider(string, string);
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
     in-out property <[string]> console-tabs;
@@ -1614,6 +1616,65 @@ export component AppWindow inherits Window {
 
                                     VerticalLayout {
                                         spacing: 0;
+
+                                        // Quick provider presets
+                                        HorizontalLayout {
+                                            padding-left: 14px;
+                                            padding-right: 14px;
+                                            padding-bottom: 10px;
+                                            spacing: 12px;
+                                            for preset in [
+                                                { icon: "🟢", name: "ChatGPT", url: "https://api.openai.com/v1" },
+                                                { icon: "✳️", name: "Claude", url: "https://api.anthropic.com" },
+                                                { icon: "🔵", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+                                                { icon: "🖧", name: Texts.label-local-gateway, url: "http://127.0.0.1:18900/v1" },
+                                            ]: Rectangle {
+                                                height: 56px;
+                                                border-radius: 12px;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                background: Theme.panel-raised;
+                                                horizontal-stretch: 1;
+                                                HorizontalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 10px;
+                                                    spacing: 10px;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Rectangle {
+                                                            width: 30px; height: 30px;
+                                                            border-radius: 8px;
+                                                            background: Theme.accent-soft;
+                                                            Text {
+                                                                text: preset.icon;
+                                                                font-size: 15px;
+                                                                horizontal-alignment: center;
+                                                                vertical-alignment: center;
+                                                            }
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: preset.name;
+                                                        font-size: Theme.font-body;
+                                                        font-weight: 600;
+                                                        color: Theme.text;
+                                                        vertical-alignment: center;
+                                                        horizontal-stretch: 1;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: "›";
+                                                        font-size: 16px;
+                                                        color: Theme.text-dim;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                                TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.preset-provider(preset.name, preset.url); }
+                                                }
+                                            }
+                                        }
 
                                         // Table header
                                         HorizontalLayout {

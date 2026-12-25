@@ -21,6 +21,19 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     sync_settings_combos(app, state);
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     wire_settings_extras(app, state);
+    app.on_preset_provider({
+        let weak = app.as_weak();
+        move |name, url| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_editing_id("".into());
+            app.set_new_name(name);
+            app.set_new_url(url);
+            app.set_new_model("".into());
+            app.set_new_key("".into());
+            app.set_current_page("settings".into());
+            app.set_settings_section("providers".into());
+        }
+    });
     wire_settings_search(app, state);
     app.set_app_icon_index(i32::try_from(state.settings().app_icon()).unwrap_or(0));
     app.set_glow_app(state.settings().glow_app());

@@ -39,6 +39,7 @@ pub struct UiTexts {
     pub btn_mask_accounts: &'static str,
     pub btn_new_provider: &'static str,
     pub page_models_subtitle: &'static str,
+    pub label_local_gateway: &'static str,
     pub ph_search_settings: &'static str,
     pub page_settings_general_sub: &'static str,
     pub nav_settings_general: &'static str,
@@ -243,6 +244,7 @@ const ZH: UiTexts = UiTexts {
     btn_mask_accounts: "账号打码",
     btn_new_provider: "新建提供商",
     page_models_subtitle: "统一管理提供商、访问凭证与模型能力",
+    label_local_gateway: "本地网关",
     ph_search_settings: "搜索设置...",
     page_settings_general_sub: "语言、主题、对话名称与光圈",
     nav_settings_general: "通用",
@@ -447,6 +449,7 @@ const EN: UiTexts = UiTexts {
     btn_mask_accounts: "Mask accounts",
     btn_new_provider: "New provider",
     page_models_subtitle: "Manage providers, credentials and model capabilities",
+    label_local_gateway: "Local gateway",
     ph_search_settings: "Search settings...",
     page_settings_general_sub: "Language, theme, chat names and glow",
     nav_settings_general: "General",
@@ -651,6 +654,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_mask_accounts(t.btn_mask_accounts.into());
     global.set_btn_new_provider(t.btn_new_provider.into());
     global.set_page_models_subtitle(t.page_models_subtitle.into());
+    global.set_label_local_gateway(t.label_local_gateway.into());
     global.set_ph_search_settings(t.ph_search_settings.into());
     global.set_page_settings_general_sub(t.page_settings_general_sub.into());
     global.set_nav_settings_general(t.nav_settings_general.into());
