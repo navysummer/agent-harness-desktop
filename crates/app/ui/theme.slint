@@ -2,6 +2,8 @@
 
 export global Theme {
     in-out property <bool> dark: false;
+    /// Accent palette index (0 藕紫 1 蓝 2 绿 3 橙 4 玫红).
+    in-out property <int> accent-index: 0;
 
     // Surfaces (light palette: soft lavender + white cards)
     out property <color> background: dark ? #14161a : #efe9ec;
@@ -13,9 +15,17 @@ export global Theme {
     out property <color> text: dark ? #e8eaed : #2b2530;
     out property <color> text-dim: dark ? #9aa0a8 : #8d8792;
 
-    // Accent (muted plum)
-    out property <color> accent: dark ? #b58aa8 : #7a5570;
-    out property <color> accent-soft: dark ? #3a2b35 : #f0e5ee;
+    // Accent (palette-driven; light tints per hue)
+    out property <color> accent: dark ? [
+            #b58aa8, #7fa8d4, #7fbf9a, #d49a6a, #d48aa4,
+        ][root.accent-index] : [
+            #7a5570, #3b6ea5, #3f7d5a, #b06a3b, #a54a6e,
+        ][root.accent-index];
+    out property <color> accent-soft: dark ? [
+            #3a2b35, #26333f, #27392e, #3f3226, #3f2731,
+        ][root.accent-index] : [
+            #f0e5ee, #e2ecf7, #e2f1e8, #f6ebe0, #f6e2ea,
+        ][root.accent-index];
 
     // Semantic
     out property <color> success: #3fb96f;

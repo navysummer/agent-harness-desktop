@@ -59,10 +59,46 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     app.set_glow_app(state.settings().glow_app());
     app.set_glow_screen(state.settings().glow_screen());
     app.set_glow_input(state.settings().glow_input());
+    app.set_nav_show_console(state.settings().nav_show_console());
+    app.set_nav_show_models(state.settings().nav_show_models());
+    app.set_nav_show_prompts(state.settings().nav_show_prompts());
+    app.set_nav_show_agents(state.settings().nav_show_agents());
+    app.global::<crate::Theme>()
+        .set_accent_index(i32::try_from(state.settings().accent_index()).unwrap_or(0));
 }
 
 /// Console filter, language combo and appearance persistence hooks.
+/// Accent color and rail visibility callbacks (theme/menu-order pages).
+fn wire_theme_hooks(app: &AppWindow, state: &Arc<AppState>) {
+    let weak_accent = app.as_weak();
+    app.on_accent_picked({
+        let state = Arc::clone(state);
+        let weak = weak_accent;
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let index = index.max(0);
+            app.global::<crate::Theme>().set_accent_index(index);
+            let _ = state
+                .settings()
+                .set_accent_index(u32::try_from(index).unwrap_or(0));
+        }
+    });
+    app.on_nav_visibility_changed({
+        let state = Arc::clone(state);
+        move |kind, show| {
+            let result = match kind.as_str() {
+                "console" => state.settings().set_nav_show_console(show),
+                "models" => state.settings().set_nav_show_models(show),
+                "prompts" => state.settings().set_nav_show_prompts(show),
+                _ => state.settings().set_nav_show_agents(show),
+            };
+            let _ = result;
+        }
+    });
+}
+
 fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
+    wire_theme_hooks(app, state);
     app.on_icon_picked({
         let state = Arc::clone(state);
         move |index| {

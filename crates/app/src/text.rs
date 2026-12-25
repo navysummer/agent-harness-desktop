@@ -81,6 +81,10 @@ pub struct UiTexts {
     pub shortcut_newline: &'static str,
     pub shortcut_stop: &'static str,
     pub shortcuts_custom_hint: &'static str,
+    pub themes_sub: &'static str,
+    pub label_accent: &'static str,
+    pub themes_hint: &'static str,
+    pub menu_order_sub: &'static str,
     pub opt_full_access: &'static str,
     pub opt_agent_mode: &'static str,
     pub label_waterfall_run: &'static str,
@@ -301,6 +305,10 @@ const ZH: UiTexts = UiTexts {
     shortcut_newline: "输入框换行",
     shortcut_stop: "终止运行",
     shortcuts_custom_hint: "自定义快捷键暂未开放。",
+    themes_sub: "选择界面的强调色调",
+    label_accent: "强调色",
+    themes_hint: "立即生效并持久化",
+    menu_order_sub: "控制左侧导航栏显示哪些入口",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
     label_waterfall_run: "选择运行",
@@ -521,6 +529,10 @@ const EN: UiTexts = UiTexts {
     shortcut_newline: "Newline in composer",
     shortcut_stop: "Stop run",
     shortcuts_custom_hint: "Custom shortcuts are not available yet.",
+    themes_sub: "Pick the accent hue of the interface",
+    label_accent: "Accent color",
+    themes_hint: "Applies immediately and persists",
+    menu_order_sub: "Choose which rail entries are shown",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
     label_waterfall_run: "Pick a run",
@@ -741,6 +753,10 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_shortcut_newline(t.shortcut_newline.into());
     global.set_shortcut_stop(t.shortcut_stop.into());
     global.set_shortcuts_custom_hint(t.shortcuts_custom_hint.into());
+    global.set_themes_sub(t.themes_sub.into());
+    global.set_label_accent(t.label_accent.into());
+    global.set_themes_hint(t.themes_hint.into());
+    global.set_menu_order_sub(t.menu_order_sub.into());
     global.set_opt_full_access(t.opt_full_access.into());
     global.set_opt_agent_mode(t.opt_agent_mode.into());
     global.set_label_waterfall_run(t.label_waterfall_run.into());

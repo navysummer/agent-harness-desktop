@@ -33,6 +33,10 @@ export global Texts {
     in-out property <string> shortcut-newline: "输入框换行";
     in-out property <string> shortcut-stop: "终止运行";
     in-out property <string> shortcuts-custom-hint: "自定义快捷键暂未开放。";
+    in-out property <string> themes-sub: "选择界面的强调色调";
+    in-out property <string> label-accent: "强调色";
+    in-out property <string> themes-hint: "立即生效并持久化";
+    in-out property <string> menu-order-sub: "控制左侧导航栏显示哪些入口";
     in-out property <string> opt-full-access: "完全访问权限";
     in-out property <string> opt-agent-mode: "智能体";
     in-out property <string> page-settings-general-sub: "语言、主题、对话名称与光圈";
@@ -617,6 +621,12 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-vis-workspace: true;
     in-out property <bool> nav-vis-stubs: true;
     in-out property <int> app-icon-index: 0;
+    in-out property <bool> nav-show-console: true;
+    in-out property <bool> nav-show-models: true;
+    in-out property <bool> nav-show-prompts: true;
+    in-out property <bool> nav-show-agents: true;
+    callback accent-picked(int);
+    callback nav-visibility-changed(string, bool);
     in-out property <bool> glow-app: false;
     in-out property <bool> glow-screen: false;
     in-out property <bool> glow-input: true;
@@ -691,10 +701,10 @@ export component AppWindow inherits Window {
                 RailItem { icon: "📂"; label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
                 RailItem { icon: "⎇"; label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
                 RailItem { icon: "▷"; label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
-                RailItem { icon: "◈"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
-                RailItem { icon: "▦"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
-                RailItem { icon: "✎"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
-                RailItem { icon: "🤖"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
+                if root.nav-show-models: RailItem { icon: "◈"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
+                if root.nav-show-console: RailItem { icon: "▦"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
+                if root.nav-show-prompts: RailItem { icon: "✎"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
+                if root.nav-show-agents: RailItem { icon: "🤖"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
@@ -2779,8 +2789,8 @@ export component AppWindow inherits Window {
                                 if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🎙 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "⌨️ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "☰ " + Texts.nav-menu-order; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "☰ " + Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🛍 " + Texts.nav-market; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 Text {
@@ -3176,6 +3186,130 @@ export component AppWindow inherits Window {
                                     }
 
                                     Text { text: Texts.shortcuts-custom-hint; font-size: Theme.font-small; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Themes ----
+                        if root.settings-section == "themes": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-themes; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.themes-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+
+                                            Text { text: Texts.label-accent; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                for swatch[i] in [
+                                                    { color: #7a5570, soft: #f0e5ee },
+                                                    { color: #3b6ea5, soft: #e2ecf7 },
+                                                    { color: #3f7d5a, soft: #e2f1e8 },
+                                                    { color: #b06a3b, soft: #f6ebe0 },
+                                                    { color: #a54a6e, soft: #f6e2ea },
+                                                ]: Rectangle {
+                                                    width: 64px;
+                                                    height: 64px;
+                                                    border-radius: 12px;
+                                                    background: swatch.soft;
+                                                    border-width: Theme.accent-index == i ? 3px : 1px;
+                                                    border-color: Theme.accent-index == i ? Theme.accent : Theme.border;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Rectangle {
+                                                            width: 28px; height: 28px;
+                                                            border-radius: 14px;
+                                                            background: swatch.color;
+                                                        }
+                                                    }
+                                                    TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.accent-picked(i); }
+                                                    }
+                                                }
+                                            }
+                                            Text { text: Texts.themes-hint; font-size: Theme.font-small; color: Theme.text-dim; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ---- Menu order ----
+                        if root.settings-section == "menu-order": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-menu-order; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.menu-order-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.nav-console; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Switch { checked <=> root.nav-show-console; toggled => { root.nav-visibility-changed("console", root.nav-show-console); } }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.nav-models; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Switch { checked <=> root.nav-show-models; toggled => { root.nav-visibility-changed("models", root.nav-show-models); } }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.nav-prompts; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Switch { checked <=> root.nav-show-prompts; toggled => { root.nav-visibility-changed("prompts", root.nav-show-prompts); } }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.nav-settings-agents; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Switch { checked <=> root.nav-show-agents; toggled => { root.nav-visibility-changed("agents", root.nav-show-agents); } }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

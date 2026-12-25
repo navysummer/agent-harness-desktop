@@ -18,6 +18,16 @@ struct Settings {
     budget_usd: f64,
     #[serde(default)]
     my_name: String,
+    #[serde(default)]
+    accent_index: u32,
+    #[serde(default = "default_true")]
+    nav_show_console: bool,
+    #[serde(default = "default_true")]
+    nav_show_models: bool,
+    #[serde(default = "default_true")]
+    nav_show_prompts: bool,
+    #[serde(default = "default_true")]
+    nav_show_agents: bool,
     #[serde(default = "default_tools_preset")]
     default_tools_preset: String,
     #[serde(default)]
@@ -51,6 +61,11 @@ impl Default for Settings {
             tools_allowlist: String::new(),
             budget_usd: 0.0,
             my_name: String::new(),
+            accent_index: 0,
+            nav_show_console: true,
+            nav_show_models: true,
+            nav_show_prompts: true,
+            nav_show_agents: true,
             default_tools_preset: "all".to_owned(),
             last_project: String::new(),
             app_icon: 0,
@@ -148,6 +163,56 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_glow_input(&self, on: bool) -> Result<()> {
         let mut settings = self.read();
         settings.glow_input = on;
+        self.write(&settings)
+    }
+
+    fn accent_index(&self) -> u32 {
+        self.read().accent_index
+    }
+
+    fn set_accent_index(&self, index: u32) -> Result<()> {
+        let mut settings = self.read();
+        settings.accent_index = index;
+        self.write(&settings)
+    }
+
+    fn nav_show_console(&self) -> bool {
+        self.read().nav_show_console
+    }
+
+    fn set_nav_show_console(&self, show: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.nav_show_console = show;
+        self.write(&settings)
+    }
+
+    fn nav_show_models(&self) -> bool {
+        self.read().nav_show_models
+    }
+
+    fn set_nav_show_models(&self, show: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.nav_show_models = show;
+        self.write(&settings)
+    }
+
+    fn nav_show_prompts(&self) -> bool {
+        self.read().nav_show_prompts
+    }
+
+    fn set_nav_show_prompts(&self, show: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.nav_show_prompts = show;
+        self.write(&settings)
+    }
+
+    fn nav_show_agents(&self) -> bool {
+        self.read().nav_show_agents
+    }
+
+    fn set_nav_show_agents(&self, show: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.nav_show_agents = show;
         self.write(&settings)
     }
 

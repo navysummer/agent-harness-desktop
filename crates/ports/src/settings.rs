@@ -50,6 +50,40 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Accent palette index for the theme page.
+    fn accent_index(&self) -> u32 {
+        0
+    }
+    fn set_accent_index(&self, _index: u32) -> Result<()> {
+        Ok(())
+    }
+
+    /// Rail visibility toggles (menu order page).
+    fn nav_show_console(&self) -> bool {
+        true
+    }
+    fn set_nav_show_console(&self, _show: bool) -> Result<()> {
+        Ok(())
+    }
+    fn nav_show_models(&self) -> bool {
+        true
+    }
+    fn set_nav_show_models(&self, _show: bool) -> Result<()> {
+        Ok(())
+    }
+    fn nav_show_prompts(&self) -> bool {
+        true
+    }
+    fn set_nav_show_prompts(&self, _show: bool) -> Result<()> {
+        Ok(())
+    }
+    fn nav_show_agents(&self) -> bool {
+        true
+    }
+    fn set_nav_show_agents(&self, _show: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// New-session tool preset: `"all"` (no restriction) or `"allowlist"`.
     fn default_tools_preset(&self) -> String {
         "all".to_owned()
