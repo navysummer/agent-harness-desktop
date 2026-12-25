@@ -11,7 +11,9 @@ use ah_domain::KernelId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
-use crate::{AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, ProviderRow, RunRow};
+use crate::{
+    AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, ProviderRow, RunRow,
+};
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
@@ -35,6 +37,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_runs(app, state);
     wire_language(app, state);
     wire_project_switch(app, state);
+    wire_mcp(app, state);
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -1381,4 +1384,159 @@ fn wire_project_switch(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
+}
+
+// --------------------------------------------------------------------- mcp
+
+fn wire_mcp_add(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_add_mcp({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let name = app.get_mcp_name().trim().to_string();
+            let target = app.get_mcp_target().trim().to_string();
+            if name.is_empty() || target.is_empty() {
+                return;
+            }
+            let server = if target.starts_with("http://") || target.starts_with("https://") {
+                ah_domain::McpServer {
+                    name: name.clone(),
+                    command: None,
+                    args: Vec::new(),
+                    url: Some(target),
+                }
+            } else {
+                let mut parts = target.split_whitespace();
+                let command = parts.next().unwrap_or_default().to_owned();
+                let args = parts.map(str::to_owned).collect();
+                ah_domain::McpServer {
+                    name: name.clone(),
+                    command: Some(command),
+                    args,
+                    url: None,
+                }
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().add_mcp_server(&kernel, &server);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_mcp_name("".into());
+                            app.set_mcp_target("".into());
+                            app.set_mcp_status(
+                                state.text().msg_mcp_added.replace("{e}", &name).into(),
+                            );
+                            refresh_mcp(&app, &state);
+                        }
+                        Err(e) => app.set_mcp_status(
+                            state
+                                .text()
+                                .msg_mcp_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_mcp(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_mcp_status("".into());
+    refresh_mcp(app, state);
+    wire_mcp_add(app, state);
+    app.on_refresh_mcp({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let servers = state.kernel().mcp_servers(&kernel);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match servers {
+                        Ok(servers) => {
+                            let rows: Vec<McpRow> = servers
+                                .iter()
+                                .map(|srv| McpRow {
+                                    name: srv.name.clone().into(),
+                                    transport: srv.transport_label().into(),
+                                })
+                                .collect();
+                            app.set_mcp_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        }
+                        Err(e) => app.set_mcp_status(
+                            state
+                                .text()
+                                .msg_mcp_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+    app.on_remove_mcp({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |name| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let name = name.to_string();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let result = state.kernel().remove_mcp_server(&kernel, &name);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_mcp_status(
+                                state.text().msg_mcp_removed.replace("{e}", &name).into(),
+                            );
+                            refresh_mcp(&app, &state);
+                        }
+                        Err(e) => app.set_mcp_status(
+                            state
+                                .text()
+                                .msg_mcp_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn refresh_mcp(app: &AppWindow, state: &Arc<AppState>) {
+    let kernel = state.current_kernel();
+    match state.kernel().mcp_servers(&kernel) {
+        Ok(servers) => {
+            let rows: Vec<McpRow> = servers
+                .iter()
+                .map(|srv| McpRow {
+                    name: srv.name.clone().into(),
+                    transport: srv.transport_label().into(),
+                })
+                .collect();
+            app.set_mcp_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+        }
+        Err(e) => app.set_mcp_status(
+            state
+                .text()
+                .msg_mcp_failed
+                .replace("{e}", &e.to_string())
+                .into(),
+        ),
+    }
 }

@@ -29,6 +29,12 @@ pub struct UiTexts {
     pub btn_preview: &'static str,
     pub btn_switch: &'static str,
     pub ph_project: &'static str,
+    pub ph_mcp_name: &'static str,
+    pub ph_mcp_target: &'static str,
+    pub btn_add: &'static str,
+    pub msg_mcp_added: &'static str,
+    pub msg_mcp_removed: &'static str,
+    pub msg_mcp_failed: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -111,6 +117,12 @@ const ZH: UiTexts = UiTexts {
     btn_preview: "预览",
     btn_switch: "切换",
     ph_project: "项目目录路径",
+    ph_mcp_name: "名称",
+    ph_mcp_target: "命令或 URL",
+    btn_add: "添加",
+    msg_mcp_added: "已添加 {e}",
+    msg_mcp_removed: "已删除 {e}",
+    msg_mcp_failed: "MCP 操作失败：{e}",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -193,6 +205,12 @@ const EN: UiTexts = UiTexts {
     btn_preview: "Preview",
     btn_switch: "Switch",
     ph_project: "Project directory path",
+    ph_mcp_name: "Name",
+    ph_mcp_target: "Command or URL",
+    btn_add: "Add",
+    msg_mcp_added: "Added {e}",
+    msg_mcp_removed: "Removed {e}",
+    msg_mcp_failed: "MCP operation failed: {e}",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -285,6 +303,9 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_preview(t.btn_preview.into());
     global.set_btn_switch(t.btn_switch.into());
     global.set_ph_project(t.ph_project.into());
+    global.set_ph_mcp_name(t.ph_mcp_name.into());
+    global.set_ph_mcp_target(t.ph_mcp_target.into());
+    global.set_btn_add(t.btn_add.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

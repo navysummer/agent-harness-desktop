@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use ah_domain::{KernelDetection, KernelId, ProviderProfile, Result, SessionSummary};
+use ah_domain::{KernelDetection, KernelId, McpServer, ProviderProfile, Result, SessionSummary};
 
 use crate::session::KernelSession;
 
@@ -60,4 +60,22 @@ pub trait KernelAdapter: Send + Sync {
 
     /// Lists this kernel's persisted sessions for `cwd`, newest first.
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>>;
+
+    /// MCP servers configured in this kernel's global config (P1.5).
+    fn mcp_servers(&self) -> Result<Vec<McpServer>> {
+        Ok(Vec::new())
+    }
+
+    /// Adds or replaces one MCP server in the kernel's global config
+    /// (atomic + backup; unrelated keys preserved).
+    fn add_mcp_server(&self, server: &McpServer) -> Result<()> {
+        let _ = server;
+        Ok(())
+    }
+
+    /// Removes one MCP server from the kernel's global config.
+    fn remove_mcp_server(&self, name: &str) -> Result<()> {
+        let _ = name;
+        Ok(())
+    }
 }

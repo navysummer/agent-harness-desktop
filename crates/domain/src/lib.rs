@@ -4,6 +4,7 @@ pub mod error;
 pub mod fs;
 pub mod git;
 pub mod kernel;
+pub mod mcp;
 pub mod provider;
 pub mod run;
 
@@ -13,5 +14,6 @@ pub use git::{CommitInfo, GitChange};
 pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };
+pub use mcp::McpServer;
 pub use provider::{KernelProviders, ProviderProfile};
 pub use run::{RunRecord, RunStatus};

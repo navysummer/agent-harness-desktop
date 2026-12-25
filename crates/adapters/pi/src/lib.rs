@@ -143,6 +143,18 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::activate_existing(&self.agent_dir, provider_key, model)
     }
 
+    fn mcp_servers(&self) -> Result<Vec<ah_domain::McpServer>> {
+        config_writer::read_mcp_servers(&self.agent_dir)
+    }
+
+    fn add_mcp_server(&self, server: &ah_domain::McpServer) -> Result<()> {
+        config_writer::write_mcp_server(&self.agent_dir, server)
+    }
+
+    fn remove_mcp_server(&self, name: &str) -> Result<()> {
+        config_writer::remove_mcp_server(&self.agent_dir, name)
+    }
+
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>> {
         Ok(sessions::list_sessions(&self.agent_dir, cwd))
     }

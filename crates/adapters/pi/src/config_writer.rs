@@ -292,6 +292,95 @@ fn native_key_expr(entry: &serde_json::Value) -> String {
         .to_owned()
 }
 
+/// Reads `mcpServers` from the kernel's global `mcp.json`.
+pub fn read_mcp_servers(agent_dir: &std::path::Path) -> Result<Vec<ah_domain::McpServer>> {
+    let path = agent_dir.join("mcp.json");
+    let Some(bytes) = ah_infra::read_optional(&path).map_err(|e| read_io(&e))? else {
+        return Ok(Vec::new());
+    };
+    let root: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+    let Some(servers) = root.get("mcpServers").and_then(|m| m.as_object()) else {
+        return Ok(Vec::new());
+    };
+    Ok(servers
+        .iter()
+        .map(|(name, entry)| ah_domain::McpServer {
+            name: name.clone(),
+            command: entry
+                .get("command")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
+            args: entry
+                .get("args")
+                .and_then(|v| v.as_array())
+                .map_or_else(Vec::new, |a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                }),
+            url: entry.get("url").and_then(|v| v.as_str()).map(str::to_owned),
+        })
+        .collect())
+}
+
+/// Adds or replaces one server under `mcpServers`, preserving every other
+/// key in the file (atomic + backup).
+pub fn write_mcp_server(agent_dir: &std::path::Path, server: &ah_domain::McpServer) -> Result<()> {
+    server.validate().map_err(Error::InvalidProfile)?;
+    let path = agent_dir.join("mcp.json");
+    let raw = ah_infra::read_optional(&path).map_err(|e| read_io(&e))?;
+    let mut root: serde_json::Value = match raw {
+        Some(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
+        None => serde_json::json!({}),
+    };
+    let servers = root
+        .as_object_mut()
+        .ok_or_else(|| {
+            Error::InvalidProfile(format!("{}: expected a JSON object", path.display()))
+        })?
+        .entry("mcpServers")
+        .or_insert_with(|| serde_json::json!({}));
+    let servers = servers
+        .as_object_mut()
+        .ok_or_else(|| Error::InvalidProfile("`mcpServers` must be an object".into()))?;
+    let mut entry = serde_json::json!({});
+    if let Some(url) = &server.url {
+        entry["url"] = serde_json::Value::String(url.clone());
+    }
+    if let Some(command) = &server.command {
+        entry["command"] = serde_json::Value::String(command.clone());
+        entry["args"] = serde_json::json!(server.args);
+    }
+    servers.insert(server.name.clone(), entry);
+    let bytes = serde_json::to_vec_pretty(&root)
+        .map_err(|e| Error::Storage(format!("serializing mcp.json: {e}")))?;
+    ah_infra::atomic_write_with_backup(&path, &bytes)
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+/// Removes one server from `mcpServers`; unknown names are a no-op.
+pub fn remove_mcp_server(agent_dir: &std::path::Path, name: &str) -> Result<()> {
+    let path = agent_dir.join("mcp.json");
+    let Some(bytes) = ah_infra::read_optional(&path).map_err(|e| read_io(&e))? else {
+        return Ok(());
+    };
+    let mut root: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+    if let Some(servers) = root.get_mut("mcpServers").and_then(|m| m.as_object_mut()) {
+        servers.remove(name);
+    }
+    let bytes = serde_json::to_vec_pretty(&root)
+        .map_err(|e| Error::Storage(format!("serializing mcp.json: {e}")))?;
+    ah_infra::atomic_write_with_backup(&path, &bytes)
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+fn read_io(e: &std::io::Error) -> Error {
+    Error::Storage(format!("io: {e}"))
+}
+
 pub fn read_providers(agent_dir: &std::path::Path) -> Vec<ProviderProfile> {
     let models_path = agent_dir.join("models.json");
     let settings_path = agent_dir.join("settings.json");
@@ -431,6 +520,70 @@ mod native_tests {
         assert_eq!(read_providers(dir.path()).len(), 0);
         std::fs::write(dir.path().join("models.json"), b"not json").expect("seed");
         assert_eq!(read_providers(dir.path()).len(), 0);
+    }
+
+    #[test]
+    fn mcp_roundtrip_preserves_unrelated_keys() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("mcp.json"),
+            br#"{"mcpServers":{"old":{"command":"run","args":["a"]}},"otherKey":1}"#,
+        )
+        .expect("seed");
+
+        let servers = read_mcp_servers(dir.path()).expect("read");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "old");
+        assert_eq!(servers[0].command.as_deref(), Some("run"));
+        assert_eq!(servers[0].args, vec!["a".to_owned()]);
+
+        write_mcp_server(
+            dir.path(),
+            &ah_domain::McpServer {
+                name: "http-one".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://example.com/mcp".into()),
+            },
+        )
+        .expect("add url server");
+        write_mcp_server(
+            dir.path(),
+            &ah_domain::McpServer {
+                name: "old".into(),
+                command: Some("run2".into()),
+                args: vec![],
+                url: None,
+            },
+        )
+        .expect("replace stdio server");
+
+        let servers = read_mcp_servers(dir.path()).expect("read back");
+        assert_eq!(servers.len(), 2);
+        let old = servers.iter().find(|s| s.name == "old").expect("old");
+        assert_eq!(old.command.as_deref(), Some("run2"), "replaced in place");
+        let root: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("mcp.json")).expect("read"))
+                .expect("json");
+        assert_eq!(root["otherKey"], 1, "unrelated key preserved");
+
+        remove_mcp_server(dir.path(), "http-one").expect("remove");
+        let servers = read_mcp_servers(dir.path()).expect("read back");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "old");
+    }
+
+    #[test]
+    fn mcp_rejects_entries_without_transport() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bad = ah_domain::McpServer {
+            name: "broken".into(),
+            command: None,
+            args: vec![],
+            url: None,
+        };
+        assert!(write_mcp_server(dir.path(), &bad).is_err());
+        assert!(!dir.path().join("mcp.json").exists(), "nothing written");
     }
 
     #[test]

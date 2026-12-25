@@ -283,3 +283,35 @@ impl KernelService {
         }
     }
 }
+
+impl KernelService {
+    /// MCP servers configured in the kernel's global config (P1.5).
+    pub fn mcp_servers(&self, kernel: &KernelId) -> Result<Vec<ah_domain::McpServer>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .mcp_servers()
+    }
+
+    /// Adds or replaces one MCP server in the kernel's global config.
+    pub fn add_mcp_server(&self, kernel: &KernelId, server: &ah_domain::McpServer) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .add_mcp_server(server)
+    }
+
+    /// Removes one MCP server from the kernel's global config.
+    pub fn remove_mcp_server(&self, kernel: &KernelId, name: &str) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .remove_mcp_server(name)
+    }
+}

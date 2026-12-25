@@ -44,6 +44,9 @@ export global Texts {
     in-out property <string> btn-preview: "预览";
     in-out property <string> btn-switch: "切换";
     in-out property <string> ph-project: "项目目录路径";
+    in-out property <string> ph-mcp-name: "名称";
+    in-out property <string> ph-mcp-target: "命令或 URL";
+    in-out property <string> btn-add: "添加";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -89,6 +92,11 @@ export struct CodeLine {
 export struct DiffRow {
     line: string,
     kind: string,
+}
+
+export struct McpRow {
+    name: string,
+    transport: string,
 }
 
 export struct RunRow {
@@ -234,6 +242,15 @@ export component AppWindow inherits Window {
     // Project
     in-out property <string> project-input;
     callback switch-project(string);
+
+    // MCP
+    in-out property <[McpRow]> mcp-rows;
+    in-out property <string> mcp-name;
+    in-out property <string> mcp-target;
+    in-out property <string> mcp-status;
+    callback refresh-mcp();
+    callback add-mcp();
+    callback remove-mcp(string);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -766,7 +783,6 @@ export component AppWindow inherits Window {
                                     border-width: 1px;
                                     border-color: Theme.border;
                                     Flickable {
-                                        padding: 8px;
                                         Text {
                                             text: root.run-detail == "" ? "点击一条运行查看详情" : root.run-detail;
                                             font-size: Theme.font-small;
@@ -973,6 +989,73 @@ export component AppWindow inherits Window {
                                         clicked => { root.add-provider(); }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // ---- MCP column ----
+                    Rectangle {
+                        width: 360px;
+                        background: Theme.panel-raised;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "MCP";
+                                font-size: Theme.font-body;
+                                font-weight: 600;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: root.mcp-status;
+                                font-size: Theme.font-small;
+                                color: Theme.text-dim;
+                                overflow: elide;
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for mcp in root.mcp-rows: Rectangle {
+                                    height: 34px;
+                                    border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: mcp.name;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            width: 110px;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: mcp.transport;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        RowButton {
+                                            label: Texts.btn-delete;
+                                            primary: false;
+                                            clicked => { root.remove-mcp(mcp.name); }
+                                        }
+                                    }
+                                }
+                            }
+                            LineEdit { text <=> root.mcp-name; placeholder-text: Texts.ph-mcp-name; }
+                            LineEdit { text <=> root.mcp-target; placeholder-text: Texts.ph-mcp-target; }
+                            RowButton {
+                                label: Texts.btn-add;
+                                primary: true;
+                                clicked => { root.add-mcp(); }
                             }
                         }
                     }
