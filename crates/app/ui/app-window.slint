@@ -754,7 +754,7 @@ export component AppWindow inherits Window {
                 background: Theme.background;
 
                 VerticalLayout {
-                    padding: root.current-page == "sessions" ? 12px : 24px;
+                    padding: root.current-page == "sessions" || root.current-page == "console" ? 12px : 24px;
                     spacing: 12px;
 
                     if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models" && root.current-page != "settings": Text {
@@ -775,7 +775,7 @@ export component AppWindow inherits Window {
 
                     if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models" && root.current-page != "settings": Rectangle { height: 1px; background: Theme.border; }
 
-                    if root.current-page == "sessions": HorizontalLayout {
+                    if root.current-page == "sessions" || root.current-page == "console": HorizontalLayout {
                         spacing: 12px;
                         vertical-stretch: 1;
 
@@ -1004,9 +1004,605 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                    if root.current-page == "console": Rectangle {
+                        horizontal-stretch: 1;
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            spacing: 0;
+
+                            // Title row
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 12px;
+                                padding-bottom: 12px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                horizontal-stretch: 1;
+                                        width: 10px; height: 10px;
+                                        border-radius: 5px;
+                                        background: root.chat-running ? Theme.warning : Theme.text-dim;
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 1px;
+                                    horizontal-stretch: 1;
+                                    Text { text: Texts.page-console-title; font-family: Theme.title-font; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-console-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                }
+                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-runs(); } }
+                            }
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Tab strip (scrolls when the sidebar narrows the card)
+                            Flickable {
+                                content-width: root.console-tabs.length * 46px + 24px;
+                                content-height: parent.height;
+                                HorizontalLayout {
+                                    x: 0;
+                                    width: root.console-tabs.length * 46px + 24px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    spacing: 2px;
+                                    for label[i] in root.console-tabs: ConsoleTab {
+                                        label: label;
+                                        active: root.console-tab-index == i;
+                                        clicked => { root.console-tab-index = i; }
+                                    }
+                                }
+                            }
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Plugins (placeholder)
+                            if root.console-tab-index == 0: VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            // Overview
+                            if root.console-tab-index == 1: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    alignment: start;
+                                    if root.chat-running == false && root.run-rows.length == 0: VerticalLayout {
+                                        padding-top: 60px;
+                                        spacing: 8px;
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Path {
+                                                width: 40px;
+                                                height: 22px;
+                                                viewbox-width: 40;
+                                                viewbox-height: 22;
+                                                commands: "M 0 11 H 13 L 18 3 L 24 19 L 29 11 H 40";
+                                                stroke: Theme.text-dim;
+                                                stroke-width: 2px;
+                                                fill: transparent;
+                                            }
+                                        }
+                                        Text { text: Texts.console-unavailable; font-size: Theme.font-body; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
+                                        Text { text: Texts.console-unavailable-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: center; }
+                                    }
+                                    Text {
+                                        text: root.console-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Runs
+                            if root.console-tab-index == 2: ListView {
+                                vertical-stretch: 1;
+                                for run in root.run-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: run.started;
+                                            color: Theme.text-dim;
+                                            font-size: Theme.font-small;
+                                            width: 160px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: run.status;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            width: 90px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: run.detail;
+                                            color: Theme.text-dim;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.show-run-detail(run.index);
+                                            root.console-tab-index = 2;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Run detail
+                            if root.console-tab-index == 3: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { horizontal-stretch: 1; }
+                                    RowButton {
+                                        label: Texts.btn-replay;
+                                        primary: false;
+                                        enabled: root.run-detail-index >= 0;
+                                        clicked => { root.replay-run(); }
+                                    }
+                                }
+                                Flickable {
+                                    vertical-stretch: 1;
+                                    Text {
+                                        text: root.run-detail;
+                                        color: Theme.text;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Run tree (runs grouped by project)
+                            if root.console-tab-index == 4: ListView {
+                                vertical-stretch: 1;
+                                for entry in root.run-tree: Rectangle {
+                                    height: 30px;
+                                    HorizontalLayout {
+                                        padding-left: entry.is-project ? 12px : 28px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: entry.label;
+                                            font-size: Theme.font-small;
+                                            font-weight: entry.is-project ? 700 : 400;
+                                            color: entry.is-project ? Theme.text : Theme.text-dim;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            TouchArea {
+                                                mouse-cursor: entry.is-project ? default : pointer;
+                                                clicked => {
+                                                    if (!entry.is-project) {
+                                                        root.show-run-detail(entry.index);
+                                                        root.console-tab-index = 2;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Run compare
+                            if root.console-tab-index == 5: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: "A";
+                                        font-size: Theme.font-small;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    ComboBox {
+                                        min-width: 220px;
+                                        model: root.compare-options;
+                                        current-index <=> root.compare-a-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-compare-a(root.compare-a-index); }
+                                    }
+                                    Text {
+                                        text: "B";
+                                        font-size: Theme.font-small;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    ComboBox {
+                                        min-width: 220px;
+                                        model: root.compare-options;
+                                        current-index <=> root.compare-b-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-compare-b(root.compare-b-index); }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    vertical-stretch: 1;
+                                    Flickable {
+                                        horizontal-stretch: 1;
+                                        VerticalLayout {
+                                            Text {
+                                                text: root.compare-a;
+                                                color: Theme.text;
+                                                font-size: Theme.font-small;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: top;
+                                            }
+                                        }
+                                    }
+                                    Flickable {
+                                        horizontal-stretch: 1;
+                                        VerticalLayout {
+                                            Text {
+                                                text: root.compare-b;
+                                                color: Theme.text;
+                                                font-size: Theme.font-small;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: top;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Waterfall
+                            if root.console-tab-index == 7: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.label-waterfall-run; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                    ComboBox {
+                                        min-width: 260px;
+                                        model: root.compare-options;
+                                        current-index <=> root.waterfall-run-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-waterfall-run(root.waterfall-run-index); }
+                                    }
+                                }
+
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for span in root.tool-span-rows: Rectangle {
+                                        height: 30px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 8px;
+                                            Text {
+                                                text: span.label;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text;
+                                                width: 180px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                bar := Rectangle {
+                                                    x: span.offset-percent * (parent.width - 20px) / 100;
+                                                    width: Math.max(6px, span.span-percent * (parent.width - 20px) / 100);
+                                                    height: 12px;
+                                                    border-radius: 6px;
+                                                    background: span.ok ? Theme.accent : Theme.danger;
+                                                    y: (parent.height - 12px) / 2;
+                                                }
+                                            }
+                                            Text {
+                                                text: span.ok ? "✓" : "✗";
+                                                font-size: Theme.font-small;
+                                                color: span.ok ? Theme.success : Theme.danger;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Timeline
+                            if root.console-tab-index == 6: ListView {
+                                vertical-stretch: 1;
+                                for item in root.timeline-rows: Rectangle {
+                                    height: 30px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: item.label;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            width: 170px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                horizontal-stretch: 1;
+                                                height: 10px;
+                                                border-radius: 5px;
+                                                background: item.status == "失败" ? Theme.danger : item.status == "运行中" ? Theme.warning : Theme.accent;
+                                                width: Math.max(4px, item.fraction * (root.width - 320px) / 100);
+                                            }
+                                        }
+                                        Text {
+                                            text: item.status;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Checkpoints
+                            if root.console-tab-index == 10: ListView {
+                                vertical-stretch: 1;
+                                for checkpoint in root.checkpoint-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: checkpoint.label;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        RowButton {
+                                            label: Texts.checkpoints-restore;
+                                            primary: false;
+                                            clicked => { root.restore-checkpoint(checkpoint.index); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Context
+                            // Evals (placeholder)
+                            if root.console-tab-index == 12: VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            if root.console-tab-index == 15: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.context-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Diagnostics
+                            if root.console-tab-index == 13: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.diagnostics-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Project
+                            if root.console-tab-index == 14: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.project-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Artifacts
+                            if root.console-tab-index == 8: ListView {
+                                vertical-stretch: 1;
+                                for artifact in root.artifact-rows: Rectangle {
+                                    height: 32px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: artifact.kind;
+                                            font-size: Theme.font-small;
+                                            font-weight: 600;
+                                            color: Theme.accent;
+                                            width: 70px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: artifact.path;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-artifact(artifact.path); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Policy
+                            if root.console-tab-index == 9: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.policy-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Restore (checkpoint restore view)
+                            if root.console-tab-index == 11: ListView {
+                                vertical-stretch: 1;
+                                for checkpoint in root.checkpoint-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: checkpoint.label;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        RowButton {
+                                            label: Texts.checkpoints-restore;
+                                            primary: false;
+                                            clicked => { root.restore-checkpoint(checkpoint.index); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Sessions
+                            if root.console-tab-index == 17: ListView {
+                                vertical-stretch: 1;
+                                for entry in root.session-tree: Rectangle {
+                                    height: 28px;
+                                    HorizontalLayout {
+                                        padding-left: entry.is-project ? 12px : 26px;
+                                        padding-right: 12px;
+                                        Text {
+                                            text: entry.label;
+                                            font-size: Theme.font-small;
+                                            font-weight: entry.is-project ? 700 : 400;
+                                            color: entry.is-project ? Theme.text : Theme.text-dim;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tools allowlist (read-only view)
+                            if root.console-tab-index == 16: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.tools-allowlist;
+                                        color: Theme.text;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Stats
+                            if root.console-tab-index == 18: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.console-stats;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Not implemented tabs
+                            if root.console-tab-index == 7 || root.console-tab-index == 8: Rectangle {
+                                vertical-stretch: 1;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-body;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
 
                         // ---- Chat panel (open on the background like the reference) ----
-                        Rectangle {
+                        if root.current-page == "sessions": Rectangle {
                             background: root.glow-app ? Theme.panel : transparent;
                             border-radius: 16px;
                             border-width: root.glow-app ? 2px : 0px;
@@ -2009,592 +2605,6 @@ export component AppWindow inherits Window {
                     }
 
 
-                    if root.current-page == "console": Rectangle {
-                        background: Theme.panel;
-                        border-radius: Theme.radius;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        vertical-stretch: 1;
-
-                        VerticalLayout {
-                            spacing: 0;
-
-                            // Title row
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                padding-top: 12px;
-                                padding-bottom: 12px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Rectangle {
-                                        width: 10px; height: 10px;
-                                        border-radius: 5px;
-                                        background: root.chat-running ? Theme.warning : Theme.text-dim;
-                                    }
-                                }
-                                VerticalLayout {
-                                    spacing: 1px;
-                                    horizontal-stretch: 1;
-                                    Text { text: Texts.page-console-title; font-family: Theme.title-font; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
-                                    Text { text: Texts.page-console-sub; font-size: Theme.font-small; color: Theme.text-dim; }
-                                }
-                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-runs(); } }
-                            }
-                            Rectangle { height: 1px; background: Theme.border; }
-
-                            // Tab strip
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                padding-top: 10px;
-                                padding-bottom: 10px;
-                                spacing: 2px;
-                                for label[i] in root.console-tabs: ConsoleTab {
-                                    label: label;
-                                    active: root.console-tab-index == i;
-                                    clicked => { root.console-tab-index = i; }
-                                }
-                            }
-                            Rectangle { height: 1px; background: Theme.border; }
-
-                            // Plugins (placeholder)
-                            if root.console-tab-index == 0: VerticalLayout {
-                                padding: 12px;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-small;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            // Overview
-                            if root.console-tab-index == 1: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    alignment: start;
-                                    if root.chat-running == false && root.run-rows.length == 0: VerticalLayout {
-                                        padding-top: 60px;
-                                        spacing: 8px;
-                                        alignment: center;
-                                        HorizontalLayout {
-                                            alignment: center;
-                                            Path {
-                                                width: 40px;
-                                                height: 22px;
-                                                viewbox-width: 40;
-                                                viewbox-height: 22;
-                                                commands: "M 0 11 H 13 L 18 3 L 24 19 L 29 11 H 40";
-                                                stroke: Theme.text-dim;
-                                                stroke-width: 2px;
-                                                fill: transparent;
-                                            }
-                                        }
-                                        Text { text: Texts.console-unavailable; font-size: Theme.font-body; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
-                                        Text { text: Texts.console-unavailable-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: center; }
-                                    }
-                                    Text {
-                                        text: root.console-overview;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Runs
-                            if root.console-tab-index == 2: ListView {
-                                vertical-stretch: 1;
-                                for run in root.run-rows: Rectangle {
-                                    height: 34px;
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: run.started;
-                                            color: Theme.text-dim;
-                                            font-size: Theme.font-small;
-                                            width: 160px;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
-                                        Text {
-                                            text: run.status;
-                                            color: Theme.text;
-                                            font-size: Theme.font-small;
-                                            width: 90px;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
-                                        Text {
-                                            text: run.detail;
-                                            color: Theme.text-dim;
-                                            font-size: Theme.font-small;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                        }
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.show-run-detail(run.index);
-                                            root.console-tab-index = 2;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Run detail
-                            if root.console-tab-index == 3: VerticalLayout {
-                                padding: 12px;
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Rectangle { horizontal-stretch: 1; }
-                                    RowButton {
-                                        label: Texts.btn-replay;
-                                        primary: false;
-                                        enabled: root.run-detail-index >= 0;
-                                        clicked => { root.replay-run(); }
-                                    }
-                                }
-                                Flickable {
-                                    vertical-stretch: 1;
-                                    Text {
-                                        text: root.run-detail;
-                                        color: Theme.text;
-                                        font-size: Theme.font-small;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Run tree (runs grouped by project)
-                            if root.console-tab-index == 4: ListView {
-                                vertical-stretch: 1;
-                                for entry in root.run-tree: Rectangle {
-                                    height: 30px;
-                                    HorizontalLayout {
-                                        padding-left: entry.is-project ? 12px : 28px;
-                                        padding-right: 12px;
-                                        Text {
-                                            text: entry.label;
-                                            font-size: Theme.font-small;
-                                            font-weight: entry.is-project ? 700 : 400;
-                                            color: entry.is-project ? Theme.text : Theme.text-dim;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                            TouchArea {
-                                                mouse-cursor: entry.is-project ? default : pointer;
-                                                clicked => {
-                                                    if (!entry.is-project) {
-                                                        root.show-run-detail(entry.index);
-                                                        root.console-tab-index = 2;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Run compare
-                            if root.console-tab-index == 5: VerticalLayout {
-                                padding: 12px;
-                                spacing: 8px;
-
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text {
-                                        text: "A";
-                                        font-size: Theme.font-small;
-                                        font-weight: 700;
-                                        color: Theme.text;
-                                        vertical-alignment: center;
-                                    }
-                                    ComboBox {
-                                        min-width: 220px;
-                                        model: root.compare-options;
-                                        current-index <=> root.compare-a-index;
-                                        enabled: root.compare-options.length > 0;
-                                        selected => { root.pick-compare-a(root.compare-a-index); }
-                                    }
-                                    Text {
-                                        text: "B";
-                                        font-size: Theme.font-small;
-                                        font-weight: 700;
-                                        color: Theme.text;
-                                        vertical-alignment: center;
-                                    }
-                                    ComboBox {
-                                        min-width: 220px;
-                                        model: root.compare-options;
-                                        current-index <=> root.compare-b-index;
-                                        enabled: root.compare-options.length > 0;
-                                        selected => { root.pick-compare-b(root.compare-b-index); }
-                                    }
-                                }
-
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    vertical-stretch: 1;
-                                    Flickable {
-                                        horizontal-stretch: 1;
-                                        VerticalLayout {
-                                            Text {
-                                                text: root.compare-a;
-                                                color: Theme.text;
-                                                font-size: Theme.font-small;
-                                                wrap: word-wrap;
-                                                horizontal-stretch: 1;
-                                                vertical-alignment: top;
-                                            }
-                                        }
-                                    }
-                                    Flickable {
-                                        horizontal-stretch: 1;
-                                        VerticalLayout {
-                                            Text {
-                                                text: root.compare-b;
-                                                color: Theme.text;
-                                                font-size: Theme.font-small;
-                                                wrap: word-wrap;
-                                                horizontal-stretch: 1;
-                                                vertical-alignment: top;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Waterfall
-                            if root.console-tab-index == 7: VerticalLayout {
-                                padding: 12px;
-                                spacing: 8px;
-
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-waterfall-run; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                    ComboBox {
-                                        min-width: 260px;
-                                        model: root.compare-options;
-                                        current-index <=> root.waterfall-run-index;
-                                        enabled: root.compare-options.length > 0;
-                                        selected => { root.pick-waterfall-run(root.waterfall-run-index); }
-                                    }
-                                }
-
-                                ListView {
-                                    vertical-stretch: 1;
-                                    for span in root.tool-span-rows: Rectangle {
-                                        height: 30px;
-                                        HorizontalLayout {
-                                            padding-left: 12px;
-                                            padding-right: 12px;
-                                            spacing: 8px;
-                                            Text {
-                                                text: span.label;
-                                                font-size: Theme.font-small;
-                                                color: Theme.text;
-                                                width: 180px;
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                            }
-                                            Rectangle {
-                                                horizontal-stretch: 1;
-                                                bar := Rectangle {
-                                                    x: span.offset-percent * (parent.width - 20px) / 100;
-                                                    width: Math.max(6px, span.span-percent * (parent.width - 20px) / 100);
-                                                    height: 12px;
-                                                    border-radius: 6px;
-                                                    background: span.ok ? Theme.accent : Theme.danger;
-                                                    y: (parent.height - 12px) / 2;
-                                                }
-                                            }
-                                            Text {
-                                                text: span.ok ? "✓" : "✗";
-                                                font-size: Theme.font-small;
-                                                color: span.ok ? Theme.success : Theme.danger;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Timeline
-                            if root.console-tab-index == 6: ListView {
-                                vertical-stretch: 1;
-                                for item in root.timeline-rows: Rectangle {
-                                    height: 30px;
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: item.label;
-                                            font-size: Theme.font-small;
-                                            color: Theme.text-dim;
-                                            width: 170px;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
-                                        VerticalLayout {
-                                            alignment: center;
-                                            Rectangle {
-                                                height: 10px;
-                                                border-radius: 5px;
-                                                background: item.status == "失败" ? Theme.danger : item.status == "运行中" ? Theme.warning : Theme.accent;
-                                                width: Math.max(4px, item.fraction * (root.width - 320px) / 100);
-                                            }
-                                        }
-                                        Text {
-                                            text: item.status;
-                                            font-size: Theme.font-small;
-                                            color: Theme.text;
-                                            vertical-alignment: center;
-                                            horizontal-stretch: 1;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Checkpoints
-                            if root.console-tab-index == 10: ListView {
-                                vertical-stretch: 1;
-                                for checkpoint in root.checkpoint-rows: Rectangle {
-                                    height: 34px;
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: checkpoint.label;
-                                            color: Theme.text;
-                                            font-size: Theme.font-small;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                        }
-                                        RowButton {
-                                            label: Texts.checkpoints-restore;
-                                            primary: false;
-                                            clicked => { root.restore-checkpoint(checkpoint.index); }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Context
-                            // Evals (placeholder)
-                            if root.console-tab-index == 12: VerticalLayout {
-                                padding: 12px;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-small;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            if root.console-tab-index == 15: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.context-overview;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Diagnostics
-                            if root.console-tab-index == 13: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.diagnostics-overview;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Project
-                            if root.console-tab-index == 14: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.project-overview;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Artifacts
-                            if root.console-tab-index == 8: ListView {
-                                vertical-stretch: 1;
-                                for artifact in root.artifact-rows: Rectangle {
-                                    height: 32px;
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: artifact.kind;
-                                            font-size: Theme.font-small;
-                                            font-weight: 600;
-                                            color: Theme.accent;
-                                            width: 70px;
-                                            vertical-alignment: center;
-                                        }
-                                        Text {
-                                            text: artifact.path;
-                                            font-size: Theme.font-small;
-                                            color: Theme.text;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                            TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => { root.open-artifact(artifact.path); }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Policy
-                            if root.console-tab-index == 9: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.policy-overview;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Restore (checkpoint restore view)
-                            if root.console-tab-index == 11: ListView {
-                                vertical-stretch: 1;
-                                for checkpoint in root.checkpoint-rows: Rectangle {
-                                    height: 34px;
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 12px;
-                                        spacing: 8px;
-                                        Text {
-                                            text: checkpoint.label;
-                                            color: Theme.text;
-                                            font-size: Theme.font-small;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                        }
-                                        RowButton {
-                                            label: Texts.checkpoints-restore;
-                                            primary: false;
-                                            clicked => { root.restore-checkpoint(checkpoint.index); }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Sessions
-                            if root.console-tab-index == 17: ListView {
-                                vertical-stretch: 1;
-                                for entry in root.session-tree: Rectangle {
-                                    height: 28px;
-                                    HorizontalLayout {
-                                        padding-left: entry.is-project ? 12px : 26px;
-                                        padding-right: 12px;
-                                        Text {
-                                            text: entry.label;
-                                            font-size: Theme.font-small;
-                                            font-weight: entry.is-project ? 700 : 400;
-                                            color: entry.is-project ? Theme.text : Theme.text-dim;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Tools allowlist (read-only view)
-                            if root.console-tab-index == 16: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.tools-allowlist;
-                                        color: Theme.text;
-                                        font-size: Theme.font-small;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Stats
-                            if root.console-tab-index == 18: Flickable {
-                                vertical-stretch: 1;
-                                VerticalLayout {
-                                    padding: 12px;
-                                    Text {
-                                        text: root.console-stats;
-                                        color: Theme.text;
-                                        font-size: Theme.font-body;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                        vertical-alignment: top;
-                                    }
-                                }
-                            }
-
-                            // Not implemented tabs
-                            if root.console-tab-index == 7 || root.console-tab-index == 8: Rectangle {
-                                vertical-stretch: 1;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-body;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-                    }
 
                     if root.current-page == "prompts": HorizontalLayout {
                         spacing: 12px;
