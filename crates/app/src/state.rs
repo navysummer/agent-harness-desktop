@@ -116,6 +116,11 @@ impl AppState {
         &self.settings
     }
 
+    /// Persists the opened project across runs.
+    pub fn remember_project(&self, dir: &std::path::Path) {
+        let _ = self.settings.set_last_project(&dir.to_string_lossy());
+    }
+
     #[must_use]
     pub fn budget_usd(&self) -> f64 {
         self.settings.budget_usd()

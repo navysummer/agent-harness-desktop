@@ -47,7 +47,20 @@ fn main() {
     let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
     let kernel_service = Arc::new(KernelService::new(registry, providers, secrets, probe));
 
-    let project = project_dir();
+    let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
+        ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
+    );
+    // Remember the last opened project (plan §2.1 item 10); AH_PROJECT_DIR
+    // still wins so tests and scripted runs stay deterministic.
+    let project = std::env::var_os("AH_PROJECT_DIR")
+        .map_or_else(
+            || {
+                let remembered = std::path::PathBuf::from(settings_store.last_project());
+                (remembered.is_dir()).then_some(remembered)
+            },
+            |dir| Some(std::path::PathBuf::from(dir)),
+        )
+        .unwrap_or_else(project_dir);
     let files = Arc::new(FileService::new(
         Arc::new(LocalFileStore::new()),
         project.clone(),
@@ -59,9 +72,6 @@ fn main() {
     let checkpoints = Arc::new(CheckpointService::new(Arc::new(
         ah_infra::JsonCheckpointStore::new(config_root().join("checkpoints")),
     )));
-    let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
-        ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
-    );
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,

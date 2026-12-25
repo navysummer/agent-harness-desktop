@@ -16,6 +16,14 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Directory the app opened in its last run; empty means none.
+    fn last_project(&self) -> String {
+        String::new()
+    }
+    fn set_last_project(&self, _dir: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Per-session spend ceiling in USD; `0.0` disables the limit.
     fn budget_usd(&self) -> f64 {
         0.0

@@ -1610,6 +1610,7 @@ fn wire_project_switch(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match switched {
                         Ok(dir) => {
+                            state.remember_project(&dir);
                             app.set_project_dir(dir.display().to_string().into());
                             app.set_current_dir(dir.display().to_string().into());
                             app.set_file_rows(ModelRc::default());

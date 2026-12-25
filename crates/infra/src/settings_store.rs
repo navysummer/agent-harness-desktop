@@ -18,6 +18,8 @@ struct Settings {
     #[serde(default)]
     my_name: String,
     #[serde(default)]
+    last_project: String,
+    #[serde(default)]
     assistant_name: String,
     #[serde(default = "default_true")]
     dark_theme: bool,
@@ -34,6 +36,7 @@ impl Default for Settings {
             tools_allowlist: String::new(),
             budget_usd: 0.0,
             my_name: String::new(),
+            last_project: String::new(),
             assistant_name: String::new(),
             dark_theme: true,
         }
@@ -79,6 +82,16 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_language(&self, language: &str) -> Result<()> {
         let mut settings = self.read();
         language.clone_into(&mut settings.language);
+        self.write(&settings)
+    }
+
+    fn last_project(&self) -> String {
+        self.read().last_project
+    }
+
+    fn set_last_project(&self, dir: &str) -> Result<()> {
+        let mut settings = self.read();
+        dir.to_owned().clone_into(&mut settings.last_project);
         self.write(&settings)
     }
 
@@ -160,5 +173,8 @@ fn language_round_trips() {
     store.set_my_name("我").unwrap();
     assert_eq!(store.my_name(), "我");
     assert_eq!(store.assistant_name(), "Pi");
+    assert_eq!(store.last_project(), "");
+    store.set_last_project("/tmp/demo").unwrap();
+    assert_eq!(store.last_project(), "/tmp/demo");
     let _ = std::fs::remove_dir_all(&dir);
 }
