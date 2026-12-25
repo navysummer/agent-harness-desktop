@@ -428,6 +428,7 @@ export component AppWindow inherits Window {
 
     in-out property <string> current-page: "sessions";
     in-out property <string> kernel-status: "内核: pi（默认）";
+    in-out property <string> kernel-label: "内核: pi";
 
     in-out property <[KernelRow]> kernels;
     in-out property <[ProviderRow]> providers;
@@ -676,7 +677,7 @@ export component AppWindow inherits Window {
     callback attach-file();
     callback copy-to-clipboard(string);
     in-out property <string> session-side: "workspace";
-    in-out property <bool> show-checkpoints: true;
+    in-out property <bool> show-checkpoints: false;
     in-out property <string> budget-usage: "";
     in-out property <string> usage-summary;
     in-out property <[RunRow]> run-cost-rows;
@@ -699,17 +700,17 @@ export component AppWindow inherits Window {
 
                 RailItem { icon: "💬"; label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
                 RailItem { icon: "📂"; label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
-                RailItem { icon: "⎇"; label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
-                RailItem { icon: "▷"; label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
-                if root.nav-show-models: RailItem { icon: "◈"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
-                if root.nav-show-console: RailItem { icon: "▦"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
-                if root.nav-show-prompts: RailItem { icon: "✎"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
+                RailItem { icon: "🌿"; label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
+                RailItem { icon: "▶️"; label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+                if root.nav-show-models: RailItem { icon: "🧩"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
+                if root.nav-show-console: RailItem { icon: "🖥️"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
+                if root.nav-show-prompts: RailItem { icon: "📝"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
                 if root.nav-show-agents: RailItem { icon: "🤖"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
                 RailItem { icon: Theme.dark ? "🌙" : "☀️"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { Theme.dark = !Theme.dark; } }
-                RailItem { icon: "⚙"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
+                RailItem { icon: "⚙️"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
             }
         }
 
@@ -719,11 +720,10 @@ export component AppWindow inherits Window {
                 background: Theme.background;
 
                 VerticalLayout {
-                    padding: 24px;
+                    padding: root.current-page == "sessions" ? 12px : 24px;
                     spacing: 12px;
-                    alignment: start;
 
-                    Text {
+                    if root.current-page != "sessions": Text {
                         text: root.current-page == "sessions" ? Texts.page-sessions
                             : root.current-page == "files" ? Texts.page-files
                             : root.current-page == "git" ? Texts.page-git
@@ -738,7 +738,7 @@ export component AppWindow inherits Window {
                         color: Theme.text;
                     }
 
-                    Rectangle { height: 1px; background: Theme.border; }
+                    if root.current-page != "sessions": Rectangle { height: 1px; background: Theme.border; }
 
                     if root.current-page == "sessions": HorizontalLayout {
                         spacing: 12px;
@@ -758,17 +758,16 @@ export component AppWindow inherits Window {
                                     padding-left: 2px;
                                     spacing: 6px;
                                     Rectangle {
-                                        height: 34px;
-                                        border-radius: 10px;
-                                        border-width: 1px;
-                                        border-color: Theme.border;
-                                        background: Theme.panel;
+                                        height: 36px;
+                                        border-radius: 12px;
+                                        background: Theme.panel-raised;
+                                        horizontal-stretch: 1;
                                         HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 10px;
+                                            padding-left: 12px;
+                                            padding-right: 12px;
                                             spacing: 6px;
                                             Text {
-                                                text: "✎";
+                                                text: "📝";
                                                 font-size: 13px;
                                                 vertical-alignment: center;
                                                 color: Theme.text;
@@ -778,6 +777,7 @@ export component AppWindow inherits Window {
                                                 font-size: Theme.font-small;
                                                 color: Theme.text;
                                                 vertical-alignment: center;
+                                                horizontal-stretch: 1;
                                             }
                                         }
                                         TouchArea {
@@ -787,7 +787,7 @@ export component AppWindow inherits Window {
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     Text {
-                                        text: "⟳";
+                                        text: "🔄";
                                         font-size: 16px;
                                         color: Theme.text-dim;
                                         vertical-alignment: center;
@@ -797,7 +797,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     Text {
-                                        text: "🗂";
+                                        text: "🗂️";
                                         font-size: 15px;
                                         color: Theme.text-dim;
                                         vertical-alignment: center;
@@ -817,7 +817,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         height: 30px;
                                         border-radius: 9px;
-                                        background: root.session-side == "workspace" ? Theme.nav-active : Theme.panel;
+                                        background: root.session-side == "workspace" ? Theme.panel : transparent;
                                         HorizontalLayout {
                                             padding-left: 12px;
                                             padding-right: 12px;
@@ -842,13 +842,13 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         height: 30px;
                                         border-radius: 9px;
-                                        background: root.session-side == "tools" ? Theme.nav-active : Theme.panel;
+                                        background: root.session-side == "tools" ? Theme.panel : transparent;
                                         HorizontalLayout {
                                             padding-left: 12px;
                                             padding-right: 12px;
                                             spacing: 6px;
                                             Text {
-                                                text: "🛡";
+                                                text: "🛡️";
                                                 font-size: 13px;
                                                 vertical-alignment: center;
                                             }
@@ -970,12 +970,12 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // ---- Chat panel ----
+                        // ---- Chat panel (open on the background like the reference) ----
                         Rectangle {
-                            background: Theme.panel;
+                            background: root.glow-app ? Theme.panel : transparent;
                             border-radius: 16px;
-                            border-width: root.glow-app ? 2px : 1px;
-                            border-color: root.glow-app ? Theme.accent : Theme.border;
+                            border-width: root.glow-app ? 2px : 0px;
+                            border-color: Theme.accent;
                             drop-shadow-blur: root.glow-app ? 16px : 0px;
                             drop-shadow-color: Theme.accent-soft;
                             horizontal-stretch: 1;
@@ -1066,7 +1066,7 @@ export component AppWindow inherits Window {
                                                     if block.kind == "assistant": HorizontalLayout {
                                                         alignment: LayoutAlignment.end;
                                                         Text {
-                                                            text: "⧉";
+                                                            text: "📄";
                                                             font-size: 12px;
                                                             color: Theme.text-dim;
                                                             TouchArea {
@@ -1089,10 +1089,12 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
 
                                     Rectangle {
-                                        border-radius: 20px;
-                                        background: Theme.panel-raised;
+                                        border-radius: 24px;
+                                        background: Theme.panel;
                                         border-width: root.glow-input ? 2px : 1px;
                                         border-color: root.glow-input ? Theme.accent : Theme.border;
+                                        drop-shadow-blur: 14px;
+                                        drop-shadow-color: #00000018;
                                         height: 118px;
 
                                         VerticalLayout {
@@ -1114,7 +1116,7 @@ export component AppWindow inherits Window {
                                                 alignment: center;
 
                                                 Text {
-                                                    text: "＋";
+                                                    text: "➕";
                                                     font-size: 16px;
                                                     color: Theme.text-dim;
                                                     vertical-alignment: center;
@@ -1124,7 +1126,7 @@ export component AppWindow inherits Window {
                                                     }
                                                 }
                                                 Text {
-                                                    text: "☑";
+                                                    text: "📋";
                                                     font-size: 15px;
                                                     color: Theme.text-dim;
                                                     vertical-alignment: center;
@@ -1134,7 +1136,7 @@ export component AppWindow inherits Window {
                                                     }
                                                 }
                                                 Text {
-                                                    text: "🛡";
+                                                    text: "🛡️";
                                                     font-size: 14px;
                                                     color: Theme.text-dim;
                                                     vertical-alignment: center;
@@ -1144,7 +1146,7 @@ export component AppWindow inherits Window {
                                                     }
                                                 }
                                                 Text {
-                                                    text: "⏱";
+                                                    text: "⏱️";
                                                     font-size: 15px;
                                                     color: Theme.text-dim;
                                                     vertical-alignment: center;
@@ -1161,14 +1163,14 @@ export component AppWindow inherits Window {
                                                 }
                                                 Rectangle { horizontal-stretch: 1; }
                                                 ComboBox {
-                                                    min-width: 190px;
+                                                    min-width: 150px;
                                                     model: root.model-options;
                                                     current-index <=> root.model-index;
                                                     enabled: root.model-options.length > 0;
                                                     selected => { root.model-selected(); }
                                                 }
                                                 ComboBox {
-                                                    min-width: 90px;
+                                                    min-width: 76px;
                                                     model: root.thinking-options;
                                                     current-index <=> root.thinking-index;
                                                     enabled: root.chat-running;
@@ -1219,7 +1221,7 @@ export component AppWindow inherits Window {
                                     padding-bottom: 10px;
                                     spacing: 8px;
                                     Text {
-                                        text: root.kernel-status + " · " + root.session-status;
+                                        text: root.kernel-label + " · " + root.session-status;
                                         color: Theme.text-dim;
                                         font-size: Theme.font-small;
                                         vertical-alignment: center;
@@ -1227,7 +1229,7 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                     }
                                     Text {
-                                        text: "↻";
+                                        text: "🔄";
                                         font-size: 14px;
                                         color: Theme.text-dim;
                                         vertical-alignment: center;
@@ -1237,7 +1239,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     Text {
-                                        text: "■";
+                                        text: "⏹️";
                                         font-size: 12px;
                                         color: Theme.text-dim;
                                         vertical-alignment: center;
@@ -1832,7 +1834,7 @@ export component AppWindow inherits Window {
                                                         spacing: 10px;
                                                         Text { text: "⚡"; font-size: 13px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
                                                         Text { text: "✎"; font-size: 13px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.edit-provider(provider.id); } } }
-                                                        Text { text: "⧉"; font-size: 13px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.duplicate-provider(provider.id); } } }
+                                                        Text { text: "📄"; font-size: 13px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.duplicate-provider(provider.id); } } }
                                                         Text { text: "🗑"; font-size: 13px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.remove-provider(provider.id); } } }
                                                     }
                                                 }

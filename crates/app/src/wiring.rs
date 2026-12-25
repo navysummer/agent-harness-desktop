@@ -138,6 +138,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     refresh_providers(app, state);
     app.set_probe_status("".into());
     app.set_kernel_status(state.status_line().into());
+    app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
 
     wire_switch_kernel(app, Arc::clone(state));
     wire_activate_provider(app, Arc::clone(state));
