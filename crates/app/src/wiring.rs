@@ -44,6 +44,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_language(app, state);
     wire_project_switch(app, state);
     wire_open_log_dir(app, state);
+    wire_attach_file(app);
     wire_tools_allowlist(app, state);
     wire_budget(app, state);
     wire_mcp(app, state);
@@ -59,6 +60,32 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
         app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
         refresh_session_tree(app, state);
     }
+}
+
+fn wire_attach_file(app: &AppWindow) {
+    app.on_attach_file({
+        let weak = app.as_weak();
+        move || {
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                // rfd dialogs must run on a thread with no Slint event loop.
+                let picked = rfd::FileDialog::new().pick_file();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Some(path) = picked {
+                        let current = app.get_prompt_input().to_string();
+                        let token = format!("@{}", path.display());
+                        let merged = if current.is_empty() {
+                            token
+                        } else {
+                            format!("{current} {token}")
+                        };
+                        app.set_prompt_input(merged.into());
+                    }
+                });
+            });
+        }
+    });
 }
 
 /// Rebuilds the sidebar project→sessions tree.
@@ -692,7 +719,21 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                 Err(_) => true,
             };
             if running {
-                app.set_session_status(state.text().msg_still_running.into());
+                let queued = match state.chat.lock() {
+                    Ok(mut hub) => {
+                        hub.enqueue(text.clone());
+                        hub.queue_len()
+                    }
+                    Err(_) => return,
+                };
+                app.set_prompt_input("".into());
+                app.set_session_status(
+                    state
+                        .text()
+                        .msg_queued
+                        .replace("{e}", &queued.to_string())
+                        .into(),
+                );
                 return;
             }
             app.set_prompt_input("".into());
@@ -821,6 +862,15 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                 }
                 if changed {
                     sync_chat(&app, &state);
+                }
+                // Drain the prompt queue once the turn settles.
+                let next =
+                    state.chat.lock().ok().and_then(|mut hub| {
+                        (!hub.is_running()).then(|| hub.pop_queued()).flatten()
+                    });
+                if let Some(next) = next {
+                    app.set_prompt_input(next.into());
+                    app.invoke_send_prompt();
                 }
             },
         );

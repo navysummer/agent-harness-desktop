@@ -27,6 +27,7 @@ ah-kernel-pi = { path = "crates/adapters/pi" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "fs"] }
 slint = "1"

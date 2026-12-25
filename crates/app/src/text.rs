@@ -15,6 +15,8 @@ pub struct UiTexts {
     pub page_runs: &'static str,
     pub page_settings: &'static str,
     pub btn_new_session: &'static str,
+    pub btn_attach: &'static str,
+    pub msg_attach_failed: &'static str,
     pub label_project: &'static str,
     pub label_sessions_group: &'static str,
     pub msg_session_selected: &'static str,
@@ -27,6 +29,8 @@ pub struct UiTexts {
     pub lbl_ov_checkpoints: &'static str,
     pub lbl_ov_prompts: &'static str,
     pub lbl_stats_avg: &'static str,
+    pub msg_queued: &'static str,
+    pub hint_queue: &'static str,
     pub btn_abort: &'static str,
     pub btn_retry: &'static str,
     pub btn_fork: &'static str,
@@ -163,6 +167,8 @@ const ZH: UiTexts = UiTexts {
     page_runs: "运行",
     page_settings: "设置",
     btn_new_session: "新建会话",
+    btn_attach: "附件",
+    msg_attach_failed: "选择文件失败：{e}",
     label_project: "项目",
     label_sessions_group: "会话",
     msg_session_selected: "已选择会话，可继续或分叉",
@@ -175,6 +181,8 @@ const ZH: UiTexts = UiTexts {
     lbl_ov_checkpoints: "检查点",
     lbl_ov_prompts: "提示词模板",
     lbl_stats_avg: "平均单次花费",
+    msg_queued: "已加入队列（⌘+Enter），当前轮结束后自动发送 · 待发 {e} 条",
+    hint_queue: "运行中 · ⌘+Enter 加入队列",
     btn_abort: "中断",
     btn_retry: "重试",
     btn_fork: "副本",
@@ -311,6 +319,8 @@ const EN: UiTexts = UiTexts {
     page_runs: "Runs",
     page_settings: "Settings",
     btn_new_session: "New session",
+    btn_attach: "Attach",
+    msg_attach_failed: "Could not pick file: {e}",
     label_project: "Project",
     label_sessions_group: "Sessions",
     msg_session_selected: "Session selected; resume or fork it",
@@ -323,6 +333,8 @@ const EN: UiTexts = UiTexts {
     lbl_ov_checkpoints: "Checkpoints",
     lbl_ov_prompts: "Prompt templates",
     lbl_stats_avg: "Average cost per run",
+    msg_queued: "Queued (⌘+Enter); sends after the current turn · {e} waiting",
+    hint_queue: "Running · press ⌘+Enter to queue",
     btn_abort: "Abort",
     btn_retry: "Retry",
     btn_fork: "Fork",
@@ -464,6 +476,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_console(t.nav_console.into());
     global.set_page_console(t.page_console.into());
     global.set_msg_console_todo(t.msg_console_todo.into());
+    global.set_hint_queue(t.hint_queue.into());
     global.set_label_project(t.label_project.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());

@@ -191,6 +191,7 @@ pub struct ChatHub {
     vm: ChatViewModel,
     spent_usd: f64,
     turn_cost_usd: f64,
+    queue: Vec<String>,
     tokens_in: u64,
     tokens_out: u64,
 }
@@ -204,6 +205,7 @@ impl ChatHub {
             vm: ChatViewModel::new(),
             spent_usd: 0.0,
             turn_cost_usd: 0.0,
+            queue: Vec::new(),
             tokens_in: 0,
             tokens_out: 0,
         }
@@ -226,6 +228,7 @@ impl ChatHub {
         self.vm = ChatViewModel::new();
         self.spent_usd = 0.0;
         self.turn_cost_usd = 0.0;
+        self.queue.clear();
         Ok(())
     }
 
@@ -246,6 +249,7 @@ impl ChatHub {
         self.vm = ChatViewModel::new();
         self.spent_usd = 0.0;
         self.turn_cost_usd = 0.0;
+        self.queue.clear();
         Ok(())
     }
 
@@ -321,6 +325,26 @@ impl ChatHub {
     /// Consumes the accumulated cost of the last turn.
     pub fn take_turn_cost(&mut self) -> f64 {
         std::mem::take(&mut self.turn_cost_usd)
+    }
+
+    /// Queues a prompt while the current turn is still running.
+    pub fn enqueue(&mut self, text: String) {
+        self.queue.push(text);
+    }
+
+    /// Number of prompts waiting in the queue.
+    #[must_use]
+    pub fn queue_len(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Takes the next queued prompt, if any.
+    pub fn pop_queued(&mut self) -> Option<String> {
+        if self.queue.is_empty() {
+            None
+        } else {
+            Some(self.queue.remove(0))
+        }
     }
 
     /// Cumulative prompt tokens (↑) of the live session.
