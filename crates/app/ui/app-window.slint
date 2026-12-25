@@ -509,6 +509,13 @@ export component AppWindow inherits Window {
     in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
     in-out property <string> console-stats;
+    in-out property <[string]> compare-options;
+    in-out property <int> compare-a-index: -1;
+    in-out property <int> compare-b-index: -1;
+    in-out property <string> compare-a;
+    in-out property <string> compare-b;
+    callback pick-compare-a(int);
+    callback pick-compare-b(int);
     in-out property <string> tokens-in: "↑ 0";
     in-out property <string> tokens-out: "↓ 0";
     callback select-session(int);
@@ -1573,6 +1580,75 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // Run compare
+                            if root.console-tab-index == 4: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: "A";
+                                        font-size: Theme.font-small;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    ComboBox {
+                                        min-width: 220px;
+                                        model: root.compare-options;
+                                        current-index <=> root.compare-a-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-compare-a(root.compare-a-index); }
+                                    }
+                                    Text {
+                                        text: "B";
+                                        font-size: Theme.font-small;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                    }
+                                    ComboBox {
+                                        min-width: 220px;
+                                        model: root.compare-options;
+                                        current-index <=> root.compare-b-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-compare-b(root.compare-b-index); }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    vertical-stretch: 1;
+                                    Flickable {
+                                        horizontal-stretch: 1;
+                                        VerticalLayout {
+                                            Text {
+                                                text: root.compare-a;
+                                                color: Theme.text;
+                                                font-size: Theme.font-small;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: top;
+                                            }
+                                        }
+                                    }
+                                    Flickable {
+                                        horizontal-stretch: 1;
+                                        VerticalLayout {
+                                            Text {
+                                                text: root.compare-b;
+                                                color: Theme.text;
+                                                font-size: Theme.font-small;
+                                                wrap: word-wrap;
+                                                horizontal-stretch: 1;
+                                                vertical-alignment: top;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Checkpoints
                             if root.console-tab-index == 9: ListView {
                                 vertical-stretch: 1;
@@ -1600,7 +1676,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Tools allowlist (read-only view)
-                            if root.console-tab-index == 16: Flickable {
+                            if root.console-tab-index == 15: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1633,8 +1709,9 @@ export component AppWindow inherits Window {
 
                             // Not implemented tabs
                             if root.console-tab-index != 0 && root.console-tab-index != 1
-                                && root.console-tab-index != 2 && root.console-tab-index != 9
-                                && root.console-tab-index != 16 && root.console-tab-index != 17: Rectangle {
+                                && root.console-tab-index != 2 && root.console-tab-index != 4
+                                && root.console-tab-index != 9 && root.console-tab-index != 15
+                                && root.console-tab-index != 17: Rectangle {
                                 vertical-stretch: 1;
                                 Text {
                                     text: Texts.msg-console-todo;

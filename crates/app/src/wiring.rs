@@ -36,6 +36,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_checkpoints(app, state);
     wire_models_page(app, state);
     wire_session_tree(app, state);
+    wire_compare(app, state);
     wire_settings_pages(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
@@ -158,6 +159,35 @@ fn refresh_console_data(app: &AppWindow, state: &AppState) {
         avg
     );
     app.set_console_stats(summary.into());
+    let labels: Vec<slint::SharedString> = records
+        .iter()
+        .rev()
+        .map(|r| format!("{} · {}", humantime_millis(r.started_at), r.status_label()).into())
+        .collect();
+    app.set_compare_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+}
+
+fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_pick_compare_a({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            if let Some(record) = state.run_at(usize::try_from(index).unwrap_or(usize::MAX)) {
+                app.set_compare_a(run_detail_text(&record).into());
+            }
+        }
+    });
+    app.on_pick_compare_b({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            if let Some(record) = state.run_at(usize::try_from(index).unwrap_or(usize::MAX)) {
+                app.set_compare_b(run_detail_text(&record).into());
+            }
+        }
+    });
 }
 
 fn wire_session_tree(app: &AppWindow, state: &Arc<AppState>) {

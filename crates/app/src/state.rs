@@ -222,8 +222,11 @@ impl AppState {
     }
 
     #[must_use]
+    /// Run record by UI row index (rows are newest-first).
     pub fn run_at(&self, index: usize) -> Option<ah_domain::RunRecord> {
-        self.runs_cache.lock().ok()?.get(index).cloned()
+        let cache = self.runs_cache.lock().ok()?;
+        let len = cache.len();
+        (index < len).then(|| cache[len - 1 - index].clone())
     }
 
     #[must_use]
