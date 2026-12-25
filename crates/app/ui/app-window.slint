@@ -62,6 +62,10 @@ export global Texts {
     in-out property <string> ph-agent-description: "一句话描述";
     in-out property <string> agents-hint: "保存为 <名称>.md（frontmatter + 正文）";
     in-out property <string> btn-open-logs: "打开日志目录";
+    in-out property <string> section-tools: "工具白名单";
+    in-out property <string> ph-tools: "逗号分隔，如 read,edit（留空不限制）";
+    in-out property <string> btn-save-tools: "保存白名单";
+    in-out property <string> tools-hint: "下次新建会话生效";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
 }
@@ -275,8 +279,10 @@ export component AppWindow inherits Window {
     // Language
     callback set-language(string);
     callback open-log-dir();
+    callback save-tools();
 
     // Project
+    in-out property <string> tools-allowlist;
     in-out property <string> project-input;
     callback switch-project(string);
 
@@ -1212,7 +1218,31 @@ export component AppWindow inherits Window {
                                         primary: false;
                                         clicked => { root.set-language("en"); }
                                     }
+                                    Text {
+                                    text: Texts.section-tools;
+                                    font-size: Theme.font-body;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        text <=> root.tools-allowlist;
+                                        placeholder-text: Texts.ph-tools;
+                                        horizontal-stretch: 1;
+                                    }
                                     RowButton {
+                                        label: Texts.btn-save-tools;
+                                        primary: false;
+                                        clicked => { root.save-tools(); }
+                                    }
+                                }
+                                Text {
+                                    text: Texts.tools-hint;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                }
+                                RowButton {
                                         label: Texts.btn-open-logs;
                                         primary: false;
                                         clicked => { root.open-log-dir(); }

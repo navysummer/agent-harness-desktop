@@ -60,6 +60,12 @@ pub struct UiTexts {
     pub msg_agent_failed: &'static str,
     pub agents_hint: &'static str,
     pub btn_open_logs: &'static str,
+    pub section_tools: &'static str,
+    pub ph_tools: &'static str,
+    pub btn_save_tools: &'static str,
+    pub tools_hint: &'static str,
+    pub msg_tools_saved: &'static str,
+    pub msg_tools_failed: &'static str,
     pub section_changes: &'static str,
     pub section_history: &'static str,
     pub section_kernel: &'static str,
@@ -173,6 +179,12 @@ const ZH: UiTexts = UiTexts {
     msg_agent_failed: "Agent 操作失败：{e}",
     agents_hint: "保存为 <名称>.md（frontmatter + 正文）",
     btn_open_logs: "打开日志目录",
+    section_tools: "工具白名单",
+    ph_tools: "逗号分隔，如 read,edit（留空不限制）",
+    btn_save_tools: "保存白名单",
+    tools_hint: "下次新建会话生效",
+    msg_tools_saved: "工具白名单已保存",
+    msg_tools_failed: "保存失败：{e}",
     section_changes: "变更",
     section_history: "历史",
     section_kernel: "内核",
@@ -286,6 +298,12 @@ const EN: UiTexts = UiTexts {
     msg_agent_failed: "Agent operation failed: {e}",
     agents_hint: "Saved as <name>.md (frontmatter + body)",
     btn_open_logs: "Open log folder",
+    section_tools: "Tool allowlist",
+    ph_tools: "Comma separated, e.g. read,edit (empty = no limit)",
+    btn_save_tools: "Save allowlist",
+    tools_hint: "Applies to future sessions",
+    msg_tools_saved: "Tool allowlist saved",
+    msg_tools_failed: "Save failed: {e}",
     section_changes: "Changes",
     section_history: "History",
     section_kernel: "Kernel",
@@ -396,6 +414,10 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_agent_description(t.ph_agent_description.into());
     global.set_agents_hint(t.agents_hint.into());
     global.set_btn_open_logs(t.btn_open_logs.into());
+    global.set_section_tools(t.section_tools.into());
+    global.set_ph_tools(t.ph_tools.into());
+    global.set_btn_save_tools(t.btn_save_tools.into());
+    global.set_tools_hint(t.tools_hint.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());

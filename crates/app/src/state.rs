@@ -37,6 +37,7 @@ pub struct AppState {
     checkpoints: std::sync::Arc<ah_services::CheckpointService>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
+    tools_allowlist: std::sync::RwLock<String>,
     active_run: std::sync::Mutex<Option<u64>>,
     open_file: std::sync::Mutex<Option<OpenFileWatch>>,
     runs_cache: std::sync::Mutex<Vec<ah_domain::RunRecord>>,
@@ -77,6 +78,7 @@ impl AppState {
             runs,
             prompts,
             checkpoints,
+            tools_allowlist: std::sync::RwLock::new(settings.tools_allowlist()),
             settings,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
@@ -107,6 +109,27 @@ impl AppState {
     #[must_use]
     pub fn prompts(&self) -> &std::sync::Arc<ah_services::PromptService> {
         &self.prompts
+    }
+
+    #[must_use]
+    pub fn tools_allowlist(&self) -> String {
+        self.tools_allowlist
+            .read()
+            .expect("poisoned tools")
+            .trim()
+            .to_owned()
+    }
+
+    /// Persists the tool allowlist; applies to future sessions.
+    pub fn set_tools_allowlist(&self, allowlist: &str) -> Result<(), String> {
+        self.settings
+            .set_tools_allowlist(allowlist)
+            .map_err(|e| e.to_string())?;
+        allowlist
+            .trim()
+            .to_owned()
+            .clone_into(&mut self.tools_allowlist.write().expect("poisoned tools"));
+        Ok(())
     }
 
     #[must_use]

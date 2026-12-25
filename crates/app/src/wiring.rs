@@ -40,6 +40,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_language(app, state);
     wire_project_switch(app, state);
     wire_open_log_dir(app, state);
+    wire_tools_allowlist(app, state);
     wire_mcp(app, state);
     wire_prompts(app, state);
     wire_agents(app, state);
@@ -73,9 +74,12 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => {
-                        hub.start_forked(state.kernel(), &state.project_dir(), file.as_path())
-                    }
+                    Ok(mut hub) => hub.start_forked(
+                        state.kernel(),
+                        &state.project_dir(),
+                        file.as_path(),
+                        Some(state.tools_allowlist()),
+                    ),
                     Err(e) => Err(e.to_string()),
                 };
                 finish_session_start(state, weak, result);
@@ -96,9 +100,12 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => {
-                        hub.start(state.kernel(), &state.project_dir(), Some(file.as_path()))
-                    }
+                    Ok(mut hub) => hub.start(
+                        state.kernel(),
+                        &state.project_dir(),
+                        Some(file.as_path()),
+                        Some(state.tools_allowlist()),
+                    ),
                     Err(e) => Err(e.to_string()),
                 };
                 finish_session_start(state, weak, result);
@@ -566,7 +573,12 @@ fn wire_start_session(app: &AppWindow, state: Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => hub.start(state.kernel(), &state.project_dir(), None),
+                    Ok(mut hub) => hub.start(
+                        state.kernel(),
+                        &state.project_dir(),
+                        None,
+                        Some(state.tools_allowlist()),
+                    ),
                     Err(e) => Err(e.to_string()),
                 };
                 finish_session_start(state, weak, result);
@@ -2052,12 +2064,50 @@ fn wire_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let result = match state.chat.lock() {
-                    Ok(mut hub) => {
-                        hub.start_forked(state.kernel(), &state.project_dir(), snapshot.as_path())
-                    }
+                    Ok(mut hub) => hub.start_forked(
+                        state.kernel(),
+                        &state.project_dir(),
+                        snapshot.as_path(),
+                        Some(state.tools_allowlist()),
+                    ),
                     Err(e) => Err(e.to_string()),
                 };
                 finish_session_start(state, weak, result);
+            });
+        }
+    });
+}
+
+// ------------------------------------------------------------ tools allowlist
+
+fn wire_tools_allowlist(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_tools_allowlist(state.tools_allowlist().into());
+    app.on_save_tools({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let allowlist = app.get_tools_allowlist().to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.set_tools_allowlist(&allowlist);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_probe_status(state.text().msg_tools_saved.into());
+                            app.set_tools_allowlist(allowlist.into());
+                        }
+                        Err(e) => app.set_probe_status(
+                            state
+                                .text()
+                                .msg_tools_failed
+                                .replace("{e}", e.as_str())
+                                .into(),
+                        ),
+                    }
+                });
             });
         }
     });

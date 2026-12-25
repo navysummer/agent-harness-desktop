@@ -49,6 +49,7 @@ impl KernelService {
         cwd: &std::path::Path,
         resume: Option<std::path::PathBuf>,
         fork: Option<std::path::PathBuf>,
+        tools: Option<String>,
     ) -> Result<(KernelId, Box<dyn ah_ports::KernelSession>)> {
         let adapter = self
             .active()
@@ -59,6 +60,7 @@ impl KernelService {
             extra_env: self.session_env(&id),
             resume,
             fork,
+            tools,
         };
         let session = adapter.start_session(&options)?;
         tracing::info!(kernel = %id, cwd = %cwd.display(), "session started");

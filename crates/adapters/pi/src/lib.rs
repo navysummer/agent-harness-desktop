@@ -84,6 +84,14 @@ pub fn rpc_session_args(options: &ah_ports::SessionOptions) -> Vec<String> {
     } else {
         args.push("--no-session".to_owned());
     }
+    if let Some(tools) = options
+        .tools
+        .as_deref()
+        .filter(|tools| !tools.trim().is_empty())
+    {
+        args.push("--tools".to_owned());
+        args.push(tools.trim().to_owned());
+    }
     args
 }
 
@@ -249,5 +257,22 @@ mod session_args_tests {
             !args.contains(&"--session".to_owned()),
             "fork wins over resume"
         );
+    }
+}
+
+#[cfg(test)]
+mod tools_args_tests {
+    use super::*;
+
+    #[test]
+    fn tools_allowlist_adds_flag() {
+        let mut options = ah_ports::SessionOptions::default();
+        assert!(!rpc_session_args(&options).contains(&"--tools".to_owned()));
+        options.tools = Some("read,edit".into());
+        let args = rpc_session_args(&options);
+        assert!(args.contains(&"--tools".to_owned()));
+        assert!(args.contains(&"read,edit".to_owned()));
+        options.tools = Some("   ".into());
+        assert!(!rpc_session_args(&options).contains(&"--tools".to_owned()));
     }
 }

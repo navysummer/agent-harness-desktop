@@ -24,6 +24,8 @@ pub struct SessionOptions {
     pub resume: Option<PathBuf>,
     /// Fork this persisted session into a new one in `cwd`.
     pub fork: Option<PathBuf>,
+    /// Comma-separated tool allowlist (`--tools`); empty = no restriction.
+    pub tools: Option<String>,
 }
 
 pub trait KernelAdapter: Send + Sync {

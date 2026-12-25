@@ -207,10 +207,11 @@ impl ChatHub {
         service: &KernelService,
         cwd: &Path,
         resume: Option<&Path>,
+        tools: Option<String>,
     ) -> Result<(), String> {
         self.receiver = None;
         self.controller.stop();
-        let rx = self.controller.start(service, cwd, resume, None)?;
+        let rx = self.controller.start(service, cwd, resume, None, tools)?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
         Ok(())
@@ -222,10 +223,13 @@ impl ChatHub {
         service: &KernelService,
         cwd: &Path,
         fork_from: &Path,
+        tools: Option<String>,
     ) -> Result<(), String> {
         self.receiver = None;
         self.controller.stop();
-        let rx = self.controller.start(service, cwd, None, Some(fork_from))?;
+        let rx = self
+            .controller
+            .start(service, cwd, None, Some(fork_from), tools)?;
         self.receiver = Some(rx);
         self.vm = ChatViewModel::new();
         Ok(())
@@ -323,12 +327,14 @@ impl SessionController {
         cwd: &Path,
         resume: Option<&Path>,
         fork: Option<&Path>,
+        tools: Option<String>,
     ) -> Result<std::sync::mpsc::Receiver<KernelEvent>, String> {
         let (_kernel, session) = service
             .start_session(
                 cwd,
                 resume.map(Path::to_path_buf),
                 fork.map(Path::to_path_buf),
+                tools,
             )
             .map_err(|e| e.to_string())?;
         // Subscribe before the first prompt so no early event is missed.

@@ -11,6 +11,8 @@ use crate::fs_util::{atomic_write_with_backup, read_optional};
 struct Settings {
     #[serde(default)]
     language: String,
+    #[serde(default)]
+    tools_allowlist: String,
 }
 
 pub struct JsonSettingsStore {
@@ -54,6 +56,19 @@ impl UiSettingsStore for JsonSettingsStore {
         language.clone_into(&mut settings.language);
         self.write(&settings)
     }
+
+    fn tools_allowlist(&self) -> String {
+        self.read().tools_allowlist
+    }
+
+    fn set_tools_allowlist(&self, allowlist: &str) -> Result<()> {
+        let mut settings = self.read();
+        allowlist
+            .trim()
+            .to_owned()
+            .clone_into(&mut settings.tools_allowlist);
+        self.write(&settings)
+    }
 }
 
 #[test]
@@ -64,5 +79,8 @@ fn language_round_trips() {
     assert_eq!(store.language(), "zh");
     store.set_language("en").unwrap();
     assert_eq!(store.language(), "en");
+    assert_eq!(store.tools_allowlist(), "");
+    store.set_tools_allowlist("read,edit").unwrap();
+    assert_eq!(store.tools_allowlist(), "read,edit");
     let _ = std::fs::remove_dir_all(&dir);
 }
