@@ -18,6 +18,7 @@ use crate::{
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
+    refresh_console_tabs(app, state);
     refresh_kernels(app, state);
     refresh_providers(app, state);
     app.set_probe_status("".into());
@@ -81,6 +82,55 @@ fn refresh_session_tree(app: &AppWindow, state: &AppState) {
         });
     }
     app.set_session_tree(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Rebuilds the console tab strip for the active language.
+fn refresh_console_tabs(app: &AppWindow, state: &AppState) {
+    let tabs: Vec<slint::SharedString> = state
+        .text()
+        .console_tabs
+        .split(',')
+        .map(ToOwned::to_owned)
+        .map(Into::into)
+        .collect();
+    app.set_console_tabs(ModelRc::from(Rc::new(VecModel::from(tabs))));
+}
+
+/// Recomputes the console overview and statistics summaries.
+fn refresh_console_data(app: &AppWindow, state: &AppState) {
+    let texts = state.text();
+    let records = state.runs().recent(50);
+    let spend: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
+    let checkpoints = state.checkpoints().list().len();
+    let prompts = state.prompts().list().len();
+    let overview = format!(
+        "{}: {}\n{}: ${:.4}\n{}: {}\n{}: {}\n{}",
+        texts.lbl_ov_runs,
+        records.len(),
+        texts.lbl_ov_spend,
+        spend,
+        texts.lbl_ov_checkpoints,
+        checkpoints,
+        texts.lbl_ov_prompts,
+        prompts,
+        state.status_line()
+    );
+    app.set_console_overview(overview.into());
+    let avg = if records.is_empty() {
+        0.0
+    } else {
+        spend / f64::from(u32::try_from(records.len()).unwrap_or(u32::MAX))
+    };
+    let summary = format!(
+        "{}: {}\n{}: ${:.4}\n{}: ${:.4}",
+        texts.lbl_ov_runs,
+        records.len(),
+        texts.lbl_ov_spend,
+        spend,
+        texts.lbl_stats_avg,
+        avg
+    );
+    app.set_console_stats(summary.into());
 }
 
 fn wire_session_tree(app: &AppWindow, state: &Arc<AppState>) {
@@ -801,6 +851,8 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     let spend = hub.spent_usd();
     app.set_tokens_in(fmt_tokens(hub.tokens_in()).into());
     app.set_tokens_out(fmt_tokens(hub.tokens_out()).into());
+    drop(hub);
+    refresh_console_data(app, state);
     app.set_session_status(
         if budget > 0.0 || spend > 0.0 {
             format!("{base} · 已花费 ${spend:.4} / 上限 ${budget:.2}")
@@ -1281,6 +1333,7 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
                         .collect();
                     let count = rows.len();
                     app.set_run_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    refresh_console_data(&app, &state);
                     app.set_runs_status(
                         state
                             .text()
@@ -1426,6 +1479,7 @@ fn wire_language(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     if result.is_ok() {
                         crate::text::apply_texts(&app, &state.text());
+                        refresh_console_tabs(&app, &state);
                         sync_chat(&app, &state);
                     }
                 });

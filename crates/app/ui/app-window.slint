@@ -8,6 +8,9 @@ export global Texts {
     in-out property <string> nav-git: "Git";
     in-out property <string> nav-runs: "运行";
     in-out property <string> nav-settings: "设置";
+    in-out property <string> nav-console: "控制台";
+    in-out property <string> page-console: "Harness 控制台";
+    in-out property <string> msg-console-todo: "该视图暂未实现";
     in-out property <string> page-sessions: "会话";
     in-out property <string> page-files: "文件";
     in-out property <string> page-git: "Git";
@@ -257,6 +260,35 @@ component NavItem inherits Rectangle {
         clicked => root.clicked();
     }
 }
+component ConsoleTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+
+    height: 26px;
+    min-width: 60px;
+    border-radius: 6px;
+    background: active ? Theme.accent-soft : transparent;
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent : Theme.text-dim;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
 
 component RowButton inherits Rectangle {
     in property <string> label;
@@ -471,6 +503,10 @@ export component AppWindow inherits Window {
     in-out property <string> models-tab: "providers";
     in-out property <[ModelCatalogRow]> model-catalog;
     in-out property <[SessionTreeRow]> session-tree;
+    in-out property <[string]> console-tabs;
+    in-out property <int> console-tab-index: 0;
+    in-out property <string> console-overview;
+    in-out property <string> console-stats;
     in-out property <string> tokens-in: "↑ 0";
     in-out property <string> tokens-out: "↓ 0";
     callback select-session(int);
@@ -508,6 +544,7 @@ export component AppWindow inherits Window {
                 NavItem { label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
                 NavItem { label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
                 NavItem { label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
+                NavItem { label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
                 NavItem { label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
                 NavItem { label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
@@ -558,6 +595,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "git" ? Texts.page-git
                             : root.current-page == "runs" ? Texts.page-runs
                             : root.current-page == "models" ? Texts.page-models
+                            : root.current-page == "console" ? Texts.page-console
                             : root.current-page == "prompts" ? Texts.page-prompts
                             : root.current-page == "agents" ? Texts.page-agents
                             : Texts.page-settings;
@@ -1417,6 +1455,179 @@ export component AppWindow inherits Window {
                         }
                     }
 
+
+                    if root.current-page == "console": Rectangle {
+                        background: Theme.panel;
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            spacing: 0;
+
+                            // Tab strip
+                            HorizontalLayout {
+                                padding: 8px;
+                                spacing: 4px;
+                                for label[i] in root.console-tabs: ConsoleTab {
+                                    label: label;
+                                    active: root.console-tab-index == i;
+                                    clicked => { root.console-tab-index = i; }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Overview
+                            if root.console-tab-index == 0: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.console-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Runs
+                            if root.console-tab-index == 1: ListView {
+                                vertical-stretch: 1;
+                                for run in root.run-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: run.started;
+                                            color: Theme.text-dim;
+                                            font-size: Theme.font-small;
+                                            width: 160px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: run.status;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            width: 90px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: run.detail;
+                                            color: Theme.text-dim;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.show-run-detail(run.index);
+                                            root.console-tab-index = 2;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Run detail
+                            if root.console-tab-index == 2: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.run-detail;
+                                        color: Theme.text;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Checkpoints
+                            if root.console-tab-index == 9: ListView {
+                                vertical-stretch: 1;
+                                for checkpoint in root.checkpoint-rows: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: checkpoint.label;
+                                            color: Theme.text;
+                                            font-size: Theme.font-small;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        RowButton {
+                                            label: Texts.checkpoints-restore;
+                                            primary: false;
+                                            clicked => { root.restore-checkpoint(checkpoint.index); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tools allowlist (read-only view)
+                            if root.console-tab-index == 16: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.tools-allowlist;
+                                        color: Theme.text;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Stats
+                            if root.console-tab-index == 17: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.console-stats;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Not implemented tabs
+                            if root.console-tab-index != 0 && root.console-tab-index != 1
+                                && root.console-tab-index != 2 && root.console-tab-index != 9
+                                && root.console-tab-index != 16 && root.console-tab-index != 17: Rectangle {
+                                vertical-stretch: 1;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-body;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
 
                     if root.current-page == "prompts": HorizontalLayout {
                         spacing: 12px;

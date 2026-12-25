@@ -18,6 +18,15 @@ pub struct UiTexts {
     pub label_project: &'static str,
     pub label_sessions_group: &'static str,
     pub msg_session_selected: &'static str,
+    pub nav_console: &'static str,
+    pub page_console: &'static str,
+    pub msg_console_todo: &'static str,
+    pub console_tabs: &'static str,
+    pub lbl_ov_runs: &'static str,
+    pub lbl_ov_spend: &'static str,
+    pub lbl_ov_checkpoints: &'static str,
+    pub lbl_ov_prompts: &'static str,
+    pub lbl_stats_avg: &'static str,
     pub btn_abort: &'static str,
     pub btn_retry: &'static str,
     pub btn_fork: &'static str,
@@ -157,6 +166,15 @@ const ZH: UiTexts = UiTexts {
     label_project: "项目",
     label_sessions_group: "会话",
     msg_session_selected: "已选择会话，可继续或分叉",
+    nav_console: "控制台",
+    page_console: "Harness 控制台",
+    msg_console_todo: "该视图暂未实现",
+    console_tabs: "概览,运行,运行详情,运行树,运行对比,时间线,轨迹瀑布图,产物,策略,检查点,恢复,评估,诊断,项目,上下文,工具,会话,统计",
+    lbl_ov_runs: "运行次数",
+    lbl_ov_spend: "累计花费",
+    lbl_ov_checkpoints: "检查点",
+    lbl_ov_prompts: "提示词模板",
+    lbl_stats_avg: "平均单次花费",
     btn_abort: "中断",
     btn_retry: "重试",
     btn_fork: "副本",
@@ -296,6 +314,15 @@ const EN: UiTexts = UiTexts {
     label_project: "Project",
     label_sessions_group: "Sessions",
     msg_session_selected: "Session selected; resume or fork it",
+    nav_console: "Console",
+    page_console: "Harness Console",
+    msg_console_todo: "This view is not implemented yet",
+    console_tabs: "Overview,Runs,Run detail,Run tree,Run compare,Timeline,Trace waterfall,Artifacts,Policies,Checkpoints,Restore,Evals,Diagnostics,Project,Context,Tools,Sessions,Stats",
+    lbl_ov_runs: "Runs",
+    lbl_ov_spend: "Total spend",
+    lbl_ov_checkpoints: "Checkpoints",
+    lbl_ov_prompts: "Prompt templates",
+    lbl_stats_avg: "Average cost per run",
     btn_abort: "Abort",
     btn_retry: "Retry",
     btn_fork: "Fork",
@@ -434,6 +461,9 @@ pub fn texts_for(language: &str) -> UiTexts {
 pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_nav_sessions(t.nav_sessions.into());
+    global.set_nav_console(t.nav_console.into());
+    global.set_page_console(t.page_console.into());
+    global.set_msg_console_todo(t.msg_console_todo.into());
     global.set_label_project(t.label_project.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());
