@@ -56,6 +56,11 @@ export global Texts {
     in-out property <string> btn-mask-accounts: "账号打码";
     in-out property <string> btn-new-provider: "新建提供商";
     in-out property <string> label-local-gateway: "本地网关";
+    in-out property <string> label-waterfall-run: "选择运行";
+    in-out property <string> artifact-created: "新建";
+    in-out property <string> artifact-modified: "修改";
+    in-out property <string> artifact-deleted: "删除";
+    in-out property <string> msg-no-run-selected: "先选择一次运行";
     in-out property <string> page-sessions: "会话";
     in-out property <string> page-files: "文件";
     in-out property <string> page-git: "Git";
@@ -236,6 +241,18 @@ export struct PromptRow {
 export struct McpRow {
     name: string,
     transport: string,
+}
+
+export struct ToolSpanRow {
+    label: string,
+    offset-percent: int,
+    span-percent: int,
+    ok: bool,
+}
+
+export struct ArtifactRow {
+    path: string,
+    kind: string,
 }
 
 export struct TimelineRow {
@@ -645,6 +662,11 @@ export component AppWindow inherits Window {
     in-out property <string> policy-overview;
     in-out property <string> eval-overview;
     in-out property <string> diagnostics-overview;
+    in-out property <[ToolSpanRow]> tool-span-rows;
+    in-out property <[ArtifactRow]> artifact-rows;
+    in-out property <int> waterfall-run-index: 0;
+    callback open-artifact(string);
+    callback pick-waterfall-run(int);
     in-out property <[string]> compare-options;
     in-out property <int> compare-a-index: -1;
     in-out property <int> compare-b-index: -1;
@@ -2173,6 +2195,61 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // Waterfall
+                            if root.console-tab-index == 6: VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.label-waterfall-run; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                    ComboBox {
+                                        min-width: 260px;
+                                        model: root.compare-options;
+                                        current-index <=> root.waterfall-run-index;
+                                        enabled: root.compare-options.length > 0;
+                                        selected => { root.pick-waterfall-run(root.waterfall-run-index); }
+                                    }
+                                }
+
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for span in root.tool-span-rows: Rectangle {
+                                        height: 30px;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 8px;
+                                            Text {
+                                                text: span.label;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text;
+                                                width: 180px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                bar := Rectangle {
+                                                    x: span.offset-percent * (parent.width - 20px) / 100;
+                                                    width: Math.max(6px, span.span-percent * (parent.width - 20px) / 100);
+                                                    height: 12px;
+                                                    border-radius: 6px;
+                                                    background: span.ok ? Theme.accent : Theme.danger;
+                                                    y: (parent.height - 12px) / 2;
+                                                }
+                                            }
+                                            Text {
+                                                text: span.ok ? "✓" : "✗";
+                                                font-size: Theme.font-small;
+                                                color: span.ok ? Theme.success : Theme.danger;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Timeline
                             if root.console-tab-index == 5: ListView {
                                 vertical-stretch: 1;
@@ -2280,6 +2357,39 @@ export component AppWindow inherits Window {
                                         wrap: word-wrap;
                                         horizontal-stretch: 1;
                                         vertical-alignment: top;
+                                    }
+                                }
+                            }
+
+                            // Artifacts
+                            if root.console-tab-index == 7: ListView {
+                                vertical-stretch: 1;
+                                for artifact in root.artifact-rows: Rectangle {
+                                    height: 32px;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: artifact.kind;
+                                            font-size: Theme.font-small;
+                                            font-weight: 600;
+                                            color: Theme.accent;
+                                            width: 70px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: artifact.path;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-artifact(artifact.path); }
+                                            }
+                                        }
                                     }
                                 }
                             }

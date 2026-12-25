@@ -106,6 +106,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_session_tree(app, state);
     wire_replay_run(app, state);
     wire_compare(app, state);
+    wire_waterfall(app, state);
     wire_settings_pages(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
@@ -481,6 +482,62 @@ fn refresh_console_reports(
         ah_infra::logging::log_dir(&state.config_dir).display()
     );
     app.set_diagnostics_overview(diag_text.into());
+}
+
+fn wire_waterfall(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_pick_waterfall_run({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(record) = state.run_at(usize::try_from(index).unwrap_or(usize::MAX)) else {
+                return;
+            };
+            let total_ms = record
+                .finished_at
+                .unwrap_or(record.started_at)
+                .saturating_sub(record.started_at)
+                .max(1);
+            let rows: Vec<crate::ToolSpanRow> = record
+                .tool_spans
+                .iter()
+                .map(|span| crate::ToolSpanRow {
+                    label: format!("{} {}ms", span.name, span.duration_ms).into(),
+                    offset_percent: i32::try_from(span.start_offset_ms * 100 / total_ms)
+                        .unwrap_or(0),
+                    span_percent: i32::try_from(span.duration_ms.max(1) * 100 / total_ms)
+                        .unwrap_or(0),
+                    ok: span.ok,
+                })
+                .collect();
+            app.set_tool_span_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            let artifacts: Vec<crate::ArtifactRow> = record
+                .artifacts
+                .iter()
+                .map(|path| crate::ArtifactRow {
+                    path: path.clone().into(),
+                    kind: kind_of_change(path).into(),
+                })
+                .collect();
+            app.set_artifact_rows(ModelRc::from(Rc::new(VecModel::from(artifacts))));
+        }
+    });
+    app.on_open_artifact({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_current_page("files".into());
+            open_text_file(&app, &state, path.as_str());
+        }
+    });
+}
+
+/// Guesses the change kind label from a stored artifact path suffix.
+fn kind_of_change(path: &str) -> String {
+    // FileChange kinds are not persisted per path; show a uniform marker.
+    let _ = path;
+    "变更".to_owned()
 }
 
 fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
@@ -1198,6 +1255,8 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
                             None,
                             None,
                             0.0,
+                            &[],
+                            &[],
                         );
                     }
                 });
@@ -1247,6 +1306,11 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     (hub.last_assistant_text(), hub.take_turn_cost())
                 });
                 if let Some((ok, message)) = outcome {
+                    let (tool_spans, artifacts) = state
+                        .chat
+                        .lock()
+                        .ok()
+                        .map_or((Vec::new(), Vec::new()), |mut hub| hub.take_run_data());
                     let state = Arc::clone(&state);
                     let session_file = state.chat.lock().ok().and_then(|hub| {
                         hub.request_state().and_then(|session| session.session_file)
@@ -1265,6 +1329,8 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                                     message,
                                     reply,
                                     turn_cost,
+                                    &tool_spans,
+                                    &artifacts,
                                 )
                                 .is_ok()
                         });

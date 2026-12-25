@@ -73,6 +73,11 @@ pub struct UiTexts {
     pub opt_all_tools: &'static str,
     pub opt_full_access: &'static str,
     pub opt_agent_mode: &'static str,
+    pub label_waterfall_run: &'static str,
+    pub artifact_created: &'static str,
+    pub artifact_modified: &'static str,
+    pub artifact_deleted: &'static str,
+    pub msg_no_run_selected: &'static str,
     pub nav_console: &'static str,
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
@@ -278,6 +283,11 @@ const ZH: UiTexts = UiTexts {
     opt_all_tools: "全部",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
+    label_waterfall_run: "选择运行",
+    artifact_created: "新建",
+    artifact_modified: "修改",
+    artifact_deleted: "删除",
+    msg_no_run_selected: "先选择一次运行",
     nav_console: "控制台",
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
@@ -483,6 +493,11 @@ const EN: UiTexts = UiTexts {
     opt_all_tools: "All tools",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
+    label_waterfall_run: "Pick a run",
+    artifact_created: "Created",
+    artifact_modified: "Modified",
+    artifact_deleted: "Deleted",
+    msg_no_run_selected: "Pick a run first",
     nav_console: "Console",
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
@@ -688,6 +703,11 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_opt_all_tools(t.opt_all_tools.into());
     global.set_opt_full_access(t.opt_full_access.into());
     global.set_opt_agent_mode(t.opt_agent_mode.into());
+    global.set_label_waterfall_run(t.label_waterfall_run.into());
+    global.set_artifact_created(t.artifact_created.into());
+    global.set_artifact_modified(t.artifact_modified.into());
+    global.set_artifact_deleted(t.artifact_deleted.into());
+    global.set_msg_no_run_selected(t.msg_no_run_selected.into());
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());

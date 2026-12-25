@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ah_domain::{Result, RunRecord, RunStatus};
+use ah_domain::{Result, RunRecord, RunStatus, ToolSpan};
 use ah_ports::RunJournal;
 use tracing::instrument;
 
@@ -45,11 +45,14 @@ impl RunService {
             message: None,
             trace: vec![format!("用户：{prompt}")],
             cost_usd: None,
+            tool_spans: Vec::new(),
+            artifacts: Vec::new(),
         })?;
         Ok(id)
     }
 
     #[instrument(skip(self, reply), name = "runsvc.finish")]
+    #[allow(clippy::too_many_arguments)]
     pub fn finish_run(
         &self,
         id: u64,
@@ -57,6 +60,8 @@ impl RunService {
         message: Option<String>,
         reply: Option<String>,
         cost_usd: f64,
+        tool_spans: &[ToolSpan],
+        artifacts: &[String],
     ) -> Result<()> {
         // Load the existing record so the finish preserves start metadata.
         let records = self.journal.load(usize::MAX)?;
@@ -75,6 +80,8 @@ impl RunService {
                 message: None,
                 trace: Vec::new(),
                 cost_usd: None,
+                tool_spans: tool_spans.to_vec(),
+                artifacts: artifacts.to_vec(),
             });
         updated.finished_at = Some(now_ms());
         updated.status = status;
@@ -147,6 +154,8 @@ mod tests {
                 Some("done".into()),
                 Some("回复".into()),
                 0.0,
+                &[],
+                &[],
             )
             .unwrap();
         let recent = service.recent(10);

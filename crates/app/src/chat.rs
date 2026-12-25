@@ -4,9 +4,15 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ah_domain::{KernelEvent, KernelState, ModelInfo};
+use ah_domain::{KernelEvent, KernelState, ModelInfo, ToolSpan};
 use ah_ports::KernelSession;
 use ah_services::KernelService;
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
+}
 
 /// One rendered block in the transcript.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +41,14 @@ pub struct ChatViewModel {
     tool_blocks: HashMap<String, usize>,
     turn_error: Option<String>,
     turn_finished: bool,
+    /// Tool spans of the current run (waterfall source data).
+    tool_spans: Vec<ToolSpan>,
+    /// Open tool calls awaiting their finish event.
+    open_tools: HashMap<String, usize>,
+    /// Wall-clock epoch (ms) of the current run for span offsets.
+    run_epoch_ms: u64,
+    /// Files changed during the current run (artifacts source data).
+    artifacts: Vec<String>,
 }
 
 impl ChatViewModel {
@@ -44,6 +58,10 @@ impl ChatViewModel {
     }
 
     pub fn push_user(&mut self, text: &str) {
+        self.tool_spans.clear();
+        self.open_tools.clear();
+        self.artifacts.clear();
+        self.run_epoch_ms = now_millis();
         // A new user message closes any open streaming blocks.
         self.open_assistant = None;
         self.open_thinking = None;
@@ -62,6 +80,16 @@ impl ChatViewModel {
             KernelEvent::ThinkingDelta(delta) => self.append_delta(BlockKind::Thinking, delta),
             KernelEvent::ToolCallStarted { id, name, .. } => {
                 self.open_assistant = None;
+                if self.run_epoch_ms == 0 {
+                    self.run_epoch_ms = now_millis();
+                }
+                self.open_tools.insert(id.clone(), self.tool_spans.len());
+                self.tool_spans.push(ToolSpan {
+                    name: name.clone(),
+                    start_offset_ms: now_millis().saturating_sub(self.run_epoch_ms),
+                    duration_ms: 0,
+                    ok: false,
+                });
                 let index = self.blocks.len();
                 self.blocks.push(ChatBlockData {
                     kind: BlockKind::Tool,
@@ -83,6 +111,15 @@ impl ChatViewModel {
                     } else {
                         format!("▶ {name} {mark}  {output_summary}")
                     };
+                }
+                if let Some(span) = self
+                    .open_tools
+                    .remove(id)
+                    .and_then(|span_index| self.tool_spans.get_mut(span_index))
+                {
+                    span.duration_ms =
+                        now_millis().saturating_sub(self.run_epoch_ms) - span.start_offset_ms;
+                    span.ok = *ok;
                 }
             }
             KernelEvent::Error { message } => {
@@ -106,9 +143,12 @@ impl ChatViewModel {
                     },
                 });
             }
-            KernelEvent::UsageReported { .. }
-            | KernelEvent::SessionStarted(_)
-            | KernelEvent::FileChange { .. } => {}
+            KernelEvent::FileChange { path, .. } => {
+                if !self.artifacts.iter().any(|a| a == path) {
+                    self.artifacts.push(path.clone());
+                }
+            }
+            KernelEvent::UsageReported { .. } | KernelEvent::SessionStarted(_) => {}
         }
     }
 
@@ -180,6 +220,14 @@ impl ChatViewModel {
         }
         self.turn_finished = false;
         Some((self.turn_error.is_none(), self.turn_error.take()))
+    }
+
+    /// Consumes the tool spans and artifacts collected for the last run.
+    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<String>) {
+        (
+            std::mem::take(&mut self.tool_spans),
+            std::mem::take(&mut self.artifacts),
+        )
     }
 }
 
@@ -366,6 +414,11 @@ impl ChatHub {
 
     pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
         self.vm.take_turn_outcome()
+    }
+
+    /// Consumes the tool spans and artifacts collected for the last run.
+    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<String>) {
+        self.vm.take_run_data()
     }
 
     #[must_use]

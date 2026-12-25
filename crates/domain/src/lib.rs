@@ -22,4 +22,4 @@ pub use kernel::{
 pub use mcp::McpServer;
 pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderProfile};
-pub use run::{RunRecord, RunStatus};
+pub use run::{RunRecord, RunStatus, ToolSpan};

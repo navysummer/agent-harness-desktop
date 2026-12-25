@@ -11,6 +11,17 @@ pub enum RunStatus {
     Interrupted,
 }
 
+/// One tool invocation observed during a run (waterfall source data).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolSpan {
+    pub name: String,
+    /// Milliseconds after run start when the tool call began.
+    pub start_offset_ms: u64,
+    /// Wall duration of the call; 0 while still open.
+    pub duration_ms: u64,
+    pub ok: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     /// Millisecond epoch id; unique enough for a single-machine journal.
@@ -33,6 +44,12 @@ pub struct RunRecord {
     /// Actual cost reported by the kernel for this run, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
+    /// Tool call spans for the waterfall view.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_spans: Vec<ToolSpan>,
+    /// Files created/modified/deleted during the run (artifacts view).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<String>,
 }
 
 impl RunRecord {
