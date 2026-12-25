@@ -427,7 +427,7 @@ export component AppWindow inherits Window {
     preferred-width: 1200px;
     preferred-height: 760px;
 
-    in-out property <string> current-page: "sessions";
+    in-out property <string> current-page: "settings";
     in-out property <string> kernel-status: "内核: pi（默认）";
     in-out property <string> kernel-label: "内核: pi";
 
@@ -724,7 +724,7 @@ export component AppWindow inherits Window {
                     padding: root.current-page == "sessions" ? 12px : 24px;
                     spacing: 12px;
 
-                    if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models": Text {
+                    if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models" && root.current-page != "settings": Text {
                         text: root.current-page == "sessions" ? Texts.page-sessions
                             : root.current-page == "files" ? Texts.page-files
                             : root.current-page == "git" ? Texts.page-git
@@ -740,7 +740,7 @@ export component AppWindow inherits Window {
                         color: Theme.text;
                     }
 
-                    if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models": Rectangle { height: 1px; background: Theme.border; }
+                    if root.current-page != "sessions" && root.current-page != "console" && root.current-page != "models" && root.current-page != "settings": Rectangle { height: 1px; background: Theme.border; }
 
                     if root.current-page == "sessions": HorizontalLayout {
                         spacing: 12px;
@@ -2812,6 +2812,13 @@ export component AppWindow inherits Window {
                                 padding: 12px;
                                 spacing: 4px;
 
+                                Text {
+                                    text: Texts.nav-settings;
+                                    font-family: Theme.title-font;
+                                    font-size: Theme.font-body;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                }
                                 LineEdit {
                                     placeholder-text: Texts.ph-search-settings;
                                     edited => { root.search-settings(self.text); }
@@ -2825,12 +2832,12 @@ export component AppWindow inherits Window {
                                 if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
                                 if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
                                 if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🎙 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "⌨️ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "☰ " + Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🎤 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "⚡ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "📋 " + Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🛍 " + Texts.nav-market; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🛒 " + Texts.nav-market; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 Text {
                                     text: Texts.settings-agents;
                                     font-size: Theme.font-small;
