@@ -22,6 +22,7 @@ pub struct AppServices {
     pub git: std::sync::Arc<ah_services::GitService>,
     pub runs: std::sync::Arc<ah_services::RunService>,
     pub prompts: std::sync::Arc<ah_services::PromptService>,
+    pub checkpoints: std::sync::Arc<ah_services::CheckpointService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     /// The app config root (logs and settings.json live here).
     pub config_dir: std::path::PathBuf,
@@ -33,6 +34,7 @@ pub struct AppState {
     git: std::sync::Arc<ah_services::GitService>,
     runs: std::sync::Arc<ah_services::RunService>,
     prompts: std::sync::Arc<ah_services::PromptService>,
+    checkpoints: std::sync::Arc<ah_services::CheckpointService>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
     active_run: std::sync::Mutex<Option<u64>>,
@@ -63,6 +65,7 @@ impl AppState {
             git,
             runs,
             prompts,
+            checkpoints,
             settings,
             config_dir,
         } = services;
@@ -73,6 +76,7 @@ impl AppState {
             git,
             runs,
             prompts,
+            checkpoints,
             settings,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
@@ -103,6 +107,11 @@ impl AppState {
     #[must_use]
     pub fn prompts(&self) -> &std::sync::Arc<ah_services::PromptService> {
         &self.prompts
+    }
+
+    #[must_use]
+    pub fn checkpoints(&self) -> &std::sync::Arc<ah_services::CheckpointService> {
+        &self.checkpoints
     }
 
     /// Snapshot of the current project directory.

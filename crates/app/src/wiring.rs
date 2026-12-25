@@ -12,8 +12,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
 use crate::{
-    AgentRow, AppWindow, ChatBlock, DiffRow, FileRow, GitRow, KernelRow, McpRow, PromptRow,
-    ProviderRow, RunRow,
+    AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
+    PromptRow, ProviderRow, RunRow,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
@@ -32,6 +32,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_adopt_native(app, Arc::clone(state));
     wire_session(app, Arc::clone(state));
     wire_session_history(app, Arc::clone(state));
+    wire_checkpoints(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -691,6 +692,9 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .and_then(|hub| hub.last_assistant_text());
                 if let Some((ok, message)) = outcome {
                     let state = Arc::clone(&state);
+                    let session_file = state.chat.lock().ok().and_then(|hub| {
+                        hub.request_state().and_then(|session| session.session_file)
+                    });
                     std::thread::spawn(move || {
                         let _ = state.take_active_run().is_some_and(|id| {
                             state
@@ -707,6 +711,9 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                                 )
                                 .is_ok()
                         });
+                        if ok && let Some(session_file) = session_file {
+                            let _ = state.checkpoints().add(std::path::Path::new(&session_file));
+                        }
                     });
                 }
                 if changed {
@@ -1960,6 +1967,98 @@ fn wire_retry_prompt(app: &AppWindow, state: &Arc<AppState>) {
                 return;
             };
             send_prompt_text(&app, &state, &text);
+        }
+    });
+}
+
+// --------------------------------------------------------------- checkpoints
+
+fn refresh_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
+    let checkpoints = state.checkpoints().list();
+    let rows: Vec<CheckpointRow> = checkpoints
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(index, checkpoint)| CheckpointRow {
+            label: ah_domain::checkpoint_label(checkpoint.id).into(),
+            index: i32::try_from(checkpoints.len() - 1 - index).unwrap_or(-1),
+        })
+        .collect();
+    app.set_checkpoint_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Snapshots the live session file if the kernel reports one.
+fn save_checkpoint_now(app: &AppWindow, state: &Arc<AppState>) {
+    let session_file = state
+        .chat
+        .lock()
+        .ok()
+        .and_then(|hub| hub.request_state().and_then(|session| session.session_file));
+    let Some(session_file) = session_file else {
+        app.set_session_status(state.text().msg_no_session.into());
+        return;
+    };
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let result = state
+            .checkpoints()
+            .add(std::path::Path::new(&session_file))
+            .map(|_| ());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            match result {
+                Ok(()) => {
+                    app.set_session_status(state.text().msg_checkpoint_saved.into());
+                    refresh_checkpoints(&app, &state);
+                }
+                Err(e) => app.set_session_status(
+                    state
+                        .text()
+                        .msg_checkpoint_failed
+                        .replace("{e}", &e.to_string())
+                        .into(),
+                ),
+            }
+        });
+    });
+}
+
+fn wire_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_checkpoints(app, state);
+    app.on_save_checkpoint({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            save_checkpoint_now(&app, &state);
+        }
+    });
+    // Auto-checkpoint after every successful turn.
+    app.on_restore_checkpoint({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let _ = &weak;
+            let checkpoints = state.checkpoints().list();
+            let Some(checkpoint) = checkpoints
+                .into_iter()
+                .nth(usize::try_from(index).unwrap_or(usize::MAX))
+            else {
+                return;
+            };
+            let snapshot = state.checkpoints().snapshot_path(&checkpoint);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = match state.chat.lock() {
+                    Ok(mut hub) => {
+                        hub.start_forked(state.kernel(), &state.project_dir(), snapshot.as_path())
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                finish_session_start(state, weak, result);
+            });
         }
     });
 }

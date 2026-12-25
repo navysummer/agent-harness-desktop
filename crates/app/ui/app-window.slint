@@ -16,6 +16,9 @@ export global Texts {
     in-out property <string> btn-abort: "中断";
     in-out property <string> btn-retry: "重试";
     in-out property <string> btn-fork: "副本";
+    in-out property <string> btn-checkpoint: "存检查点";
+    in-out property <string> checkpoints-title: "检查点";
+    in-out property <string> checkpoints-restore: "从此恢复";
     in-out property <string> btn-resume: "恢复";
     in-out property <string> btn-send: "发送";
     in-out property <string> btn-up: "上级";
@@ -104,6 +107,11 @@ export struct CodeLine {
 export struct DiffRow {
     line: string,
     kind: string,
+}
+
+export struct CheckpointRow {
+    label: string,
+    index: int,
 }
 
 export struct AgentRow {
@@ -224,6 +232,8 @@ export component AppWindow inherits Window {
 
     callback start-session();
     callback fork-session();
+    callback save-checkpoint();
+    callback restore-checkpoint(int);
     callback send-prompt();
     callback abort-session();
     callback retry-prompt();
@@ -309,6 +319,7 @@ export component AppWindow inherits Window {
     in-out property <[string]> model-options;
     in-out property <int> model-index;
     in-out property <[string]> thinking-options: ["off", "minimal", "low", "medium", "high"];
+    in-out property <[CheckpointRow]> checkpoint-rows;
     in-out property <int> thinking-index: 2;
 
     HorizontalLayout {
@@ -477,6 +488,52 @@ export component AppWindow inherits Window {
                                     current-index <=> root.thinking-index;
                                     enabled: root.chat-running;
                                     selected => { root.thinking-selected(); }
+                                }
+                            }
+
+                            // Checkpoints strip
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                Text {
+                                    text: Texts.checkpoints-title;
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                RowButton {
+                                    label: Texts.btn-checkpoint;
+                                    primary: false;
+                                    clicked => { root.save-checkpoint(); }
+                                }
+                                ListView {
+                                    horizontal-stretch: 1;
+                                    for checkpoint in root.checkpoint-rows: Rectangle {
+                                        width: 240px;
+                                        height: 26px;
+                                        border-radius: 6px;
+                                        background: Theme.panel-raised;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 4px;
+                                            spacing: 4px;
+                                            Text {
+                                                text: checkpoint.label;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-dim;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                            }
+                                            RowButton {
+                                                label: Texts.checkpoints-restore;
+                                                primary: false;
+                                                clicked => { root.restore-checkpoint(checkpoint.index); }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 

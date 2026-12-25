@@ -18,6 +18,11 @@ pub struct UiTexts {
     pub btn_abort: &'static str,
     pub btn_retry: &'static str,
     pub btn_fork: &'static str,
+    pub btn_checkpoint: &'static str,
+    pub checkpoints_title: &'static str,
+    pub checkpoints_restore: &'static str,
+    pub msg_checkpoint_saved: &'static str,
+    pub msg_checkpoint_failed: &'static str,
     pub btn_resume: &'static str,
     pub btn_send: &'static str,
     pub btn_up: &'static str,
@@ -126,6 +131,11 @@ const ZH: UiTexts = UiTexts {
     btn_abort: "中断",
     btn_retry: "重试",
     btn_fork: "副本",
+    btn_checkpoint: "存检查点",
+    checkpoints_title: "检查点",
+    checkpoints_restore: "从此恢复",
+    msg_checkpoint_saved: "已保存检查点",
+    msg_checkpoint_failed: "检查点失败：{e}",
     btn_resume: "恢复",
     btn_send: "发送",
     btn_up: "上级",
@@ -234,6 +244,11 @@ const EN: UiTexts = UiTexts {
     btn_abort: "Abort",
     btn_retry: "Retry",
     btn_fork: "Fork",
+    btn_checkpoint: "Checkpoint",
+    checkpoints_title: "Checkpoints",
+    checkpoints_restore: "Restore",
+    msg_checkpoint_saved: "Checkpoint saved",
+    msg_checkpoint_failed: "Checkpoint failed: {e}",
     btn_resume: "Resume",
     btn_send: "Send",
     btn_up: "Up",
@@ -352,6 +367,9 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_abort(t.btn_abort.into());
     global.set_btn_retry(t.btn_retry.into());
     global.set_btn_fork(t.btn_fork.into());
+    global.set_btn_checkpoint(t.btn_checkpoint.into());
+    global.set_checkpoints_title(t.checkpoints_title.into());
+    global.set_checkpoints_restore(t.checkpoints_restore.into());
     global.set_btn_resume(t.btn_resume.into());
     global.set_btn_send(t.btn_send.into());
     global.set_btn_up(t.btn_up.into());

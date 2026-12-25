@@ -5,6 +5,7 @@
 //! never on concrete implementations.
 
 pub mod adapter;
+pub mod checkpoints;
 pub mod fs;
 pub mod git;
 pub mod probe;
@@ -15,6 +16,7 @@ pub mod settings;
 pub mod store;
 
 pub use adapter::{KernelAdapter, SessionOptions};
+pub use checkpoints::CheckpointStore;
 pub use fs::{FileStore, MAX_TEXT_BYTES, read_error};
 pub use git::GitRunner;
 pub use probe::{ProbeOutcome, ProviderProbe};

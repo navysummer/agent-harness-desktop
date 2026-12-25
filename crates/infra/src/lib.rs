@@ -3,6 +3,7 @@
 pub mod config_store;
 pub mod fs_util;
 pub mod git_cli;
+pub mod json_checkpoint_store;
 pub mod json_prompt_store;
 pub mod jsonl_run_journal;
 pub mod keyring_store;
@@ -15,6 +16,7 @@ pub mod settings_store;
 pub use config_store::FsConfigStore;
 pub use fs_util::{atomic_write_with_backup, read_optional};
 pub use git_cli::GitCli;
+pub use json_checkpoint_store::JsonCheckpointStore;
 pub use json_prompt_store::JsonPromptStore;
 pub use jsonl_run_journal::JsonlRunJournal;
 pub use keyring_store::KeyringSecretStore;

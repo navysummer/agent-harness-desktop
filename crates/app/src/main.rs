@@ -15,8 +15,8 @@ use ah_infra::{
 };
 use ah_kernel_pi::PiKernelAdapter;
 use ah_services::{
-    FileService, GitService, KernelRegistry, KernelService, PromptService, ProviderService,
-    RunService,
+    CheckpointService, FileService, GitService, KernelRegistry, KernelService, PromptService,
+    ProviderService, RunService,
 };
 use state::AppState;
 
@@ -56,6 +56,9 @@ fn main() {
     let prompts = Arc::new(PromptService::new(Arc::new(
         ah_infra::JsonPromptStore::new(config_root().join("prompts.json")),
     )));
+    let checkpoints = Arc::new(CheckpointService::new(Arc::new(
+        ah_infra::JsonCheckpointStore::new(config_root().join("checkpoints")),
+    )));
     let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
         ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
     );
@@ -70,6 +73,7 @@ fn main() {
             git,
             runs,
             prompts,
+            checkpoints,
             settings: settings_store,
             config_dir: config_root(),
         },
