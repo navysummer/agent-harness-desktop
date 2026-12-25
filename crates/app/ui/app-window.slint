@@ -12,7 +12,7 @@ export global Texts {
     in-out property <string> nav-console: "控制台";
     in-out property <string> page-console: "Harness 控制台";
     in-out property <string> page-console-title: "HARNESS 控制台";
-    in-out property <string> page-console-sub: "由 Pi Agent Harness 驱动";
+    in-out property <string> page-console-sub: "由当前智能体内核驱动";
     in-out property <string> console-unavailable: "Harness 状态暂不可用";
     in-out property <string> console-unavailable-hint: "启动或继续该会话，然后刷新 Inspector。";
     in-out property <string> msg-console-todo: "该视图暂未实现";
@@ -650,7 +650,7 @@ export component AppWindow inherits Window {
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
     in-out property <[string]> console-tabs;
-    in-out property <int> console-tab-index: 0;
+    in-out property <int> console-tab-index: 1;
     in-out property <string> console-overview;
     in-out property <string> console-stats;
     in-out property <[SessionTreeRow]> run-tree;
@@ -724,7 +724,7 @@ export component AppWindow inherits Window {
                     padding: root.current-page == "sessions" ? 12px : 24px;
                     spacing: 12px;
 
-                    if root.current-page != "sessions": Text {
+                    if root.current-page != "sessions" && root.current-page != "console": Text {
                         text: root.current-page == "sessions" ? Texts.page-sessions
                             : root.current-page == "files" ? Texts.page-files
                             : root.current-page == "git" ? Texts.page-git
@@ -740,7 +740,7 @@ export component AppWindow inherits Window {
                         color: Theme.text;
                     }
 
-                    if root.current-page != "sessions": Rectangle { height: 1px; background: Theme.border; }
+                    if root.current-page != "sessions" && root.current-page != "console": Rectangle { height: 1px; background: Theme.border; }
 
                     if root.current-page == "sessions": HorizontalLayout {
                         spacing: 12px;
@@ -2026,8 +2026,19 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Theme.border; }
 
+                            // Plugins (placeholder)
+                            if root.console-tab-index == 0: VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+
                             // Overview
-                            if root.console-tab-index == 0: Flickable {
+                            if root.console-tab-index == 1: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2036,7 +2047,19 @@ export component AppWindow inherits Window {
                                         padding-top: 60px;
                                         spacing: 8px;
                                         alignment: center;
-                                        Text { text: "∿"; font-size: 34px; color: Theme.text-dim; horizontal-alignment: center; }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            Path {
+                                                width: 40px;
+                                                height: 22px;
+                                                viewbox-width: 40;
+                                                viewbox-height: 22;
+                                                commands: "M 0 11 H 13 L 18 3 L 24 19 L 29 11 H 40";
+                                                stroke: Theme.text-dim;
+                                                stroke-width: 2px;
+                                                fill: transparent;
+                                            }
+                                        }
                                         Text { text: Texts.console-unavailable; font-size: Theme.font-body; font-weight: 600; color: Theme.text; horizontal-alignment: center; }
                                         Text { text: Texts.console-unavailable-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: center; }
                                     }
@@ -2052,7 +2075,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Runs
-                            if root.console-tab-index == 1: ListView {
+                            if root.console-tab-index == 2: ListView {
                                 vertical-stretch: 1;
                                 for run in root.run-rows: Rectangle {
                                     height: 34px;
@@ -2096,7 +2119,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Run detail
-                            if root.console-tab-index == 2: VerticalLayout {
+                            if root.console-tab-index == 3: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
                                 HorizontalLayout {
@@ -2123,7 +2146,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Run tree (runs grouped by project)
-                            if root.console-tab-index == 3: ListView {
+                            if root.console-tab-index == 4: ListView {
                                 vertical-stretch: 1;
                                 for entry in root.run-tree: Rectangle {
                                     height: 30px;
@@ -2153,7 +2176,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Run compare
-                            if root.console-tab-index == 4: VerticalLayout {
+                            if root.console-tab-index == 5: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
 
@@ -2222,7 +2245,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Waterfall
-                            if root.console-tab-index == 6: VerticalLayout {
+                            if root.console-tab-index == 7: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
 
@@ -2277,7 +2300,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Timeline
-                            if root.console-tab-index == 5: ListView {
+                            if root.console-tab-index == 6: ListView {
                                 vertical-stretch: 1;
                                 for item in root.timeline-rows: Rectangle {
                                     height: 30px;
@@ -2314,7 +2337,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Checkpoints
-                            if root.console-tab-index == 9: ListView {
+                            if root.console-tab-index == 10: ListView {
                                 vertical-stretch: 1;
                                 for checkpoint in root.checkpoint-rows: Rectangle {
                                     height: 34px;
@@ -2340,7 +2363,18 @@ export component AppWindow inherits Window {
                             }
 
                             // Context
-                            if root.console-tab-index == 14: Flickable {
+                            // Evals (placeholder)
+                            if root.console-tab-index == 12: VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    text: Texts.msg-console-todo;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            if root.console-tab-index == 15: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2356,7 +2390,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Diagnostics
-                            if root.console-tab-index == 12: Flickable {
+                            if root.console-tab-index == 13: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2372,7 +2406,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Project
-                            if root.console-tab-index == 13: Flickable {
+                            if root.console-tab-index == 14: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2388,7 +2422,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Artifacts
-                            if root.console-tab-index == 7: ListView {
+                            if root.console-tab-index == 8: ListView {
                                 vertical-stretch: 1;
                                 for artifact in root.artifact-rows: Rectangle {
                                     height: 32px;
@@ -2421,7 +2455,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Policy
-                            if root.console-tab-index == 8: Flickable {
+                            if root.console-tab-index == 9: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2437,7 +2471,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Restore (checkpoint restore view)
-                            if root.console-tab-index == 10: ListView {
+                            if root.console-tab-index == 11: ListView {
                                 vertical-stretch: 1;
                                 for checkpoint in root.checkpoint-rows: Rectangle {
                                     height: 34px;
@@ -2463,7 +2497,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Sessions
-                            if root.console-tab-index == 16: ListView {
+                            if root.console-tab-index == 17: ListView {
                                 vertical-stretch: 1;
                                 for entry in root.session-tree: Rectangle {
                                     height: 28px;
@@ -2484,7 +2518,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Tools allowlist (read-only view)
-                            if root.console-tab-index == 15: Flickable {
+                            if root.console-tab-index == 16: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2500,7 +2534,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Stats
-                            if root.console-tab-index == 17: Flickable {
+                            if root.console-tab-index == 18: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -2516,7 +2550,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Not implemented tabs
-                            if root.console-tab-index == 6 || root.console-tab-index == 7: Rectangle {
+                            if root.console-tab-index == 7 || root.console-tab-index == 8: Rectangle {
                                 vertical-stretch: 1;
                                 Text {
                                     text: Texts.msg-console-todo;
