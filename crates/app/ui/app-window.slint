@@ -18,6 +18,29 @@ export global Texts {
     in-out property <string> hint-no-sessions: "无需打开项目，直接发送消息即可创建。";
     in-out property <string> hint-keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止";
     in-out property <string> page-models-subtitle: "统一管理提供商、访问凭证与模型能力";
+    in-out property <string> ph-search-settings: "搜索设置...";
+    in-out property <string> page-settings-ai-sub: "设置助手的思考方式、上下文使用和错误重试。";
+    in-out property <string> opt-all-tools: "全部";
+    in-out property <string> opt-full-access: "完全访问权限";
+    in-out property <string> opt-agent-mode: "智能体";
+    in-out property <string> page-settings-general-sub: "语言、主题、对话名称与光圈";
+    in-out property <string> nav-voice: "实时语音";
+    in-out property <string> nav-shortcuts: "快捷键";
+    in-out property <string> nav-menu-order: "更多菜单顺序";
+    in-out property <string> nav-themes: "主题";
+    in-out property <string> nav-pet: "桌宠";
+    in-out property <string> nav-market: "资源市场";
+    in-out property <string> label-app-icon: "应用图标";
+    in-out property <string> hint-icon-theme: "跟随主题 · 大明主题使用红金图标";
+    in-out property <string> label-glow-app: "程序光圈";
+    in-out property <string> label-glow-screen: "屏幕光圈";
+    in-out property <string> label-glow-input: "输入框火焰效果";
+    in-out property <string> lang-system: "跟随系统";
+    in-out property <string> theme-soft-light: "柔和浅色";
+    in-out property <string> section-defaults: "新会话默认设置";
+    in-out property <string> label-default-tools: "默认工具预设";
+    in-out property <string> label-default-perms: "默认权限模式";
+    in-out property <string> label-default-agent: "默认智能体模式";
     in-out property <string> th-name: "名称";
     in-out property <string> th-protocol: "协议";
     in-out property <string> th-models: "模型数";
@@ -580,6 +603,27 @@ export component AppWindow inherits Window {
     in-out property <[ModelCatalogRow]> model-catalog;
     in-out property <string> catalog-updated: "";
     in-out property <bool> mask-accounts: true;
+    in-out property <string> settings-filter: "";
+    in-out property <bool> nav-vis-general: true;
+    in-out property <bool> nav-vis-ai: true;
+    in-out property <bool> nav-vis-providers: true;
+    in-out property <bool> nav-vis-prompts: true;
+    in-out property <bool> nav-vis-agents: true;
+    in-out property <bool> nav-vis-workspace: true;
+    in-out property <bool> nav-vis-stubs: true;
+    in-out property <int> app-icon-index: 0;
+    in-out property <bool> glow-app: false;
+    in-out property <bool> glow-screen: false;
+    in-out property <bool> glow-input: true;
+    in-out property <[string]> language-options;
+    in-out property <int> language-index: 0;
+    in-out property <int> theme-combo-index: 0;
+    in-out property <int> default-tools-index: 0;
+    in-out property <int> default-perms-index: 0;
+    in-out property <int> default-agent-index: 0;
+    callback search-settings(string);
+    in-out property <string> app-version: "0.1.0";
+    callback language-picked();
     callback filter-providers(string);
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
@@ -2467,30 +2511,52 @@ export component AppWindow inherits Window {
                                 padding: 12px;
                                 spacing: 4px;
 
+                                LineEdit {
+                                    placeholder-text: Texts.ph-search-settings;
+                                    edited => { root.search-settings(self.text); }
+                                }
                                 Text {
                                     text: Texts.settings-prefs;
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
-                                SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
-                                SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
+                                if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
+                                if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
+                                if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🎙 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "⌨️ " + Texts.nav-shortcuts; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "☰ " + Texts.nav-menu-order; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🛍 " + Texts.nav-market; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 Text {
                                     text: Texts.settings-agents;
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                SettingsNavItem { label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
-                                SettingsNavItem { label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
+                                if root.nav-vis-prompts: SettingsNavItem { label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
+                                if root.nav-vis-agents: SettingsNavItem { label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
                                 Text {
                                     text: Texts.settings-workspace;
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                SettingsNavItem { label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
+                                if root.nav-vis-workspace: SettingsNavItem { label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
+                                Rectangle { vertical-stretch: 1; }
+                                Text {
+                                    text: "Pi-Harness";
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    color: Theme.text-dim;
+                                }
+                                Text {
+                                    text: root.app-version;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                }
                             }
                         }
 
@@ -2501,37 +2567,159 @@ export component AppWindow inherits Window {
                             border-width: 1px;
                             border-color: Theme.border;
 
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 10px;
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
 
-                                Text { text: Texts.page-settings-general; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
-                                Rectangle { height: 1px; background: Theme.border; }
+                                    Text { text: Texts.page-settings-general; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-settings-general-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-language; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    RowButton { label: Texts.lang-zh; primary: root.locale == "zh"; clicked => { root.set-language("zh"); } }
-                                    RowButton { label: Texts.lang-en; primary: root.locale == "en"; clicked => { root.set-language("en"); } }
+                                    // 通用 card
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            Text { text: Texts.nav-settings-general; font-size: Theme.font-body; font-weight: 600; color: Theme.text; padding-bottom: 8px; }
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-language; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: root.language-options;
+                                                    current-index <=> root.language-index;
+                                                    selected => { root.language-picked(); }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-theme; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: [
+                                                        Texts.theme-soft-light,
+                                                        Texts.theme-dark,
+                                                    ];
+                                                    current-index <=> root.theme-combo-index;
+                                                    selected => { root.set-dark-theme(root.theme-combo-index == 1); }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-my-name; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                LineEdit { text <=> root.my-name; width: 320px; horizontal-alignment: right; }
+                                                RowButton { label: Texts.btn-save; primary: false; clicked => { root.save-profile(); } }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-assistant-name; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                LineEdit { text <=> root.assistant-name; width: 320px; horizontal-alignment: right; }
+                                            }
+                                            Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; padding-top: 6px; }
+                                        }
+                                    }
+
+                                    // 应用图标 card
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 10px;
+
+                                            Text { text: Texts.label-app-icon; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                Rectangle {
+                                                    height: 96px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 10px;
+                                                    border-width: root.app-icon-index == 0 ? 2px : 1px;
+                                                    border-color: root.app-icon-index == 0 ? Theme.accent : Theme.border;
+                                                    background: Theme.panel;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 6px;
+                                                        Text { text: "⬡"; font-size: 30px; horizontal-alignment: center; color: Theme.accent; }
+                                                        Text { text: "经典"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                    }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 0; } }
+                                                }
+                                                Rectangle {
+                                                    height: 96px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 10px;
+                                                    border-width: root.app-icon-index == 1 ? 2px : 1px;
+                                                    border-color: root.app-icon-index == 1 ? Theme.accent : Theme.border;
+                                                    background: Theme.panel;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 6px;
+                                                        Text { text: "🔶"; font-size: 26px; horizontal-alignment: center; }
+                                                        Text { text: "大明"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                    }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 1; } }
+                                                }
+                                                Rectangle {
+                                                    height: 96px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: 10px;
+                                                    border-width: root.app-icon-index == 2 ? 2px : 1px;
+                                                    border-color: root.app-icon-index == 2 ? Theme.accent : Theme.border;
+                                                    background: Theme.panel;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 6px;
+                                                        Text { text: "🌌"; font-size: 26px; horizontal-alignment: center; }
+                                                        Text { text: "量子"; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
+                                                    }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 2; } }
+                                                }
+                                            }
+                                            Text { text: Texts.hint-icon-theme; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                            Rectangle { height: 1px; background: Theme.border; padding-top: 6px; }
+                                            HorizontalLayout {
+                                                padding-top: 10px;
+                                                Text { text: Texts.label-glow-app; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                Switch { checked <=> root.glow-app; }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-glow-screen; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                Switch { checked <=> root.glow-screen; }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px;
+                                                Text { text: Texts.label-glow-input; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                Switch { checked <=> root.glow-input; }
+                                            }
+                                        }
+                                    }
                                 }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-theme; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    RowButton { label: Texts.theme-light; primary: !root.dark-theme; clicked => { root.set-dark-theme(false); } }
-                                    RowButton { label: Texts.theme-dark; primary: root.dark-theme; clicked => { root.set-dark-theme(true); } }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-my-name; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    LineEdit { text <=> root.my-name; horizontal-stretch: 1; }
-                                    RowButton { label: Texts.btn-save; primary: false; clicked => { root.save-profile(); } }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-assistant-name; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    LineEdit { text <=> root.assistant-name; horizontal-stretch: 1; }
-                                }
-                                Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; }
                             }
                         }
 
@@ -2542,51 +2730,154 @@ export component AppWindow inherits Window {
                             border-width: 1px;
                             border-color: Theme.border;
 
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 10px;
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
 
-                                Text { text: Texts.page-settings-ai; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
-                                Rectangle { height: 1px; background: Theme.border; }
+                                    Text { text: Texts.page-settings-ai; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.page-settings-ai-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-thinking-level; width: 180px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    ComboBox {
-                                        min-width: 160px;
-                                        model: root.thinking-options;
-                                        current-index <=> root.default-thinking-index;
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            Text { text: Texts.nav-settings-ai; font-size: Theme.font-body; font-weight: 600; color: Theme.text; padding-bottom: 8px; }
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-thinking-level; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: root.thinking-options;
+                                                    current-index <=> root.default-thinking-index;
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                VerticalLayout {
+                                                    spacing: 2px;
+                                                    horizontal-stretch: 1;
+                                                    Text { text: Texts.label-compaction; font-size: Theme.font-body; color: Theme.text; }
+                                                    Text { text: Texts.hint-compaction; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                }
+                                                Switch {
+                                                    checked <=> root.compaction-enabled;
+                                                    toggled => { root.toggle-compaction(); }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                spacing: 24px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    Text { text: Texts.label-reserve-tokens; font-size: Theme.font-body; color: Theme.text; }
+                                                    LineEdit { text <=> root.reserve-tokens; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    Text { text: Texts.label-keep-tokens; font-size: Theme.font-body; color: Theme.text; }
+                                                    LineEdit { text <=> root.keep-tokens; }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-retry; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                Switch {
+                                                    checked <=> root.retry-enabled;
+                                                    toggled => { root.toggle-retry(); }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-max-retries; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                LineEdit { text <=> root.max-retries; width: 120px; }
+                                            }
+                                            HorizontalLayout {
+                                                padding-top: 12px;
+                                                spacing: 10px;
+                                                RowButton { label: Texts.btn-save-changes; primary: true; clicked => { root.save-ai-settings(); } }
+                                                RowButton { label: Texts.btn-reload; primary: false; clicked => { root.reload-ai-settings(); } }
+                                                Text { text: root.ai-settings-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            }
+                                        }
+                                    }
+
+                                    Text { text: Texts.section-defaults; font-size: Theme.font-body; font-weight: 700; color: Theme.text; padding-top: 4px; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-default-tools; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: [Texts.opt-all-tools];
+                                                    current-index <=> root.default-tools-index;
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-default-perms; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: [Texts.opt-full-access];
+                                                    current-index <=> root.default-perms-index;
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-default-agent; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                                ComboBox {
+                                                    min-width: 320px;
+                                                    model: [Texts.opt-agent-mode];
+                                                    current-index <=> root.default-agent-index;
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    VerticalLayout {
-                                        width: 220px;
-                                        Text { text: Texts.label-compaction; font-size: Theme.font-body; color: Theme.text; }
-                                        Text { text: Texts.hint-compaction; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
-                                    }
-                                    RowButton { label: root.compaction-enabled ? Texts.toggle-on : Texts.toggle-off; primary: root.compaction-enabled; clicked => { root.toggle-compaction(); } }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-reserve-tokens; width: 180px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    LineEdit { text <=> root.reserve-tokens; horizontal-stretch: 1; }
-                                    Text { text: Texts.label-keep-tokens; width: 160px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    LineEdit { text <=> root.keep-tokens; horizontal-stretch: 1; }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Text { text: Texts.label-retry; width: 180px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    RowButton { label: root.retry-enabled ? Texts.toggle-on : Texts.toggle-off; primary: root.retry-enabled; clicked => { root.toggle-retry(); } }
-                                    Text { text: Texts.label-max-retries; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
-                                    LineEdit { text <=> root.max-retries; width: 80px; }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    RowButton { label: Texts.btn-save-changes; primary: true; clicked => { root.save-ai-settings(); } }
-                                    RowButton { label: Texts.btn-reload; primary: false; clicked => { root.reload-ai-settings(); } }
-                                    Text { text: root.ai-settings-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                }
+                            }
+                        }
+
+                        // ---- Stub settings (voice/shortcuts/themes/pet/market) ----
+                        if root.settings-section == "stub": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            Text {
+                                text: Texts.msg-console-todo;
+                                color: Theme.text-dim;
+                                font-size: Theme.font-body;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
                             }
                         }
 

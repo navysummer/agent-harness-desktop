@@ -39,6 +39,35 @@ pub struct UiTexts {
     pub btn_mask_accounts: &'static str,
     pub btn_new_provider: &'static str,
     pub page_models_subtitle: &'static str,
+    pub ph_search_settings: &'static str,
+    pub page_settings_general_sub: &'static str,
+    pub nav_settings_general: &'static str,
+    pub nav_settings_ai: &'static str,
+    pub nav_settings_providers: &'static str,
+    pub nav_settings_prompts: &'static str,
+    pub nav_settings_agents: &'static str,
+    pub nav_settings_workspace: &'static str,
+    pub nav_voice: &'static str,
+    pub nav_shortcuts: &'static str,
+    pub nav_menu_order: &'static str,
+    pub nav_themes: &'static str,
+    pub nav_pet: &'static str,
+    pub nav_market: &'static str,
+    pub label_app_icon: &'static str,
+    pub hint_icon_theme: &'static str,
+    pub label_glow_app: &'static str,
+    pub label_glow_screen: &'static str,
+    pub label_glow_input: &'static str,
+    pub lang_system: &'static str,
+    pub theme_soft_light: &'static str,
+    pub section_defaults: &'static str,
+    pub label_default_tools: &'static str,
+    pub label_default_perms: &'static str,
+    pub label_default_agent: &'static str,
+    pub page_settings_ai_sub: &'static str,
+    pub opt_all_tools: &'static str,
+    pub opt_full_access: &'static str,
+    pub opt_agent_mode: &'static str,
     pub nav_console: &'static str,
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
@@ -210,6 +239,35 @@ const ZH: UiTexts = UiTexts {
     btn_mask_accounts: "账号打码",
     btn_new_provider: "新建提供商",
     page_models_subtitle: "统一管理提供商、访问凭证与模型能力",
+    ph_search_settings: "搜索设置...",
+    page_settings_general_sub: "语言、主题、对话名称与光圈",
+    nav_settings_general: "通用",
+    nav_settings_ai: "AI",
+    nav_settings_providers: "提供商",
+    nav_settings_prompts: "指令",
+    nav_settings_agents: "子智能体",
+    nav_settings_workspace: "项目与日志",
+    nav_voice: "实时语音",
+    nav_shortcuts: "快捷键",
+    nav_menu_order: "更多菜单顺序",
+    nav_themes: "主题",
+    nav_pet: "桌宠",
+    nav_market: "资源市场",
+    label_app_icon: "应用图标",
+    hint_icon_theme: "跟随主题 · 大明主题使用红金图标",
+    label_glow_app: "程序光圈",
+    label_glow_screen: "屏幕光圈",
+    label_glow_input: "输入框火焰效果",
+    lang_system: "跟随系统",
+    theme_soft_light: "柔和浅色",
+    section_defaults: "新会话默认设置",
+    label_default_tools: "默认工具预设",
+    label_default_perms: "默认权限模式",
+    label_default_agent: "默认智能体模式",
+    page_settings_ai_sub: "设置助手的思考方式、上下文使用和错误重试。",
+    opt_all_tools: "全部",
+    opt_full_access: "完全访问权限",
+    opt_agent_mode: "智能体",
     nav_console: "控制台",
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
@@ -381,6 +439,35 @@ const EN: UiTexts = UiTexts {
     btn_mask_accounts: "Mask accounts",
     btn_new_provider: "New provider",
     page_models_subtitle: "Manage providers, credentials and model capabilities",
+    ph_search_settings: "Search settings...",
+    page_settings_general_sub: "Language, theme, chat names and glow",
+    nav_settings_general: "General",
+    nav_settings_ai: "AI",
+    nav_settings_providers: "Providers",
+    nav_settings_prompts: "Instructions",
+    nav_settings_agents: "Subagents",
+    nav_settings_workspace: "Project & logs",
+    nav_voice: "Live voice",
+    nav_shortcuts: "Shortcuts",
+    nav_menu_order: "Menu order",
+    nav_themes: "Themes",
+    nav_pet: "Desktop pet",
+    nav_market: "Marketplace",
+    label_app_icon: "App icon",
+    hint_icon_theme: "Follows theme · Damming theme uses red-gold icons",
+    label_glow_app: "App glow",
+    label_glow_screen: "Screen glow",
+    label_glow_input: "Input flame effect",
+    lang_system: "Follow system",
+    theme_soft_light: "Soft light",
+    section_defaults: "New session defaults",
+    label_default_tools: "Default tool preset",
+    label_default_perms: "Default permission mode",
+    label_default_agent: "Default agent mode",
+    page_settings_ai_sub: "How the assistant thinks, uses context and retries",
+    opt_all_tools: "All tools",
+    opt_full_access: "Full access",
+    opt_agent_mode: "Agent",
     nav_console: "Console",
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
@@ -552,6 +639,35 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_mask_accounts(t.btn_mask_accounts.into());
     global.set_btn_new_provider(t.btn_new_provider.into());
     global.set_page_models_subtitle(t.page_models_subtitle.into());
+    global.set_ph_search_settings(t.ph_search_settings.into());
+    global.set_page_settings_general_sub(t.page_settings_general_sub.into());
+    global.set_nav_settings_general(t.nav_settings_general.into());
+    global.set_nav_settings_ai(t.nav_settings_ai.into());
+    global.set_nav_settings_providers(t.nav_settings_providers.into());
+    global.set_nav_settings_prompts(t.nav_settings_prompts.into());
+    global.set_nav_settings_agents(t.nav_settings_agents.into());
+    global.set_nav_settings_workspace(t.nav_settings_workspace.into());
+    global.set_nav_voice(t.nav_voice.into());
+    global.set_nav_shortcuts(t.nav_shortcuts.into());
+    global.set_nav_menu_order(t.nav_menu_order.into());
+    global.set_nav_themes(t.nav_themes.into());
+    global.set_nav_pet(t.nav_pet.into());
+    global.set_nav_market(t.nav_market.into());
+    global.set_label_app_icon(t.label_app_icon.into());
+    global.set_hint_icon_theme(t.hint_icon_theme.into());
+    global.set_label_glow_app(t.label_glow_app.into());
+    global.set_label_glow_screen(t.label_glow_screen.into());
+    global.set_label_glow_input(t.label_glow_input.into());
+    global.set_lang_system(t.lang_system.into());
+    global.set_theme_soft_light(t.theme_soft_light.into());
+    global.set_section_defaults(t.section_defaults.into());
+    global.set_label_default_tools(t.label_default_tools.into());
+    global.set_label_default_perms(t.label_default_perms.into());
+    global.set_label_default_agent(t.label_default_agent.into());
+    global.set_page_settings_ai_sub(t.page_settings_ai_sub.into());
+    global.set_opt_all_tools(t.opt_all_tools.into());
+    global.set_opt_full_access(t.opt_full_access.into());
+    global.set_opt_agent_mode(t.opt_agent_mode.into());
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());
@@ -563,6 +679,12 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_page_settings(t.page_settings.into());
     global.set_btn_new_session(t.btn_new_session.into());
     global.set_btn_abort(t.btn_abort.into());
+    apply_texts_rest(app, t);
+}
+
+/// Second half of the static-chrome strings.
+fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
     global.set_btn_retry(t.btn_retry.into());
     global.set_btn_fork(t.btn_fork.into());
     global.set_btn_checkpoint(t.btn_checkpoint.into());

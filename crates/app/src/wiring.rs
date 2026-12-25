@@ -18,6 +18,48 @@ use crate::{
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
+    sync_settings_combos(app, state);
+    app.set_app_version(env!("CARGO_PKG_VERSION").into());
+    app.on_search_settings({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            let needle = text.trim().to_lowercase();
+            let t = state.text();
+            let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(&needle);
+            app.set_nav_vis_general(hits(t.nav_settings_general));
+            app.set_nav_vis_ai(hits(t.nav_settings_ai));
+            app.set_nav_vis_providers(hits(t.nav_settings_providers));
+            app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
+            app.set_nav_vis_agents(hits(t.nav_settings_agents));
+            app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
+            app.set_nav_vis_stubs(
+                needle.is_empty()
+                    || hits(t.nav_voice)
+                    || hits(t.nav_shortcuts)
+                    || hits(t.nav_menu_order)
+                    || hits(t.nav_themes)
+                    || hits(t.nav_pet)
+                    || hits(t.nav_market),
+            );
+        }
+    });
+    app.on_language_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let language = if app.get_language_index() == 2 {
+                "en"
+            } else {
+                "zh"
+            };
+            if language != state.text().language {
+                app.invoke_set_language(language.into());
+            }
+        }
+    });
     refresh_console_tabs(app, state);
     refresh_kernels(app, state);
     refresh_providers(app, state);
@@ -874,6 +916,28 @@ fn relative_time(ms: u64) -> String {
     } else {
         format!("{} 天前", diff / 86_400)
     }
+}
+
+/// Fills the settings language/theme combos and syncs their selection.
+fn sync_settings_combos(app: &AppWindow, state: &AppState) {
+    let t = state.text();
+    let options = vec![
+        t.lang_system,
+        if t.language == "zh" {
+            "中文"
+        } else {
+            "Chinese"
+        },
+        "English",
+    ];
+    app.set_language_options(ModelRc::from(Rc::new(VecModel::from(
+        options
+            .into_iter()
+            .map(Into::into)
+            .collect::<Vec<slint::SharedString>>(),
+    ))));
+    app.set_language_index(if t.language == "en" { 2 } else { 0 });
+    app.set_theme_combo_index(i32::from(app.get_dark_theme()));
 }
 
 fn refresh_all(app: &AppWindow, state: &AppState) {
@@ -1746,6 +1810,7 @@ fn wire_language(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     if result.is_ok() {
                         crate::text::apply_texts(&app, &state.text());
+                        sync_settings_combos(&app, &state);
                         refresh_console_tabs(&app, &state);
                         sync_chat(&app, &state);
                     }
