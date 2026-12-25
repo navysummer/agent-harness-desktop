@@ -392,6 +392,39 @@ component ConsoleTab inherits Rectangle {
     }
 }
 
+component GoldSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: checked ? Theme.accent : Theme.border;
+    animate background { duration: 120ms; }
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #f3ede1;
+        animate x { duration: 120ms; }
+    }
+
+    opacity: root.enabled ? 1 : 0.5;
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
 component RowButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
@@ -1823,7 +1856,7 @@ export component AppWindow inherits Window {
                                                     VerticalLayout {
                                                         width: 60px;
                                                         alignment: center;
-                                                        Switch {
+                                                        GoldSwitch {
                                                             checked: provider.active;
                                                             enabled: !provider.native;
                                                             toggled => { root.activate-provider(provider.id); }
@@ -3011,19 +3044,19 @@ export component AppWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-top: 10px;
                                                 Text { text: Texts.label-glow-app; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-                                                Switch { checked <=> root.glow-app; toggled => { root.glow-changed("app", root.glow-app); } }
+                                                GoldSwitch { checked <=> root.glow-app; toggled => { root.glow-changed("app", root.glow-app); } }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.label-glow-screen; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-                                                Switch { checked <=> root.glow-screen; toggled => { root.glow-changed("screen", root.glow-screen); } }
+                                                GoldSwitch { checked <=> root.glow-screen; toggled => { root.glow-changed("screen", root.glow-screen); } }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
                                             HorizontalLayout {
                                                 padding-top: 10px;
                                                 Text { text: Texts.label-glow-input; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-                                                Switch { checked <=> root.glow-input; toggled => { root.glow-changed("input", root.glow-input); } }
+                                                GoldSwitch { checked <=> root.glow-input; toggled => { root.glow-changed("input", root.glow-input); } }
                                             }
                                         }
                                     }
@@ -3080,7 +3113,7 @@ export component AppWindow inherits Window {
                                                     Text { text: Texts.label-compaction; font-size: Theme.font-body; color: Theme.text; }
                                                     Text { text: Texts.hint-compaction; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
-                                                Switch {
+                                                GoldSwitch {
                                                     checked <=> root.compaction-enabled;
                                                     toggled => { root.toggle-compaction(); }
                                                 }
@@ -3106,7 +3139,7 @@ export component AppWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.label-retry; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
-                                                Switch {
+                                                GoldSwitch {
                                                     checked <=> root.retry-enabled;
                                                     toggled => { root.toggle-retry(); }
                                                 }
@@ -3333,25 +3366,25 @@ export component AppWindow inherits Window {
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.nav-console; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Switch { checked <=> root.nav-show-console; toggled => { root.nav-visibility-changed("console", root.nav-show-console); } }
+                                                GoldSwitch { checked <=> root.nav-show-console; toggled => { root.nav-visibility-changed("console", root.nav-show-console); } }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.nav-models; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Switch { checked <=> root.nav-show-models; toggled => { root.nav-visibility-changed("models", root.nav-show-models); } }
+                                                GoldSwitch { checked <=> root.nav-show-models; toggled => { root.nav-visibility-changed("models", root.nav-show-models); } }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.nav-prompts; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Switch { checked <=> root.nav-show-prompts; toggled => { root.nav-visibility-changed("prompts", root.nav-show-prompts); } }
+                                                GoldSwitch { checked <=> root.nav-show-prompts; toggled => { root.nav-visibility-changed("prompts", root.nav-show-prompts); } }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
                                             HorizontalLayout {
                                                 padding-top: 10px; padding-bottom: 10px;
                                                 Text { text: Texts.nav-settings-agents; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Switch { checked <=> root.nav-show-agents; toggled => { root.nav-visibility-changed("agents", root.nav-show-agents); } }
+                                                GoldSwitch { checked <=> root.nav-show-agents; toggled => { root.nav-visibility-changed("agents", root.nav-show-agents); } }
                                             }
                                         }
                                     }
