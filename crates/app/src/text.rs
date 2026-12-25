@@ -73,7 +73,14 @@ pub struct UiTexts {
     pub page_console_sub: &'static str,
     pub console_unavailable: &'static str,
     pub console_unavailable_hint: &'static str,
-    pub opt_all_tools: &'static str,
+    pub opt_tools_all: &'static str,
+    pub opt_tools_allowlist: &'static str,
+    pub shortcuts_sub: &'static str,
+    pub shortcut_send: &'static str,
+    pub shortcut_queue: &'static str,
+    pub shortcut_newline: &'static str,
+    pub shortcut_stop: &'static str,
+    pub shortcuts_custom_hint: &'static str,
     pub opt_full_access: &'static str,
     pub opt_agent_mode: &'static str,
     pub label_waterfall_run: &'static str,
@@ -286,7 +293,14 @@ const ZH: UiTexts = UiTexts {
     page_console_sub: "由 Pi Agent Harness 驱动",
     console_unavailable: "Harness 状态暂不可用",
     console_unavailable_hint: "启动或继续该会话，然后刷新 Inspector。",
-    opt_all_tools: "全部",
+    opt_tools_all: "全部工具",
+    opt_tools_allowlist: "遵循工具白名单",
+    shortcuts_sub: "会话输入与运行控制的内置快捷键",
+    shortcut_send: "发送消息",
+    shortcut_queue: "加入队列",
+    shortcut_newline: "输入框换行",
+    shortcut_stop: "终止运行",
+    shortcuts_custom_hint: "自定义快捷键暂未开放。",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
     label_waterfall_run: "选择运行",
@@ -499,7 +513,14 @@ const EN: UiTexts = UiTexts {
     page_console_sub: "Powered by Pi Agent Harness",
     console_unavailable: "Harness status unavailable",
     console_unavailable_hint: "Start or resume a session, then refresh the inspector.",
-    opt_all_tools: "All tools",
+    opt_tools_all: "All tools",
+    opt_tools_allowlist: "Follow tool allowlist",
+    shortcuts_sub: "Built-in shortcuts for the composer and run control",
+    shortcut_send: "Send message",
+    shortcut_queue: "Queue prompt",
+    shortcut_newline: "Newline in composer",
+    shortcut_stop: "Stop run",
+    shortcuts_custom_hint: "Custom shortcuts are not available yet.",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
     label_waterfall_run: "Pick a run",
@@ -712,7 +733,14 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_page_console_sub(t.page_console_sub.into());
     global.set_console_unavailable(t.console_unavailable.into());
     global.set_console_unavailable_hint(t.console_unavailable_hint.into());
-    global.set_opt_all_tools(t.opt_all_tools.into());
+    global.set_opt_tools_all(t.opt_tools_all.into());
+    global.set_opt_tools_allowlist(t.opt_tools_allowlist.into());
+    global.set_shortcuts_sub(t.shortcuts_sub.into());
+    global.set_shortcut_send(t.shortcut_send.into());
+    global.set_shortcut_queue(t.shortcut_queue.into());
+    global.set_shortcut_newline(t.shortcut_newline.into());
+    global.set_shortcut_stop(t.shortcut_stop.into());
+    global.set_shortcuts_custom_hint(t.shortcuts_custom_hint.into());
     global.set_opt_full_access(t.opt_full_access.into());
     global.set_opt_agent_mode(t.opt_agent_mode.into());
     global.set_label_waterfall_run(t.label_waterfall_run.into());

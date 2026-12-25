@@ -50,6 +50,14 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// New-session tool preset: `"all"` (no restriction) or `"allowlist"`.
+    fn default_tools_preset(&self) -> String {
+        "all".to_owned()
+    }
+    fn set_default_tools_preset(&self, _preset: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Per-session spend ceiling in USD; `0.0` disables the limit.
     fn budget_usd(&self) -> f64 {
         0.0

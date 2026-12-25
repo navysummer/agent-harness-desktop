@@ -74,7 +74,11 @@ impl AppState {
         default_kernel: KernelId,
         project_dir: std::path::PathBuf,
     ) -> Self {
-        let texts = crate::text::texts_for(&services.settings.language());
+        let mut language = services.settings.language();
+        if language.is_empty() {
+            language = ah_infra::system_language().unwrap_or_else(|| "zh".to_owned());
+        }
+        let texts = crate::text::texts_for(&language);
         let AppServices {
             kernel,
             files,
@@ -204,7 +208,12 @@ impl AppState {
         self.settings
             .set_language(language)
             .map_err(|e| e.to_string())?;
-        *self.texts.write().expect("poisoned texts") = crate::text::texts_for(language);
+        let resolved = if language.is_empty() {
+            ah_infra::system_language().unwrap_or_else(|| "zh".to_owned())
+        } else {
+            language.to_owned()
+        };
+        *self.texts.write().expect("poisoned texts") = crate::text::texts_for(&resolved);
         Ok(())
     }
 

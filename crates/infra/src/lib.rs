@@ -69,3 +69,11 @@ pub fn find_executable(name: &str) -> Option<std::path::PathBuf> {
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
 }
+
+/// Best-effort system locale tag ("zh"/"en"/…); `None` when undetectable.
+#[must_use]
+pub fn system_language() -> Option<String> {
+    let locale = sys_locale::get_locale()?;
+    let lang = locale.split(['-', '_']).next()?.to_lowercase();
+    (!lang.is_empty()).then_some(lang)
+}

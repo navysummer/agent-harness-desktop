@@ -19,6 +19,26 @@ use crate::{
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
     sync_settings_combos(app, state);
+    {
+        let t = state.text();
+        let presets = vec![t.opt_tools_all, t.opt_tools_allowlist];
+        app.set_tools_preset_options(ModelRc::from(Rc::new(VecModel::from(
+            presets.into_iter().map(Into::into).collect::<Vec<_>>(),
+        ))));
+        app.set_default_tools_index(i32::from(
+            state.settings().default_tools_preset() == "allowlist",
+        ));
+    }
+    app.on_default_tools_picked({
+        let state = Arc::clone(state);
+        move |index| {
+            let _ = state.settings().set_default_tools_preset(if index == 1 {
+                "allowlist"
+            } else {
+                "all"
+            });
+        }
+    });
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     wire_settings_extras(app, state);
     app.on_preset_provider({
@@ -163,6 +183,21 @@ fn wire_settings_search(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// Resolves the tools restriction for a new session from the AI settings:
+/// "all" runs unrestricted; "allowlist" applies the configured allowlist.
+fn session_tools(state: &AppState) -> Option<String> {
+    if state.settings().default_tools_preset() == "allowlist" {
+        let allowlist = state.tools_allowlist();
+        if allowlist.is_empty() {
+            None
+        } else {
+            Some(allowlist)
+        }
+    } else {
+        None
+    }
+}
+
 /// Copies chat text to the system clipboard via the platform tool.
 fn wire_clipboard(app: &AppWindow) {
     app.on_copy_to_clipboard({
@@ -261,7 +296,7 @@ fn wire_replay_run(app: &AppWindow, state: &Arc<AppState>) {
                             state.kernel(),
                             &state.project_dir(),
                             None,
-                            Some(state.tools_allowlist()),
+                            session_tools(&state),
                         )
                         .and_then(|()| hub.prompt(prompt.as_str())),
                     Err(e) => Err(e.to_string()),
@@ -625,7 +660,7 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
                         state.kernel(),
                         &state.project_dir(),
                         file.as_path(),
-                        Some(state.tools_allowlist()),
+                        session_tools(&state),
                     ),
                     Err(e) => Err(e.to_string()),
                 };
@@ -651,7 +686,7 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
                         state.kernel(),
                         &state.project_dir(),
                         Some(file.as_path()),
-                        Some(state.tools_allowlist()),
+                        session_tools(&state),
                     ),
                     Err(e) => Err(e.to_string()),
                 };
@@ -1159,7 +1194,12 @@ fn sync_settings_combos(app: &AppWindow, state: &AppState) {
             .map(Into::into)
             .collect::<Vec<slint::SharedString>>(),
     ))));
-    app.set_language_index(if t.language == "en" { 2 } else { 0 });
+    let stored = state.settings().language();
+    app.set_language_index(match stored.as_str() {
+        "en" => 2,
+        "zh" => 1,
+        _ => 0,
+    });
     app.set_theme_combo_index(i32::from(app.get_dark_theme()));
 }
 
@@ -1192,7 +1232,7 @@ fn wire_start_session(app: &AppWindow, state: Arc<AppState>) {
                         state.kernel(),
                         &state.project_dir(),
                         None,
-                        Some(state.tools_allowlist()),
+                        session_tools(&state),
                     ),
                     Err(e) => Err(e.to_string()),
                 };
@@ -2753,7 +2793,7 @@ fn wire_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
                         state.kernel(),
                         &state.project_dir(),
                         snapshot.as_path(),
-                        Some(state.tools_allowlist()),
+                        session_tools(&state),
                     ),
                     Err(e) => Err(e.to_string()),
                 };

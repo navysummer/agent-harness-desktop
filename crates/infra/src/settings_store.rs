@@ -18,6 +18,8 @@ struct Settings {
     budget_usd: f64,
     #[serde(default)]
     my_name: String,
+    #[serde(default = "default_tools_preset")]
+    default_tools_preset: String,
     #[serde(default)]
     last_project: String,
     #[serde(default)]
@@ -38,6 +40,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_tools_preset() -> String {
+    "all".to_owned()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -45,6 +51,7 @@ impl Default for Settings {
             tools_allowlist: String::new(),
             budget_usd: 0.0,
             my_name: String::new(),
+            default_tools_preset: "all".to_owned(),
             last_project: String::new(),
             app_icon: 0,
             glow_app: false,
@@ -84,12 +91,8 @@ impl JsonSettingsStore {
 
 impl UiSettingsStore for JsonSettingsStore {
     fn language(&self) -> String {
-        let language = self.read().language;
-        if language.is_empty() {
-            "zh".to_owned()
-        } else {
-            language
-        }
+        // Empty means "follow system"; consumers resolve it.
+        self.read().language
     }
 
     fn set_language(&self, language: &str) -> Result<()> {
@@ -145,6 +148,19 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_glow_input(&self, on: bool) -> Result<()> {
         let mut settings = self.read();
         settings.glow_input = on;
+        self.write(&settings)
+    }
+
+    fn default_tools_preset(&self) -> String {
+        self.read().default_tools_preset
+    }
+
+    fn set_default_tools_preset(&self, preset: &str) -> Result<()> {
+        let mut settings = self.read();
+        preset
+            .trim()
+            .to_owned()
+            .clone_into(&mut settings.default_tools_preset);
         self.write(&settings)
     }
 
@@ -214,7 +230,7 @@ fn language_round_trips() {
     let dir = std::env::temp_dir().join(format!("ah-settings-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let store = JsonSettingsStore::new(dir.join("settings.json"));
-    assert_eq!(store.language(), "zh");
+    assert_eq!(store.language(), ""); // empty = follow system
     store.set_language("en").unwrap();
     assert_eq!(store.language(), "en");
     assert_eq!(store.tools_allowlist(), "");

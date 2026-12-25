@@ -25,6 +25,14 @@ export global Texts {
     in-out property <string> ph-search-settings: "搜索设置...";
     in-out property <string> page-settings-ai-sub: "设置助手的思考方式、上下文使用和错误重试。";
     in-out property <string> opt-all-tools: "全部";
+    in-out property <string> opt-tools-all: "全部工具";
+    in-out property <string> opt-tools-allowlist: "遵循工具白名单";
+    in-out property <string> shortcuts-sub: "会话输入与运行控制的内置快捷键";
+    in-out property <string> shortcut-send: "发送消息";
+    in-out property <string> shortcut-queue: "加入队列";
+    in-out property <string> shortcut-newline: "输入框换行";
+    in-out property <string> shortcut-stop: "终止运行";
+    in-out property <string> shortcuts-custom-hint: "自定义快捷键暂未开放。";
     in-out property <string> opt-full-access: "完全访问权限";
     in-out property <string> opt-agent-mode: "智能体";
     in-out property <string> page-settings-general-sub: "语言、主题、对话名称与光圈";
@@ -408,11 +416,11 @@ component RowButton inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Agent Harness";
+    background: root.glow-screen ? #f3e8ee : Theme.background;
     min-width: 960px;
     min-height: 600px;
     preferred-width: 1200px;
     preferred-height: 760px;
-    background: Theme.background;
 
     in-out property <string> current-page: "sessions";
     in-out property <string> kernel-status: "内核: pi（默认）";
@@ -621,6 +629,8 @@ export component AppWindow inherits Window {
     callback search-settings(string);
     in-out property <string> app-version: "0.1.0";
     callback language-picked();
+    callback default-tools-picked(int);
+    in-out property <[string]> tools-preset-options;
     callback icon-picked(int);
     callback glow-changed(string, bool);
     callback filter-providers(string);
@@ -954,8 +964,10 @@ export component AppWindow inherits Window {
                         Rectangle {
                             background: Theme.panel;
                             border-radius: 16px;
-                            border-width: 1px;
-                            border-color: Theme.border;
+                            border-width: root.glow-app ? 2px : 1px;
+                            border-color: root.glow-app ? Theme.accent : Theme.border;
+                            drop-shadow-blur: root.glow-app ? 16px : 0px;
+                            drop-shadow-color: Theme.accent-soft;
                             horizontal-stretch: 1;
                             vertical-stretch: 1;
 
@@ -2766,7 +2778,7 @@ export component AppWindow inherits Window {
                                 if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
                                 if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🎙 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "⌨️ " + Texts.nav-shortcuts; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "⌨️ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "☰ " + Texts.nav-menu-order; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
@@ -3077,8 +3089,9 @@ export component AppWindow inherits Window {
                                                 Text { text: Texts.label-default-tools; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
                                                 ComboBox {
                                                     min-width: 320px;
-                                                    model: [Texts.opt-all-tools];
+                                                    model: root.tools-preset-options;
                                                     current-index <=> root.default-tools-index;
+                                                    selected => { root.default-tools-picked(root.default-tools-index); }
                                                 }
                                             }
                                             Rectangle { height: 1px; background: Theme.border; }
@@ -3103,6 +3116,66 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // ---- Shortcuts ----
+                        if root.settings-section == "shortcuts": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-shortcuts; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.shortcuts-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.shortcut-send; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Text { text: "Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.shortcut-queue; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Text { text: "⌘+Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.shortcut-newline; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Text { text: "Shift+Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.shortcut-stop; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                                                Text { text: "Esc"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
+                                            }
+                                        }
+                                    }
+
+                                    Text { text: Texts.shortcuts-custom-hint; font-size: Theme.font-small; color: Theme.text-dim; }
                                 }
                             }
                         }
