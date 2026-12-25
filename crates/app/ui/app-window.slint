@@ -514,7 +514,7 @@ export component AppWindow inherits Window {
     callback open-log-dir();
     callback save-tools();
 
-    // Settings restructure (pi-harness parity)
+    // Settings restructure
     in-out property <string> settings-section: "general";
     in-out property <string> locale: "zh";
     in-out property <bool> dark-theme: true;
@@ -619,7 +619,7 @@ export component AppWindow inherits Window {
     in-out property <[string]> thinking-options: ["off", "minimal", "low", "medium", "high"];
     in-out property <[CheckpointRow]> checkpoint-rows;
 
-    // Models page (pi-harness parity)
+    // Models page (cockpit parity)
     in-out property <string> models-tab: "providers";
     in-out property <[ModelCatalogRow]> model-catalog;
     in-out property <string> catalog-updated: "";
@@ -688,7 +688,7 @@ export component AppWindow inherits Window {
     in-out property <int> thinking-index: 2;
 
     HorizontalLayout {
-        // ---- Icon rail (pi-harness style) ----
+        // ---- Icon rail (cockpit style) ----
         Rectangle {
             width: 64px;
             background: Theme.panel;
@@ -747,7 +747,7 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         vertical-stretch: 1;
 
-                        // ---- Session sidebar (pi-harness style) ----
+                        // ---- Session sidebar (cockpit style) ----
                         Rectangle {
                             width: 280px;
                             vertical-stretch: 1;
@@ -1060,7 +1060,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
 
-                                // Composer card (floating, pi-harness style)
+                                // Composer card (floating, cockpit style)
                                 VerticalLayout {
                                     padding: 10px;
                                     padding-top: 4px;
@@ -1576,7 +1576,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // ---- Models page (pi-harness parity) ----
+                    // ---- Models page (cockpit parity) ----
                     if root.current-page == "models": Rectangle {
                         background: Theme.panel;
                         border-radius: Theme.radius;
@@ -1631,7 +1631,7 @@ export component AppWindow inherits Window {
                                 vertical-stretch: 1;
                                 spacing: 12px;
 
-                                // Providers table (pi-harness style)
+                                // Providers table (cockpit style)
                                 Rectangle {
                                     background: Theme.panel;
                                     border-radius: Theme.radius;
@@ -2788,7 +2788,7 @@ export component AppWindow inherits Window {
                                 if root.nav-vis-workspace: SettingsNavItem { label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
                                 Rectangle { vertical-stretch: 1; }
                                 Text {
-                                    text: "Pi-Harness";
+                                    text: "Agent Harness";
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
