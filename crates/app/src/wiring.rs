@@ -34,6 +34,7 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_session_history(app, Arc::clone(state));
     wire_checkpoints(app, state);
     wire_models_page(app, state);
+    wire_session_tree(app, state);
     wire_settings_pages(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
@@ -55,7 +56,43 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
             .map(|(l, _)| l.into())
             .collect();
         app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+        refresh_session_tree(app, state);
     }
+}
+
+/// Rebuilds the sidebar project→sessions tree.
+fn refresh_session_tree(app: &AppWindow, state: &AppState) {
+    let project = state.project_dir();
+    let project_label = project.file_name().map_or_else(
+        || project.display().to_string(),
+        |n| n.to_string_lossy().to_string(),
+    );
+    let mut rows = vec![crate::SessionTreeRow {
+        label: project_label.into(),
+        is_project: true,
+        index: -1,
+    }];
+    for (i, (label, _)) in state.history_rows().into_iter().enumerate() {
+        let index = i32::try_from(i).unwrap_or(-1);
+        rows.push(crate::SessionTreeRow {
+            label: label.into(),
+            is_project: false,
+            index,
+        });
+    }
+    app.set_session_tree(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+fn wire_session_tree(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_select_session({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_history_index(index);
+            app.set_session_status(state.text().msg_session_selected.into());
+        }
+    });
 }
 
 fn selected_session_file(app: &AppWindow, state: &Arc<AppState>) -> Option<std::path::PathBuf> {
@@ -266,6 +303,7 @@ fn finish_session_start(
                     history.into_iter().map(|(label, _)| label.into()).collect();
                 app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
                 app.set_history_index(0);
+                refresh_session_tree(&app, &state);
             });
         });
     });
@@ -761,6 +799,8 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     };
     let budget = state.budget_usd();
     let spend = hub.spent_usd();
+    app.set_tokens_in(fmt_tokens(hub.tokens_in()).into());
+    app.set_tokens_out(fmt_tokens(hub.tokens_out()).into());
     app.set_session_status(
         if budget > 0.0 || spend > 0.0 {
             format!("{base} · 已花费 ${spend:.4} / 上限 ${budget:.2}")
@@ -769,6 +809,16 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
         }
         .into(),
     );
+}
+
+/// Renders a token count compactly (1234 → 1.2k).
+fn fmt_tokens(count: u64) -> String {
+    if count >= 10_000 {
+        let k = f64::from(u32::try_from(count / 100).unwrap_or(u32::MAX)) / 10.0;
+        format!("{k:.1}k")
+    } else {
+        count.to_string()
+    }
 }
 
 fn chat_kind_name(kind: crate::chat::BlockKind) -> &'static str {
@@ -1437,6 +1487,7 @@ fn wire_project_switch(app: &AppWindow, state: &Arc<AppState>) {
                             app.set_editor_preview(false);
                             app.set_session_status("已切换项目，请新建会话".into());
                             refresh_git_view(&app, &state);
+                            refresh_session_tree(&app, &state);
                             sync_chat(&app, &state);
                         }
                         Err(e) => app.set_session_status(format!("切换失败：{e}").into()),

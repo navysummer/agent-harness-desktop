@@ -15,6 +15,9 @@ pub struct UiTexts {
     pub page_runs: &'static str,
     pub page_settings: &'static str,
     pub btn_new_session: &'static str,
+    pub label_project: &'static str,
+    pub label_sessions_group: &'static str,
+    pub msg_session_selected: &'static str,
     pub btn_abort: &'static str,
     pub btn_retry: &'static str,
     pub btn_fork: &'static str,
@@ -151,6 +154,9 @@ const ZH: UiTexts = UiTexts {
     page_runs: "运行",
     page_settings: "设置",
     btn_new_session: "新建会话",
+    label_project: "项目",
+    label_sessions_group: "会话",
+    msg_session_selected: "已选择会话，可继续或分叉",
     btn_abort: "中断",
     btn_retry: "重试",
     btn_fork: "副本",
@@ -287,6 +293,9 @@ const EN: UiTexts = UiTexts {
     page_runs: "Runs",
     page_settings: "Settings",
     btn_new_session: "New session",
+    label_project: "Project",
+    label_sessions_group: "Sessions",
+    msg_session_selected: "Session selected; resume or fork it",
     btn_abort: "Abort",
     btn_retry: "Retry",
     btn_fork: "Fork",
@@ -425,6 +434,8 @@ pub fn texts_for(language: &str) -> UiTexts {
 pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_nav_sessions(t.nav_sessions.into());
+    global.set_label_project(t.label_project.into());
+    global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());
     global.set_nav_runs(t.nav_runs.into());
     global.set_nav_settings(t.nav_settings.into());

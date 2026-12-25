@@ -79,6 +79,8 @@ pub enum AssistantMessageEvent {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentUsage {
     pub total_tokens: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
     pub cost_usd: f64,
 }
 
@@ -146,6 +148,8 @@ fn parse_session_event(kind: &str, rest: &Value) -> Option<RpcSessionEvent> {
                         .get("totalTokens")
                         .and_then(Value::as_u64)
                         .unwrap_or(0),
+                    input_tokens: usage.get("input").and_then(Value::as_u64).unwrap_or(0),
+                    output_tokens: usage.get("output").and_then(Value::as_u64).unwrap_or(0),
                     cost_usd: usage
                         .get("cost")
                         .and_then(|cost| cost.get("total"))
@@ -292,6 +296,8 @@ pub fn map_event(event: &RpcSessionEvent) -> Vec<KernelEvent> {
             vec![KernelEvent::UsageReported {
                 cost_usd: usage.cost_usd,
                 total_tokens: usage.total_tokens,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
             }]
         }),
         RpcSessionEvent::AgentSettled => vec![KernelEvent::TurnFinished],

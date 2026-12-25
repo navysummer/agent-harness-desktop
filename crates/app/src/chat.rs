@@ -191,6 +191,8 @@ pub struct ChatHub {
     vm: ChatViewModel,
     spent_usd: f64,
     turn_cost_usd: f64,
+    tokens_in: u64,
+    tokens_out: u64,
 }
 
 impl ChatHub {
@@ -202,6 +204,8 @@ impl ChatHub {
             vm: ChatViewModel::new(),
             spent_usd: 0.0,
             turn_cost_usd: 0.0,
+            tokens_in: 0,
+            tokens_out: 0,
         }
     }
 
@@ -293,10 +297,14 @@ impl ChatHub {
             if let KernelEvent::UsageReported {
                 cost_usd,
                 total_tokens: _,
+                input_tokens,
+                output_tokens,
             } = &event
             {
                 self.spent_usd += cost_usd;
                 self.turn_cost_usd += cost_usd;
+                self.tokens_in += input_tokens;
+                self.tokens_out += output_tokens;
             }
             self.vm.apply(&event);
             changed = true;
@@ -313,6 +321,18 @@ impl ChatHub {
     /// Consumes the accumulated cost of the last turn.
     pub fn take_turn_cost(&mut self) -> f64 {
         std::mem::take(&mut self.turn_cost_usd)
+    }
+
+    /// Cumulative prompt tokens (↑) of the live session.
+    #[must_use]
+    pub fn tokens_in(&self) -> u64 {
+        self.tokens_in
+    }
+
+    /// Cumulative completion tokens (↓) of the live session.
+    #[must_use]
+    pub fn tokens_out(&self) -> u64 {
+        self.tokens_out
     }
 
     #[must_use]
