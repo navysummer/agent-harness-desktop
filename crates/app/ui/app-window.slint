@@ -343,10 +343,29 @@ component RailItem inherits Rectangle {
         alignment: center;
         spacing: 1px;
 
-        Text {
-            text: root.icon;
-            font-size: 17px;
-            horizontal-alignment: center;
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            clip: false;
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: root.active ? Theme.accent : Theme.text-dim;
+                stroke-width: 1.7px;
+                fill: transparent;
+                commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
+                    : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
+                    : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
+                    : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
+                    : root.icon == "models" ? "M7 7 h10 v10 h-10 z M9 4 v3 M15 4 v3 M9 17 v3 M15 17 v3 M4 9 h3 M4 15 h3 M17 9 h3 M17 15 h3"
+                    : root.icon == "console" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
+                    : root.icon == "prompts" ? "M6 4 h9 l3 3 v13 h-12 z M9 9 h6 M9 12.5 h6 M9 16 h4 M15 4 v3 h3"
+                    : root.icon == "agents" ? "M7 9 h10 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 h-10 a1 1 0 0 1 -1 -1 v-6 a1 1 0 0 1 1 -1 z M12 5 v3 M9.5 13 h0.01 M14.5 13 h0.01 M4 12 h2 M18 12 h2"
+                    : root.icon == "theme" ? (Theme.dark ? "M20 14.5 a8.5 8.5 0 1 1 -10.5 -10.5 a7 7 0 0 0 10.5 10.5 z" : "M12 6.5 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 3 v1.5 M12 18 v3 M4.5 6.5 l1.5 1.5 M18 18 l1.5 1.5 M3 12 h1.5 M19.5 12 h1.5 M4.5 17.5 l1.5 -1.5 M18 6 l1.5 -1.5")
+                    : "M5 8 h11 M19 8 h0.01 M5 16 h3 M11 16 h8 M14 5.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M8.5 16 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0";
+            }
         }
         Text {
             text: root.label;
@@ -734,19 +753,19 @@ export component AppWindow inherits Window {
                 padding-right: 4px;
                 spacing: 4px;
 
-                RailItem { icon: "💬"; label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
-                RailItem { icon: "📂"; label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
-                RailItem { icon: "🌿"; label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
-                RailItem { icon: "▶️"; label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
-                if root.nav-show-models: RailItem { icon: "🧩"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
-                if root.nav-show-console: RailItem { icon: "🖥️"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
-                if root.nav-show-prompts: RailItem { icon: "📝"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
-                if root.nav-show-agents: RailItem { icon: "🤖"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
+                RailItem { icon: "chat"; label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
+                RailItem { icon: "files"; label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
+                RailItem { icon: "git"; label: Texts.nav-git; active: root.current-page == "git"; clicked => { root.current-page = "git"; } }
+                RailItem { icon: "run"; label: Texts.nav-runs; active: root.current-page == "runs"; clicked => { root.current-page = "runs"; } }
+                if root.nav-show-models: RailItem { icon: "models"; label: Texts.nav-models; active: root.current-page == "models"; clicked => { root.current-page = "models"; } }
+                if root.nav-show-console: RailItem { icon: "console"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
+                if root.nav-show-prompts: RailItem { icon: "prompts"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
+                if root.nav-show-agents: RailItem { icon: "agents"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
 
                 Rectangle { vertical-stretch: 1; }
 
-                RailItem { icon: Theme.dark ? "🌙" : "☀️"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { Theme.dark = !Theme.dark; } }
-                RailItem { icon: "⚙️"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
+                RailItem { icon: "theme"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { Theme.dark = !Theme.dark; } }
+                RailItem { icon: "settings"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
             }
         }
 
