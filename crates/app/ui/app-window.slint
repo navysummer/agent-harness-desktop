@@ -1675,11 +1675,12 @@ export component AppWindow inherits Window {
                                                 background: block.kind == "user" ? Theme.accent-soft
                                                     : block.kind == "tool" ? Theme.panel-raised
                                                     : block.kind == "error" ? Theme.danger
+                                                    : block.kind == "code" ? Theme.panel
                                                     : Theme.panel-raised;
                                                 opacity: block.kind == "thinking" ? 0.8 : 1.0;
-                                                border-radius: 12px;
+                                                border-radius: block.kind == "code" ? 8px : 12px;
                                                 max-width: 680px;
-                                                border-width: block.kind == "tool" || block.kind == "user" ? 1px : 0;
+                                                border-width: block.kind == "tool" || block.kind == "user" || block.kind == "code" ? 1px : 0;
                                                 border-color: Theme.border;
                                                 VerticalLayout {
                                                     padding-left: 14px;
@@ -1690,7 +1691,12 @@ export component AppWindow inherits Window {
                                                     Text {
                                                         text: block.text;
                                                         color: block.kind == "error" ? white : Theme.text;
-                                                        font-size: block.kind == "thinking" || block.kind == "tool" ? Theme.font-small : Theme.font-body;
+                                                        font-family: block.kind == "code" ? Theme.mono-font : "";
+                                                        font-size: block.kind == "code" ? 12px
+                                                            : block.kind == "heading" ? 17px
+                                                            : block.kind == "thinking" || block.kind == "tool" ? Theme.font-small
+                                                            : Theme.font-body;
+                                                        font-weight: block.kind == "heading" ? 700 : 400;
                                                         wrap: word-wrap;
                                                         horizontal-stretch: 1;
                                                         vertical-alignment: top;

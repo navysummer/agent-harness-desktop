@@ -7,6 +7,8 @@ export global Theme {
     in-out property <int> accent-index: 0;
     /// Serif family for headings, resolved per-OS at startup.
     in-out property <string> title-font: "Songti SC";
+    /// Monospace family for code blocks, resolved per-OS at startup.
+    in-out property <string> mono-font: "Menlo";
 
     // Surfaces — dark: 墨色底 #0f0d0a，卡片为暖墨层次
     out property <color> background: dark ? #0f0d0a : #f3ede1;

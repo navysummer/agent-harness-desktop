@@ -30,6 +30,94 @@ pub enum BlockKind {
     Error,
 }
 
+/// One markdown-rendered segment of a transcript block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdSeg {
+    pub code: bool,
+    pub heading: bool,
+    pub text: String,
+}
+
+/// Splits a transcript block into markdown segments: fenced code blocks,
+/// headings and plain paragraphs (with `**`/backtick markers stripped and
+/// `- ` bullets turned into `• `). Pure and unit-testable.
+#[must_use]
+pub fn split_markdown(text: &str) -> Vec<MdSeg> {
+    let mut segs: Vec<MdSeg> = Vec::new();
+    let mut in_code = false;
+    let mut text_buf = String::new();
+    let mut code_buf = String::new();
+    for line in text.lines() {
+        if line.trim().starts_with("```") {
+            if in_code {
+                if !code_buf.trim().is_empty() {
+                    segs.push(MdSeg {
+                        code: true,
+                        heading: false,
+                        text: code_buf.trim_end().to_owned(),
+                    });
+                }
+                code_buf.clear();
+            } else if !text_buf.trim().is_empty() {
+                push_text(&mut segs, &text_buf);
+                text_buf.clear();
+            }
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            code_buf.push_str(line);
+            code_buf.push('\n');
+        } else {
+            text_buf.push_str(line);
+            text_buf.push('\n');
+        }
+    }
+    if in_code && !code_buf.trim().is_empty() {
+        segs.push(MdSeg {
+            code: true,
+            heading: false,
+            text: code_buf.trim_end().to_owned(),
+        });
+    }
+    if !text_buf.trim().is_empty() {
+        push_text(&mut segs, &text_buf);
+    }
+    segs
+}
+
+fn push_text(segs: &mut Vec<MdSeg>, buf: &str) {
+    for line in buf.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with('#') {
+            let level = trimmed.chars().take_while(|c| *c == '#').count();
+            if (1..=6).contains(&level) {
+                let title = trimmed.trim_start_matches('#').trim();
+                segs.push(MdSeg {
+                    code: false,
+                    heading: true,
+                    text: title.to_owned(),
+                });
+                continue;
+            }
+        }
+        let mut t = trimmed.to_owned();
+        if let Some(rest) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            t = format!("• {rest}");
+        }
+        t = t.replace("**", "");
+        t = t.replace('`', "");
+        segs.push(MdSeg {
+            code: false,
+            heading: false,
+            text: t,
+        });
+    }
+}
+
 /// Pure view model: applies kernel events to transcript blocks. No I/O, no
 /// threading — fully unit-testable.
 #[derive(Debug, Default)]
@@ -608,5 +696,43 @@ mod tests {
             Some("内核进程退出（code 2）".into())
         );
         assert!(!vm.is_running());
+    }
+}
+
+#[cfg(test)]
+mod md_tests {
+    use super::split_markdown;
+
+    #[test]
+    fn plain_text_is_one_segment() {
+        let segs = split_markdown("你好\n世界");
+        assert_eq!(segs.len(), 2);
+        assert!(!segs[0].code && !segs[0].heading);
+    }
+
+    #[test]
+    fn fenced_code_becomes_code_segment() {
+        let segs = split_markdown("前文\n```rs\nfn main() {}\n```\n后文");
+        assert_eq!(segs.len(), 3);
+        assert!(segs[1].code);
+        assert_eq!(segs[1].text, "fn main() {}");
+        assert!(!segs[2].code);
+    }
+
+    #[test]
+    fn unterminated_fence_tails_as_code() {
+        let segs = split_markdown("```\nlet x = 1;\n");
+        assert_eq!(segs.len(), 1);
+        assert!(segs[0].code);
+    }
+
+    #[test]
+    fn headings_and_bullets_are_styled() {
+        let segs = split_markdown("## 标题\n- 第一项\n**粗体** 与 `代码`");
+        assert!(segs[0].heading);
+        assert_eq!(segs[0].text, "标题");
+        assert!(segs[1].text.starts_with("• "));
+        assert!(!segs[2].text.contains("**"));
+        assert!(!segs[2].text.contains('`'));
     }
 }

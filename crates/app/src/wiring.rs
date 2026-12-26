@@ -1475,9 +1475,31 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     let rows: Vec<ChatBlock> = hub
         .blocks()
         .iter()
-        .map(|b| ChatBlock {
-            kind: chat_kind_name(b.kind).into(),
-            text: b.text.clone().into(),
+        .flat_map(|b| {
+            let kind = chat_kind_name(b.kind);
+            if matches!(
+                b.kind,
+                crate::chat::BlockKind::User | crate::chat::BlockKind::Assistant
+            ) {
+                crate::chat::split_markdown(&b.text)
+                    .into_iter()
+                    .map(move |seg| ChatBlock {
+                        kind: if seg.code {
+                            "code".into()
+                        } else if seg.heading {
+                            "heading".into()
+                        } else {
+                            kind.into()
+                        },
+                        text: seg.text.into(),
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                vec![ChatBlock {
+                    kind: kind.into(),
+                    text: b.text.clone().into(),
+                }]
+            }
         })
         .collect();
     app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(rows))));
