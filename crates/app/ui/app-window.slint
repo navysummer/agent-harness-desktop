@@ -4,6 +4,32 @@ import { Button, ListView, LineEdit, ComboBox, Switch, Palette } from "std-widge
 export { Palette }
 
 export global Texts {
+    in-out property <string> voice-sub: "与语音模型实时交谈，并查看对话记录。";
+    in-out property <string> voice-enable: "启用实时语音";
+    in-out property <string> voice-service: "语音服务";
+    in-out property <string> voice-account: "服务账号";
+    in-out property <string> voice-account-ph: "使用独立 API 密钥";
+    in-out property <string> voice-base-url: "API 基础地址";
+    in-out property <string> voice-model: "语音模型";
+    in-out property <string> voice-timbre: "音色";
+    in-out property <string> voice-protocol: "协议";
+    in-out property <string> voice-api-key: "API 密钥";
+    in-out property <string> voice-key-ph: "请先添加 API 密钥。";
+    in-out property <string> pet-sub: "大肥鱼桌面宠物：窗口、同步与气泡";
+    in-out property <string> pet-banner: "已保留这只桌宠，但对应资源包尚未安装。可打开资源市场获取。";
+    in-out property <string> pet-packs: "宠物包";
+    in-out property <string> pet-import-zip: "导入 ZIP…";
+    in-out property <string> pet-import-folder: "导入文件夹…";
+    in-out property <string> market-sub: "从资源清单安装主题与桌面宠物";
+    in-out property <string> market-tab-themes: "主题";
+    in-out property <string> market-tab-installed: "已安装";
+    in-out property <string> market-search-ph: "搜索资源包";
+    in-out property <string> market-loading: "资源包列表暂不可用，稍后刷新重试。";
+    in-out property <string> prompts-sub: "设置助手在所有任务或指定项目中遵循的指令。";
+    in-out property <string> instructions-global-tab: "全局";
+    in-out property <string> instructions-project-tab: "选择项目";
+    in-out property <string> instructions-hint: "助手在每个项目中都会遵循这些指令。";
+    in-out property <string> instructions-new-session-hint: "更改对新会话生效。请新建会话以使用更新后的指令。";
     in-out property <string> nav-settings-overview: "概览";
     in-out property <string> ov-subtitle: "查看当前模型、内核环境与常用操作";
     in-out property <string> ov-default-model: "默认模型";
@@ -501,6 +527,24 @@ export component AppWindow inherits Window {
     callback manage-models();
     callback open-config-dir();
     callback reload-config();
+    in-out property <bool> voice-enabled: false;
+    in-out property <string> voice-service-value: "OpenAI Realtime";
+    in-out property <string> voice-account-value: "";
+    in-out property <string> voice-base-url-value: "";
+    in-out property <string> voice-model-value: "";
+    in-out property <string> voice-timbre-value: "";
+    in-out property <string> voice-protocol-value: "";
+    in-out property <string> voice-api-key-value: "";
+    in-out property <string> voice-status: "";
+    in-out property <bool> instructions-global: true;
+    in-out property <string> instructions-text: "";
+    in-out property <string> instructions-path: "";
+    in-out property <string> instructions-status: "";
+    callback save-voice();
+    callback save-instructions();
+    callback load-instructions();
+    callback open-market();
+    in-out property <string> market-tab: "themes";
     title: "Agent Harness";
     background: root.glow-screen ? #f3e8ee : Theme.background;
     min-width: 960px;
@@ -3497,36 +3541,212 @@ export component AppWindow inherits Window {
                         }
 
                         // ---- Stub settings (voice/shortcuts/themes/pet/market) ----
-                        if root.settings-section == "voice" || root.settings-section == "pet" || root.settings-section == "market": Rectangle {
+                        if root.settings-section == "voice": Rectangle {
                             background: Theme.panel;
                             border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
 
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 10px;
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
 
-                                Text {
-                                    text: root.settings-section == "voice" ? "🎤"
-                                        : root.settings-section == "pet" ? "🐾" : "🛒";
-                                    font-size: 40px;
-                                    horizontal-alignment: center;
+                                    Text { text: Texts.nav-voice; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.voice-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 0;
+
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                VerticalLayout {
+                                                    spacing: 2px;
+                                                    horizontal-stretch: 1;
+                                                    Text { text: Texts.voice-enable; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                                    Text { text: Texts.voice-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                }
+                                                GoldSwitch {
+                                                    checked <=> root.voice-enabled;
+                                                    toggled => { }
+                                                }
+                                            }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            VerticalLayout {
+                                                padding-top: 10px; spacing: 6px;
+                                                Text { text: Texts.voice-service; font-size: Theme.font-body; color: Theme.text; }
+                                                LineEdit { text <=> root.voice-service-value; }
+                                            }
+                                            VerticalLayout {
+                                                padding-top: 10px; spacing: 6px;
+                                                Text { text: Texts.voice-account; font-size: Theme.font-body; color: Theme.text; }
+                                                LineEdit { text <=> root.voice-account-value; placeholder-text: Texts.voice-account-ph; }
+                                            }
+                                            VerticalLayout {
+                                                padding-top: 10px; spacing: 6px;
+                                                Text { text: Texts.voice-base-url; font-size: Theme.font-body; color: Theme.text; }
+                                                LineEdit { text <=> root.voice-base-url-value; placeholder-text: "https://api.openai.com/v1"; }
+                                            }
+                                            HorizontalLayout {
+                                                padding-top: 10px; spacing: 24px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    Text { text: Texts.voice-model; font-size: Theme.font-body; color: Theme.text; }
+                                                    LineEdit { text <=> root.voice-model-value; placeholder-text: "gpt-realtime"; }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 6px;
+                                                    Text { text: Texts.voice-timbre; font-size: Theme.font-body; color: Theme.text; }
+                                                    LineEdit { text <=> root.voice-timbre-value; placeholder-text: "marin"; }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                padding-top: 10px; spacing: 6px;
+                                                Text { text: Texts.voice-protocol; font-size: Theme.font-body; color: Theme.text; }
+                                                LineEdit { text <=> root.voice-protocol-value; }
+                                            }
+                                            VerticalLayout {
+                                                padding-top: 10px; spacing: 6px;
+                                                Text { text: Texts.voice-api-key; font-size: Theme.font-body; color: Theme.text; }
+                                                LineEdit { text <=> root.voice-api-key-value; placeholder-text: Texts.voice-key-ph; input-type: password; }
+                                            }
+                                            HorizontalLayout {
+                                                padding-top: 12px;
+                                                spacing: 10px;
+                                                RowButton { label: Texts.btn-save-changes; primary: true; clicked => { root.save-voice(); } }
+                                                Text { text: root.voice-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
                                 }
-                                Text {
-                                    text: root.settings-section == "voice" ? Texts.nav-voice
-                                        : root.settings-section == "pet" ? Texts.nav-pet : Texts.nav-market;
-                                    font-family: Theme.title-font;
-                                    font-size: Theme.font-title;
-                                    font-weight: 700;
-                                    color: Theme.text;
-                                    horizontal-alignment: center;
+                            }
+                        }
+
+                        if root.settings-section == "pet": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-pet; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.pet-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Rectangle {
+                                                    background: Theme.panel;
+                                                    border-radius: 8px;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    horizontal-stretch: 1;
+                                                    VerticalLayout {
+                                                        padding: 10px;
+                                                        Text { text: Texts.pet-banner; font-size: Theme.font-small; color: Theme.text; wrap: word-wrap; }
+                                                    }
+                                                }
+                                            }
+                                            Text { text: Texts.pet-packs; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                RowButton { label: Texts.pet-import-zip; primary: false; clicked => { root.open-market(); } }
+                                                RowButton { label: Texts.pet-import-folder; primary: false; clicked => { root.open-market(); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
+                                        }
+                                    }
                                 }
-                                Text {
-                                    text: Texts.msg-coming-soon;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-small;
-                                    horizontal-alignment: center;
+                            }
+                        }
+
+                        if root.settings-section == "market": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-market; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.market-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                HorizontalLayout {
+                                                    spacing: 2px;
+                                                    Rectangle {
+                                                        border-radius: 14px;
+                                                        background: root.market-tab == "themes" ? Theme.accent-soft : transparent;
+                                                        HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.market-tab-themes; font-size: Theme.font-small; color: root.market-tab == "themes" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "themes"; } }
+                                                    }
+                                                    Rectangle {
+                                                        border-radius: 14px;
+                                                        background: root.market-tab == "pet" ? Theme.accent-soft : transparent;
+                                                        HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.nav-pet; font-size: Theme.font-small; color: root.market-tab == "pet" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "pet"; } }
+                                                    }
+                                                    Rectangle {
+                                                        border-radius: 14px;
+                                                        background: root.market-tab == "installed" ? Theme.accent-soft : transparent;
+                                                        HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.market-tab-installed; font-size: Theme.font-small; color: root.market-tab == "installed" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "installed"; } }
+                                                    }
+                                                }
+                                                LineEdit { placeholder-text: Texts.market-search-ph; horizontal-stretch: 1; }
+                                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { } }
+                                            }
+                                            Text { text: Texts.market-loading; font-size: Theme.font-body; color: Theme.text-dim; }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -3736,11 +3956,48 @@ export component AppWindow inherits Window {
                             border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 8px;
-                                Text { text: Texts.page-settings-prompts; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
-                                Text { text: Texts.hint-moved-to-settings; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.page-settings-prompts; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.prompts-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        RowButton { label: Texts.instructions-global-tab; primary: root.instructions-global; clicked => { root.instructions-global = true; root.load-instructions(); } }
+                                        RowButton { label: Texts.instructions-project-tab; primary: !root.instructions-global; clicked => { root.instructions-global = false; root.load-instructions(); } }
+                                    }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 10px;
+
+                                            Text { text: (root.instructions-global ? Texts.instructions-global-tab : Texts.instructions-project-tab) + " · AGENTS.md"; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
+                                            Text { text: Texts.instructions-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                            Text { text: root.instructions-path; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                            LineEdit { text <=> root.instructions-text; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                RowButton { label: Texts.btn-save-changes; primary: true; clicked => { root.save-instructions(); } }
+                                                Text { text: root.instructions-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            }
+                                        }
+                                    }
+                                    Text { text: Texts.instructions-new-session-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                }
                             }
                         }
 

@@ -121,4 +121,54 @@ pub trait UiSettingsStore: Send + Sync {
     fn set_dark_theme(&self, _dark: bool) -> Result<()> {
         Ok(())
     }
+
+    /// Realtime voice settings (settings > 实时语音), all kernel-agnostic.
+    fn voice_enabled(&self) -> bool {
+        false
+    }
+    fn set_voice_enabled(&self, _on: bool) -> Result<()> {
+        Ok(())
+    }
+    fn voice_service(&self) -> String {
+        "OpenAI Realtime".to_owned()
+    }
+    fn set_voice_service(&self, _service: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_account(&self) -> String {
+        String::new()
+    }
+    fn set_voice_account(&self, _account: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_base_url(&self) -> String {
+        String::new()
+    }
+    fn set_voice_base_url(&self, _url: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_model(&self) -> String {
+        String::new()
+    }
+    fn set_voice_model(&self, _model: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_timbre(&self) -> String {
+        String::new()
+    }
+    fn set_voice_timbre(&self, _timbre: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_protocol(&self) -> String {
+        String::new()
+    }
+    fn set_voice_protocol(&self, _protocol: &str) -> Result<()> {
+        Ok(())
+    }
+    fn voice_api_key(&self) -> String {
+        String::new()
+    }
+    fn set_voice_api_key(&self, _key: &str) -> Result<()> {
+        Ok(())
+    }
 }

@@ -176,6 +176,8 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_waterfall(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
+    wire_voice(app, state);
+    wire_instructions(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3041,6 +3043,111 @@ fn sync_palette(app: &AppWindow, state: &AppState) {
         slint::language::ColorScheme::Light
     };
     app.global::<crate::Palette>().set_color_scheme(scheme);
+}
+
+/// Wires the realtime-voice settings form (persisted in ui settings).
+fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
+    let store = Arc::clone(state.ui_settings());
+    app.set_voice_enabled(store.voice_enabled());
+    app.set_voice_service_value(store.voice_service().into());
+    app.set_voice_account_value(store.voice_account().into());
+    app.set_voice_base_url_value(store.voice_base_url().into());
+    app.set_voice_model_value(store.voice_model().into());
+    app.set_voice_timbre_value(store.voice_timbre().into());
+    app.set_voice_protocol_value(store.voice_protocol().into());
+    app.set_voice_api_key_value(store.voice_api_key().into());
+    app.on_save_voice({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let enabled = app.get_voice_enabled();
+            let service = app.get_voice_service_value().to_string();
+            let account = app.get_voice_account_value().to_string();
+            let base_url = app.get_voice_base_url_value().to_string();
+            let model = app.get_voice_model_value().to_string();
+            let timbre = app.get_voice_timbre_value().to_string();
+            let protocol = app.get_voice_protocol_value().to_string();
+            let api_key = app.get_voice_api_key_value().to_string();
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let store = state.ui_settings().clone();
+                let _ = store.set_voice_enabled(enabled);
+                let _ = store.set_voice_service(&service);
+                let _ = store.set_voice_account(&account);
+                let _ = store.set_voice_base_url(&base_url);
+                let _ = store.set_voice_model(&model);
+                let _ = store.set_voice_timbre(&timbre);
+                let _ = store.set_voice_protocol(&protocol);
+                let _ = store.set_voice_api_key(&api_key);
+                let _ = state.ui_settings().set_voice_enabled(enabled);
+            });
+            app.set_voice_status(format!("已保存 · {}", now_hhmmss()).into());
+        }
+    });
+}
+
+/// Wires the global/project AGENTS.md instruction editor.
+fn wire_instructions(app: &AppWindow, state: &Arc<AppState>) {
+    let load: std::rc::Rc<dyn Fn()> = std::rc::Rc::new({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let global = app.get_instructions_global();
+            let path = if global {
+                state.config_dir.join("AGENTS.md")
+            } else {
+                state.project_dir().join("AGENTS.md")
+            };
+            app.set_instructions_path(path.display().to_string().into());
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            app.set_instructions_text(text.into());
+            app.set_instructions_status("".into());
+        }
+    });
+    let load2 = std::rc::Rc::clone(&load);
+    app.on_load_instructions(move || load2());
+    load();
+    app.on_save_instructions({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let global = app.get_instructions_global();
+            let text = app.get_instructions_text().to_string();
+            let path = if global {
+                state.config_dir.join("AGENTS.md")
+            } else {
+                state.project_dir().join("AGENTS.md")
+            };
+            match std::fs::write(&path, text) {
+                Ok(()) => app.set_instructions_status(format!("已保存 · {}", now_hhmmss()).into()),
+                Err(e) => app.set_instructions_status(format!("保存失败: {e}").into()),
+            }
+        }
+    });
+    app.on_open_market({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_settings_section("market".into());
+        }
+    });
+}
+
+fn now_hhmmss() -> String {
+    let now = now_epoch_secs();
+    let secs = now % 60;
+    let mins = (now / 60) % 60;
+    let hours = (now / 3600 + 8) % 24; // UTC+8 display
+    format!("{hours:02}:{mins:02}:{secs:02}")
+}
+
+fn now_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Wires the settings overview page: environment facts and quick actions.

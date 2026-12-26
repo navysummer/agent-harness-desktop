@@ -44,6 +44,30 @@ struct Settings {
     assistant_name: String,
     #[serde(default = "default_true")]
     dark_theme: bool,
+    #[serde(default)]
+    voice_enabled: bool,
+    #[serde(default = "default_voice_service")]
+    voice_service: String,
+    #[serde(default)]
+    voice_account: String,
+    #[serde(default)]
+    voice_base_url: String,
+    #[serde(default)]
+    voice_model: String,
+    #[serde(default)]
+    voice_timbre: String,
+    #[serde(default = "default_voice_protocol")]
+    voice_protocol: String,
+    #[serde(default)]
+    voice_api_key: String,
+}
+
+fn default_voice_service() -> String {
+    "OpenAI Realtime".to_owned()
+}
+
+fn default_voice_protocol() -> String {
+    "Realtime GA".to_owned()
 }
 
 fn default_true() -> bool {
@@ -74,6 +98,14 @@ impl Default for Settings {
             glow_input: true,
             assistant_name: String::new(),
             dark_theme: true,
+            voice_enabled: false,
+            voice_service: default_voice_service(),
+            voice_account: String::new(),
+            voice_base_url: String::new(),
+            voice_model: String::new(),
+            voice_timbre: String::new(),
+            voice_protocol: default_voice_protocol(),
+            voice_api_key: String::new(),
         }
     }
 }
@@ -286,6 +318,86 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_dark_theme(&self, dark: bool) -> Result<()> {
         let mut settings = self.read();
         settings.dark_theme = dark;
+        self.write(&settings)
+    }
+
+    fn voice_enabled(&self) -> bool {
+        self.read().voice_enabled
+    }
+
+    fn set_voice_enabled(&self, on: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.voice_enabled = on;
+        self.write(&settings)
+    }
+
+    fn voice_service(&self) -> String {
+        self.read().voice_service
+    }
+
+    fn set_voice_service(&self, service: &str) -> Result<()> {
+        let mut settings = self.read();
+        service.clone_into(&mut settings.voice_service);
+        self.write(&settings)
+    }
+
+    fn voice_account(&self) -> String {
+        self.read().voice_account
+    }
+
+    fn set_voice_account(&self, account: &str) -> Result<()> {
+        let mut settings = self.read();
+        account.clone_into(&mut settings.voice_account);
+        self.write(&settings)
+    }
+
+    fn voice_base_url(&self) -> String {
+        self.read().voice_base_url
+    }
+
+    fn set_voice_base_url(&self, url: &str) -> Result<()> {
+        let mut settings = self.read();
+        url.clone_into(&mut settings.voice_base_url);
+        self.write(&settings)
+    }
+
+    fn voice_model(&self) -> String {
+        self.read().voice_model
+    }
+
+    fn set_voice_model(&self, model: &str) -> Result<()> {
+        let mut settings = self.read();
+        model.clone_into(&mut settings.voice_model);
+        self.write(&settings)
+    }
+
+    fn voice_timbre(&self) -> String {
+        self.read().voice_timbre
+    }
+
+    fn set_voice_timbre(&self, timbre: &str) -> Result<()> {
+        let mut settings = self.read();
+        timbre.clone_into(&mut settings.voice_timbre);
+        self.write(&settings)
+    }
+
+    fn voice_protocol(&self) -> String {
+        self.read().voice_protocol
+    }
+
+    fn set_voice_protocol(&self, protocol: &str) -> Result<()> {
+        let mut settings = self.read();
+        protocol.clone_into(&mut settings.voice_protocol);
+        self.write(&settings)
+    }
+
+    fn voice_api_key(&self) -> String {
+        self.read().voice_api_key
+    }
+
+    fn set_voice_api_key(&self, key: &str) -> Result<()> {
+        let mut settings = self.read();
+        key.clone_into(&mut settings.voice_api_key);
         self.write(&settings)
     }
 }
