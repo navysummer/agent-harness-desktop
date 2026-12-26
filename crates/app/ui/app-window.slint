@@ -488,6 +488,38 @@ component GoldSwitch inherits Rectangle {
     }
 }
 
+component BudgetRing inherits Rectangle {
+    in property <int> percent: 0;
+    width: 22px;
+    height: 22px;
+
+    property <float> angle: Math.clamp(percent, 0, 100) / 100 * 360;
+    property <int> large: angle > 180 ? 1 : 0;
+
+    Path {
+        width: 22px;
+        height: 22px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: Theme.border;
+        stroke-width: 2.5px;
+        fill: transparent;
+        commands: "M 12 3 A 9 9 0 1 1 11.99 3.01";
+    }
+    Path {
+        width: 22px;
+        height: 22px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.percent >= 100 ? Theme.danger : Theme.accent;
+        stroke-width: 2.5px;
+        fill: transparent;
+        commands: root.percent > 0
+            ? "M 12 3 A 9 9 0 \{root.large} 1 \{12 + 9 * Math.sin(root.angle * 1deg)} \{12 - 9 * Math.cos(root.angle * 1deg)}"
+            : "";
+    }
+}
+
 component RowButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
@@ -805,6 +837,7 @@ export component AppWindow inherits Window {
     in-out property <string> session-side: "workspace";
     in-out property <bool> show-checkpoints: false;
     in-out property <string> budget-usage: "";
+    in-out property <int> budget-percent: 0;
     in-out property <string> usage-summary;
     in-out property <[RunRow]> run-cost-rows;
     callback refresh-model-catalog();
@@ -1884,6 +1917,7 @@ export component AppWindow inherits Window {
                                                         clicked => { root.show-checkpoints = !root.show-checkpoints; }
                                                     }
                                                 }
+                                                BudgetRing { percent: root.budget-percent; }
                                                 Text {
                                                     text: root.budget-usage;
                                                     font-size: Theme.font-small;

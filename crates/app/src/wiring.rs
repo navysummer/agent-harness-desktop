@@ -1519,8 +1519,10 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
     let spend = hub.spent_usd();
     app.set_tokens_in(fmt_tokens(hub.tokens_in()).into());
     app.set_tokens_out(fmt_tokens(hub.tokens_out()).into());
-    let usage = if budget > 0.0 && spend > 0.0 {
-        format!("{:.0}%", ((spend / budget) * 100.0).min(999.0))
+    let percent = budget_percent(budget, spend);
+    app.set_budget_percent(percent);
+    let usage = if percent > 0 {
+        format!("{percent}%")
     } else {
         String::new()
     };
@@ -1535,6 +1537,17 @@ fn sync_chat(app: &AppWindow, state: &AppState) {
         }
         .into(),
     );
+}
+
+/// Whole-percent budget usage for the composer ring (capped at 999%).
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn budget_percent(budget: f64, spend: f64) -> i32 {
+    if budget > 0.0 && spend > 0.0 {
+        ((spend / budget) * 100.0).min(999.0) as i32
+    } else {
+        0
+    }
 }
 
 /// Renders a token count compactly (1234 → 1.2k).
