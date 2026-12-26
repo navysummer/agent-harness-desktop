@@ -60,6 +60,8 @@ struct Settings {
     voice_protocol: String,
     #[serde(default)]
     voice_api_key: String,
+    #[serde(default)]
+    shortcuts_config: String,
 }
 
 fn default_voice_service() -> String {
@@ -106,6 +108,7 @@ impl Default for Settings {
             voice_timbre: String::new(),
             voice_protocol: default_voice_protocol(),
             voice_api_key: String::new(),
+            shortcuts_config: String::new(),
         }
     }
 }
@@ -398,6 +401,16 @@ impl UiSettingsStore for JsonSettingsStore {
     fn set_voice_api_key(&self, key: &str) -> Result<()> {
         let mut settings = self.read();
         key.clone_into(&mut settings.voice_api_key);
+        self.write(&settings)
+    }
+
+    fn shortcuts_config(&self) -> String {
+        self.read().shortcuts_config
+    }
+
+    fn set_shortcuts_config(&self, config: &str) -> Result<()> {
+        let mut settings = self.read();
+        config.clone_into(&mut settings.shortcuts_config);
         self.write(&settings)
     }
 }

@@ -178,6 +178,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_overview(app, state);
     wire_voice(app, state);
     wire_instructions(app, state);
+    wire_shortcuts(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3056,6 +3057,223 @@ fn sync_palette(app: &AppWindow, state: &AppState) {
         slint::language::ColorScheme::Light
     };
     app.global::<crate::Palette>().set_color_scheme(scheme);
+}
+
+/// Shared display-refresh closure for the shortcuts page.
+type ShortcutsApply = std::rc::Rc<dyn Fn(&std::collections::HashMap<String, String>)>;
+
+/// Modifier keys of a key event.
+#[derive(Debug, Default, Clone, Copy)]
+#[allow(clippy::struct_excessive_bools)] // 四个修饰键天然是独立布尔，位标志反而更难读
+struct Mods {
+    ctrl: bool,
+    meta: bool,
+    alt: bool,
+    shift: bool,
+}
+
+impl Mods {
+    /// True when any modifier is held.
+    fn any(self) -> bool {
+        self.ctrl || self.meta || self.alt || self.shift
+    }
+}
+
+/// Action keys stored in the shortcuts config.
+const SHORTCUT_ACTIONS: [&str; 4] = ["palette", "settings", "new-session", "close-tab"];
+
+/// Parses the stored shortcuts JSON into a map with defaults for missing actions.
+fn shortcuts_map(config: &str) -> std::collections::HashMap<String, String> {
+    let mut map: std::collections::HashMap<String, String> =
+        serde_json::from_str(config).unwrap_or_else(|_| std::collections::HashMap::new());
+    let defaults = [
+        ("palette", "meta+K"),
+        ("settings", "meta+Comma"),
+        ("new-session", "meta+N"),
+        ("close-tab", "meta+W"),
+    ];
+    for (action, code) in defaults {
+        map.entry(action.to_owned())
+            .or_insert_with(|| code.to_owned());
+    }
+    map
+}
+
+/// Human display for a stored combo ("meta+N" → "⌘N").
+#[must_use]
+fn shortcut_display(code: &str) -> String {
+    let mut out = String::new();
+    let mut key = code.to_owned();
+    for (token, glyph) in [
+        ("meta+", "⌘"),
+        ("ctrl+", "⌃"),
+        ("alt+", "⌥"),
+        ("shift+", "⇧"),
+    ] {
+        if key.starts_with(token) {
+            out.push_str(glyph);
+            key = key[token.len()..].to_owned();
+        }
+    }
+    if out.is_empty() {
+        out.push_str("Ctrl+");
+    }
+    out.push_str(&key);
+    out
+}
+
+/// Handles a key event for shortcut recording and bound actions.
+fn handle_shortcut_key(
+    app: &AppWindow,
+    state: &Arc<AppState>,
+    apply: &ShortcutsApply,
+    key: &str,
+    mods: Mods,
+) -> bool {
+    let recording = app.get_sh_recording().to_string();
+    if !recording.is_empty() {
+        if key == "\u{1b}" {
+            app.set_sh_recording("".into());
+            return true;
+        }
+        if key == "\u{8}" {
+            let mut map = shortcuts_map(&state.ui_settings().shortcuts_config());
+            map.insert(recording.clone(), String::new());
+            let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+            let _ = state.ui_settings().set_shortcuts_config(&json);
+            apply(&map);
+            app.set_sh_recording("".into());
+            return true;
+        }
+        if !key.is_empty() && mods.any() {
+            let combo = combo_code(key, mods);
+            let mut map = shortcuts_map(&state.ui_settings().shortcuts_config());
+            map.insert(recording.clone(), combo);
+            let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+            let _ = state.ui_settings().set_shortcuts_config(&json);
+            apply(&map);
+            app.set_sh_recording("".into());
+            return true;
+        }
+        return false;
+    }
+    // Not recording: run the bound action when the combo matches.
+    let combo = combo_code(key, mods);
+    let map = shortcuts_map(&state.ui_settings().shortcuts_config());
+    for (action, code) in &map {
+        if code.is_empty() || *code != combo {
+            continue;
+        }
+        match action.as_str() {
+            "new-session" => {
+                app.invoke_start_session();
+                return true;
+            }
+            "settings" => {
+                app.set_current_page("settings".into());
+                return true;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Builds the stored combo code from a key event.
+#[must_use]
+fn combo_code(key: &str, mods: Mods) -> String {
+    let mut combo = String::new();
+    if mods.meta {
+        combo.push_str("meta+");
+    }
+    if mods.ctrl {
+        combo.push_str("ctrl+");
+    }
+    if mods.alt {
+        combo.push_str("alt+");
+    }
+    if mods.shift {
+        combo.push_str("shift+");
+    }
+    combo.push_str(&key.to_uppercase());
+    combo
+}
+
+/// Wires shortcut recording and the in-app key bindings.
+fn wire_shortcuts(app: &AppWindow, state: &Arc<AppState>) {
+    let apply: ShortcutsApply = std::rc::Rc::new({
+        let weak = app.as_weak();
+        move |map: &std::collections::HashMap<String, String>| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_sh_palette(
+                shortcut_display(map.get("palette").map_or("", String::as_str)).into(),
+            );
+            app.set_sh_settings(
+                shortcut_display(map.get("settings").map_or("", String::as_str)).into(),
+            );
+            app.set_sh_new_session(
+                shortcut_display(map.get("new-session").map_or("", String::as_str)).into(),
+            );
+            app.set_sh_close_tab(
+                shortcut_display(map.get("close-tab").map_or("", String::as_str)).into(),
+            );
+        }
+    });
+    let config = state.ui_settings().shortcuts_config();
+    let map = shortcuts_map(&config);
+    apply(&map);
+    app.set_sh_recording("".into());
+
+    let apply_key = std::rc::Rc::clone(&apply);
+    app.on_shortcut_key({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text: slint::SharedString, ctrl: bool, meta: bool, alt: bool, shift: bool| -> bool {
+            let Some(app) = weak.upgrade() else {
+                return false;
+            };
+            handle_shortcut_key(
+                &app,
+                &state,
+                &apply_key,
+                text.as_ref(),
+                Mods {
+                    ctrl,
+                    meta,
+                    alt,
+                    shift,
+                },
+            )
+        }
+    });
+
+    let apply_clr = std::rc::Rc::clone(&apply);
+    app.on_clear_shortcut({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |action: slint::SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut map = shortcuts_map(&state.ui_settings().shortcuts_config());
+            map.insert(action.to_string(), String::new());
+            let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+            let _ = state.ui_settings().set_shortcuts_config(&json);
+            apply_clr(&map);
+            app.set_sh_recording("".into());
+        }
+    });
+    let apply_rst = std::rc::Rc::clone(&apply);
+    app.on_reset_shortcuts({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let _ = state.ui_settings().set_shortcuts_config("{}");
+            let map = shortcuts_map("{}");
+            apply_rst(&map);
+            app.set_sh_recording("".into());
+        }
+    });
+    let _ = SHORTCUT_ACTIONS;
 }
 
 /// Wires the realtime-voice settings form (persisted in ui settings).

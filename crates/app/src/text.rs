@@ -96,7 +96,6 @@ pub struct UiTexts {
     pub shortcut_queue: &'static str,
     pub shortcut_newline: &'static str,
     pub shortcut_stop: &'static str,
-    pub shortcuts_custom_hint: &'static str,
     pub themes_sub: &'static str,
     pub label_accent: &'static str,
     pub themes_hint: &'static str,
@@ -112,6 +111,13 @@ pub struct UiTexts {
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
     pub msg_coming_soon: &'static str,
+    pub shortcut_palette: &'static str,
+    pub shortcut_open_settings: &'static str,
+    pub shortcut_new_session: &'static str,
+    pub shortcut_close_tab: &'static str,
+    pub shortcuts_recording_hint: &'static str,
+    pub shortcuts_recording_badge: &'static str,
+    pub btn_reset_defaults: &'static str,
     pub voice_sub: &'static str,
     pub voice_enable: &'static str,
     pub voice_service: &'static str,
@@ -364,7 +370,6 @@ const ZH: UiTexts = UiTexts {
     shortcut_queue: "加入队列",
     shortcut_newline: "输入框换行",
     shortcut_stop: "终止运行",
-    shortcuts_custom_hint: "自定义快捷键暂未开放。",
     themes_sub: "选择界面的强调色调",
     label_accent: "强调色",
     themes_hint: "立即生效并持久化",
@@ -380,6 +385,13 @@ const ZH: UiTexts = UiTexts {
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
     msg_coming_soon: "该功能即将上线，敬请期待",
+    shortcut_palette: "打开命令面板",
+    shortcut_open_settings: "打开设置",
+    shortcut_new_session: "新建会话",
+    shortcut_close_tab: "关闭当前标签页",
+    shortcuts_recording_hint: "按下新组合键（含修饰键）。Esc 取消，退格清除。",
+    shortcuts_recording_badge: "按键…",
+    btn_reset_defaults: "恢复默认",
     voice_sub: "与语音模型实时交谈，并查看对话记录。",
     voice_enable: "启用实时语音",
     voice_service: "语音服务",
@@ -632,7 +644,6 @@ const EN: UiTexts = UiTexts {
     shortcut_queue: "Queue prompt",
     shortcut_newline: "Newline in composer",
     shortcut_stop: "Stop run",
-    shortcuts_custom_hint: "Custom shortcuts are not available yet.",
     themes_sub: "Pick the accent hue of the interface",
     label_accent: "Accent color",
     themes_hint: "Applies immediately and persists",
@@ -648,6 +659,13 @@ const EN: UiTexts = UiTexts {
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
     msg_coming_soon: "Coming soon",
+    shortcut_palette: "Open command palette",
+    shortcut_open_settings: "Open settings",
+    shortcut_new_session: "New session",
+    shortcut_close_tab: "Close current tab",
+    shortcuts_recording_hint: "Press the new combo (with modifiers). Esc cancels, backspace clears.",
+    shortcuts_recording_badge: "Press keys…",
+    btn_reset_defaults: "Reset to defaults",
     voice_sub: "Talk to a voice model in real time and review transcripts.",
     voice_enable: "Enable realtime voice",
     voice_service: "Voice service",
@@ -886,7 +904,6 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_shortcut_queue(t.shortcut_queue.into());
     global.set_shortcut_newline(t.shortcut_newline.into());
     global.set_shortcut_stop(t.shortcut_stop.into());
-    global.set_shortcuts_custom_hint(t.shortcuts_custom_hint.into());
     global.set_themes_sub(t.themes_sub.into());
     global.set_label_accent(t.label_accent.into());
     global.set_themes_hint(t.themes_hint.into());

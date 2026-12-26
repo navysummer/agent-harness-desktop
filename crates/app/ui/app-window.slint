@@ -30,6 +30,12 @@ export global Texts {
     in-out property <string> instructions-project-tab: "选择项目";
     in-out property <string> instructions-hint: "助手在每个项目中都会遵循这些指令。";
     in-out property <string> instructions-new-session-hint: "更改对新会话生效。请新建会话以使用更新后的指令。";
+    in-out property <string> shortcut-palette: "打开命令面板";
+    in-out property <string> shortcut-open-settings: "打开设置";
+    in-out property <string> shortcut-new-session: "新建会话";
+    in-out property <string> shortcut-close-tab: "关闭当前标签页";
+    in-out property <string> shortcuts-recording-hint: "按下新组合键（含修饰键）。Esc 取消，退格清除。";
+    in-out property <string> btn-reset-defaults: "恢复默认";
     in-out property <string> nav-settings-overview: "概览";
     in-out property <string> ov-subtitle: "查看当前模型、内核环境与常用操作";
     in-out property <string> ov-default-model: "默认模型";
@@ -76,7 +82,8 @@ export global Texts {
     in-out property <string> shortcut-queue: "加入队列";
     in-out property <string> shortcut-newline: "输入框换行";
     in-out property <string> shortcut-stop: "终止运行";
-    in-out property <string> shortcuts-custom-hint: "自定义快捷键暂未开放。";
+    in-out property <string> shortcuts-custom-hint: "点击右侧键帽后按下新组合键；Esc 取消，退格清除。";
+    in-out property <string> shortcuts-recording-badge: "按键…";
     in-out property <string> themes-sub: "选择界面的强调色调";
     in-out property <string> label-accent: "强调色";
     in-out property <string> themes-hint: "立即生效并持久化";
@@ -488,6 +495,41 @@ component GoldSwitch inherits Rectangle {
     }
 }
 
+component ShortcutRow inherits Rectangle {
+    in property <string> label;
+    in property <string> binding;
+    in property <bool> recording;
+    callback clicked;
+    height: 44px;
+
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        Text { text: root.label; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+        Rectangle {
+            border-radius: 6px;
+            border-width: root.recording ? 2px : 1px;
+            border-color: root.recording ? Theme.accent : Theme.border;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: root.recording ? Texts.shortcuts-recording-badge : root.binding;
+                    font-family: Theme.mono-font;
+                    font-size: Theme.font-small;
+                    color: root.recording ? Theme.accent : Theme.text-dim;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}
+
 component BudgetRing inherits Rectangle {
     in property <int> percent: 0;
     width: 22px;
@@ -548,6 +590,13 @@ component RowButton inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
+    forward-focus: shortcut-capture;
+    shortcut-capture := FocusScope {
+        key-pressed(e) => {
+            root.shortcut-key(e.text, e.modifiers.control, e.modifiers.meta, e.modifiers.alt, e.modifiers.shift) ? EventResult.accept : EventResult.reject
+        }
+    }
+
     // Runtime overview data (set by wiring, not translations)
     in-out property <string> ov-model: "—";
     in-out property <string> ov-model-from: "—";
@@ -572,6 +621,15 @@ export component AppWindow inherits Window {
     in-out property <string> instructions-text: "";
     in-out property <string> instructions-path: "";
     in-out property <string> instructions-status: "";
+    in-out property <string> sh-palette: "⌘K";
+    in-out property <string> sh-settings: "⌘,";
+    in-out property <string> sh-new-session: "⌘N";
+    in-out property <string> sh-close-tab: "⌘W";
+    in-out property <string> sh-recording: "";
+    callback record-shortcut(string, string);
+    callback clear-shortcut(string);
+    callback shortcut-key(string, bool, bool, bool, bool) -> bool;
+    callback reset-shortcuts();
     callback save-voice();
     callback save-instructions();
     callback load-instructions();
@@ -3407,7 +3465,7 @@ export component AppWindow inherits Window {
                                     alignment: start;
 
                                     Text { text: Texts.nav-shortcuts; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
-                                    Text { text: Texts.shortcuts-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                    Text { text: root.sh-recording == "" ? Texts.shortcuts-sub : Texts.shortcuts-recording-hint; font-size: Theme.font-small; color: root.sh-recording == "" ? Theme.text-dim : Theme.accent; }
 
                                     Rectangle {
                                         background: Theme.panel-raised;
@@ -3419,29 +3477,20 @@ export component AppWindow inherits Window {
                                             padding: 16px;
                                             spacing: 0;
 
-                                            HorizontalLayout {
-                                                padding-top: 10px; padding-bottom: 10px;
-                                                Text { text: Texts.shortcut-send; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Text { text: "Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
-                                            }
+                                            ShortcutRow { label: Texts.shortcut-palette; binding: root.sh-palette; recording: root.sh-recording == "palette"; clicked => { shortcut-capture.focus(); root.sh-recording = "palette"; } }
                                             Rectangle { height: 1px; background: Theme.border; }
-                                            HorizontalLayout {
-                                                padding-top: 10px; padding-bottom: 10px;
-                                                Text { text: Texts.shortcut-queue; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Text { text: "⌘+Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
-                                            }
+                                            ShortcutRow { label: Texts.shortcut-open-settings; binding: root.sh-settings; recording: root.sh-recording == "settings"; clicked => { shortcut-capture.focus(); root.sh-recording = "settings"; } }
                                             Rectangle { height: 1px; background: Theme.border; }
-                                            HorizontalLayout {
-                                                padding-top: 10px; padding-bottom: 10px;
-                                                Text { text: Texts.shortcut-newline; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Text { text: "Shift+Enter"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
-                                            }
+                                            ShortcutRow { label: Texts.shortcut-new-session; binding: root.sh-new-session; recording: root.sh-recording == "new-session"; clicked => { shortcut-capture.focus(); root.sh-recording = "new-session"; } }
                                             Rectangle { height: 1px; background: Theme.border; }
+                                            ShortcutRow { label: Texts.shortcut-close-tab; binding: root.sh-close-tab; recording: root.sh-recording == "close-tab"; clicked => { shortcut-capture.focus(); root.sh-recording = "close-tab"; } }
                                             HorizontalLayout {
-                                                padding-top: 10px; padding-bottom: 10px;
-                                                Text { text: Texts.shortcut-stop; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                                Text { text: "Esc"; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: right; }
+                                                padding-top: 12px;
+                                                RowButton { label: Texts.btn-reset-defaults; primary: false; clicked => { root.reset-shortcuts(); } }
+                                                Rectangle { horizontal-stretch: 1; }
                                             }
+
+                                            
                                         }
                                     }
 

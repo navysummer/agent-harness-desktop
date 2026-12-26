@@ -171,4 +171,12 @@ pub trait UiSettingsStore: Send + Sync {
     fn set_voice_api_key(&self, _key: &str) -> Result<()> {
         Ok(())
     }
+
+    /// JSON map of action -> key combo for the shortcuts page; empty means defaults.
+    fn shortcuts_config(&self) -> String {
+        String::new()
+    }
+    fn set_shortcuts_config(&self, _config: &str) -> Result<()> {
+        Ok(())
+    }
 }
