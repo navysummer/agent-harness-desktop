@@ -4,6 +4,22 @@ import { Button, ListView, LineEdit, ComboBox, Switch, Palette } from "std-widge
 export { Palette }
 
 export global Texts {
+    in-out property <string> nav-settings-overview: "概览";
+    in-out property <string> ov-subtitle: "查看当前模型、内核环境与常用操作";
+    in-out property <string> ov-default-model: "默认模型";
+    in-out property <string> ov-default-model-hint: "用于未单独选择模型的会话；已选模型以工作台为准。";
+    in-out property <string> ov-from: "来自";
+    in-out property <string> ov-manage-models: "管理模型";
+    in-out property <string> ov-environment: "环境信息";
+    in-out property <string> ov-cli-path: "CLI 路径";
+    in-out property <string> ov-config-dir: "配置目录";
+    in-out property <string> ov-platform: "平台";
+    in-out property <string> ov-providers-label: "提供商";
+    in-out property <string> ov-models-label: "模型";
+    in-out property <string> ov-quick-actions: "快捷操作";
+    in-out property <string> btn-manage-providers: "管理提供商";
+    in-out property <string> btn-reload-config: "重载配置";
+    in-out property <string> btn-open-config-dir: "打开配置目录";
     in-out property <string> nav-sessions: "会话";
     in-out property <string> nav-files: "文件";
     in-out property <string> nav-git: "Git";
@@ -474,6 +490,17 @@ component RowButton inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
+    // Runtime overview data (set by wiring, not translations)
+    in-out property <string> ov-model: "—";
+    in-out property <string> ov-model-from: "—";
+    in-out property <string> ov-cli-path-value: "—";
+    in-out property <string> ov-config-dir-value: "—";
+    in-out property <string> ov-platform-value: "—";
+    in-out property <string> ov-providers: "—";
+    in-out property <string> ov-models-count: "—";
+    callback manage-models();
+    callback open-config-dir();
+    callback reload-config();
     title: "Agent Harness";
     background: root.glow-screen ? #f3e8ee : Theme.background;
     min-width: 960px;
@@ -2836,6 +2863,7 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
+                                if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
                                 if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
                                 if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
                                 if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
@@ -2872,6 +2900,107 @@ export component AppWindow inherits Window {
                                     text: root.app-version;
                                     font-size: Theme.font-small;
                                     color: Theme.text-dim;
+                                }
+                            }
+                        }
+
+                        // ---- Overview ----
+                        if root.settings-section == "overview": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding-left: 24px;
+                                    padding-right: 24px;
+                                    padding-top: 20px;
+                                    padding-bottom: 20px;
+                                    spacing: 14px;
+                                    alignment: start;
+
+                                    Text { text: Texts.nav-settings-overview; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.ov-subtitle; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                    // Default model card
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+                                            VerticalLayout {
+                                                spacing: 4px;
+                                                horizontal-stretch: 1;
+                                                Text { text: Texts.ov-default-model; font-size: Theme.font-small; color: Theme.text-dim; }
+                                                Text { text: Texts.ov-default-model-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    alignment: center;
+                                                    Text { text: root.ov-model; font-family: Theme.mono-font; font-size: 18px; font-weight: 700; color: Theme.text; }
+                                                    Text { text: Texts.ov-from + " " + root.ov-model-from; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                                }
+                                            }
+                                            RowButton { label: Texts.ov-manage-models; primary: false; clicked => { root.manage-models(); } }
+                                        }
+                                    }
+
+                                    // Environment info
+                                    Text { text: Texts.ov-environment; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    VerticalLayout {
+                                        spacing: 0;
+                                        HorizontalLayout {
+                                            padding-top: 10px; padding-bottom: 10px;
+                                            Text { text: Texts.ov-cli-path; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
+                                            Text { text: root.ov-cli-path-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        }
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HorizontalLayout {
+                                            padding-top: 10px; padding-bottom: 10px;
+                                            Text { text: Texts.ov-config-dir; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
+                                            Text { text: root.ov-config-dir-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        }
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        HorizontalLayout {
+                                            padding-top: 10px; padding-bottom: 10px;
+                                            Text { text: Texts.ov-platform; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
+                                            Text { text: root.ov-platform-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                        }
+                                    }
+
+                                    // Stats
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Rectangle {
+                                            background: Theme.panel-raised; border-radius: 12px; border-width: 1px; border-color: Theme.border;
+                                            horizontal-stretch: 1;
+                                            HorizontalLayout { padding: 14px; spacing: 10px; alignment: center;
+                                                Text { text: Texts.ov-providers-label; font-size: Theme.font-small; color: Theme.text-dim; }
+                                                Text { text: root.ov-providers; font-size: 17px; font-weight: 700; color: Theme.text; }
+                                            }
+                                        }
+                                        Rectangle {
+                                            background: Theme.panel-raised; border-radius: 12px; border-width: 1px; border-color: Theme.border;
+                                            horizontal-stretch: 1;
+                                            HorizontalLayout { padding: 14px; spacing: 10px; alignment: center;
+                                                Text { text: Texts.ov-models-label; font-size: Theme.font-small; color: Theme.text-dim; }
+                                                Text { text: root.ov-models-count; font-size: 17px; font-weight: 700; color: Theme.text; }
+                                            }
+                                        }
+                                    }
+
+                                    // Quick actions
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: Texts.ov-quick-actions; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                        RowButton { label: Texts.btn-manage-providers; primary: false; clicked => { root.manage-models(); } }
+                                        RowButton { label: Texts.btn-reload-config; primary: false; clicked => { root.reload-config(); } }
+                                        RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
                                 }
                             }
                         }

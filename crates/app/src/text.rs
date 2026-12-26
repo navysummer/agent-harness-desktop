@@ -45,6 +45,22 @@ pub struct UiTexts {
     pub icon_quantum: &'static str,
     pub ph_search_settings: &'static str,
     pub page_settings_general_sub: &'static str,
+    pub nav_settings_overview: &'static str,
+    pub ov_subtitle: &'static str,
+    pub ov_default_model: &'static str,
+    pub ov_default_model_hint: &'static str,
+    pub ov_from: &'static str,
+    pub ov_manage_models: &'static str,
+    pub ov_environment: &'static str,
+    pub ov_cli_path: &'static str,
+    pub ov_config_dir: &'static str,
+    pub ov_platform: &'static str,
+    pub ov_providers_label: &'static str,
+    pub ov_models_label: &'static str,
+    pub ov_quick_actions: &'static str,
+    pub btn_manage_providers: &'static str,
+    pub btn_reload_config: &'static str,
+    pub btn_open_config_dir: &'static str,
     pub nav_settings_general: &'static str,
     pub nav_settings_ai: &'static str,
     pub nav_settings_providers: &'static str,
@@ -271,6 +287,22 @@ const ZH: UiTexts = UiTexts {
     icon_quantum: "量子",
     ph_search_settings: "搜索设置...",
     page_settings_general_sub: "语言、主题、对话名称与光圈",
+    nav_settings_overview: "概览",
+    ov_subtitle: "查看当前模型、内核环境与常用操作",
+    ov_default_model: "默认模型",
+    ov_default_model_hint: "用于未单独选择模型的会话；已选模型以工作台为准。",
+    ov_from: "来自",
+    ov_manage_models: "管理模型",
+    ov_environment: "环境信息",
+    ov_cli_path: "CLI 路径",
+    ov_config_dir: "配置目录",
+    ov_platform: "平台",
+    ov_providers_label: "提供商",
+    ov_models_label: "模型",
+    ov_quick_actions: "快捷操作",
+    btn_manage_providers: "管理提供商",
+    btn_reload_config: "重载配置",
+    btn_open_config_dir: "打开配置目录",
     nav_settings_general: "通用",
     nav_settings_ai: "AI",
     nav_settings_providers: "提供商",
@@ -497,6 +529,22 @@ const EN: UiTexts = UiTexts {
     icon_quantum: "Quantum",
     ph_search_settings: "Search settings...",
     page_settings_general_sub: "Language, theme, chat names and glow",
+    nav_settings_overview: "Overview",
+    ov_subtitle: "Current model, kernel environment and quick actions",
+    ov_default_model: "Default model",
+    ov_default_model_hint: "Used by sessions without their own model choice; the workbench wins when set.",
+    ov_from: "from",
+    ov_manage_models: "Manage models",
+    ov_environment: "Environment",
+    ov_cli_path: "CLI path",
+    ov_config_dir: "Config dir",
+    ov_platform: "Platform",
+    ov_providers_label: "Providers",
+    ov_models_label: "Models",
+    ov_quick_actions: "Quick actions",
+    btn_manage_providers: "Manage providers",
+    btn_reload_config: "Reload config",
+    btn_open_config_dir: "Open config dir",
     nav_settings_general: "General",
     nav_settings_ai: "AI",
     nav_settings_providers: "Providers",
@@ -723,7 +771,9 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_icon_quantum(t.icon_quantum.into());
     global.set_ph_search_settings(t.ph_search_settings.into());
     global.set_page_settings_general_sub(t.page_settings_general_sub.into());
+    global.set_nav_settings_overview(t.nav_settings_overview.into());
     global.set_nav_settings_general(t.nav_settings_general.into());
+    apply_overview_texts(app, t);
     global.set_nav_settings_ai(t.nav_settings_ai.into());
     global.set_nav_settings_providers(t.nav_settings_providers.into());
     global.set_nav_settings_prompts(t.nav_settings_prompts.into());
@@ -851,4 +901,24 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_editor_unopened(t.editor_unopened.into());
     global.set_lang_zh(t.lang_zh.into());
     global.set_lang_en(t.lang_en.into());
+}
+
+/// Applies the settings-overview strings.
+fn apply_overview_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_ov_subtitle(t.ov_subtitle.into());
+    global.set_ov_default_model(t.ov_default_model.into());
+    global.set_ov_default_model_hint(t.ov_default_model_hint.into());
+    global.set_ov_from(t.ov_from.into());
+    global.set_ov_manage_models(t.ov_manage_models.into());
+    global.set_ov_environment(t.ov_environment.into());
+    global.set_ov_cli_path(t.ov_cli_path.into());
+    global.set_ov_config_dir(t.ov_config_dir.into());
+    global.set_ov_platform(t.ov_platform.into());
+    global.set_ov_providers_label(t.ov_providers_label.into());
+    global.set_ov_models_label(t.ov_models_label.into());
+    global.set_ov_quick_actions(t.ov_quick_actions.into());
+    global.set_btn_manage_providers(t.btn_manage_providers.into());
+    global.set_btn_reload_config(t.btn_reload_config.into());
+    global.set_btn_open_config_dir(t.btn_open_config_dir.into());
 }

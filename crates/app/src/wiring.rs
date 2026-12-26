@@ -175,6 +175,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_compare(app, state);
     wire_waterfall(app, state);
     wire_settings_pages(app, state);
+    wire_overview(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3040,6 +3041,92 @@ fn sync_palette(app: &AppWindow, state: &AppState) {
         slint::language::ColorScheme::Light
     };
     app.global::<crate::Palette>().set_color_scheme(scheme);
+}
+
+/// Wires the settings overview page: environment facts and quick actions.
+fn wire_overview(app: &AppWindow, state: &Arc<AppState>) {
+    sync_overview(app, state);
+    app.on_manage_models({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_current_page("models".into());
+            app.set_models_tab("providers".into());
+        }
+    });
+    app.on_reload_config({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let _ = state.kernel().detect_all();
+            refresh_kernels(&app, &state);
+            refresh_providers(&app, &state);
+            sync_overview(&app, &state);
+        }
+    });
+    app.on_open_config_dir({
+        let state = Arc::clone(state);
+        move || {
+            let dir = state.config_dir.clone();
+            std::thread::spawn(move || {
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("open").arg(dir).spawn();
+                #[cfg(all(unix, not(target_os = "macos")))]
+                let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+                #[cfg(not(unix))]
+                let _ = dir;
+            });
+        }
+    });
+}
+
+/// Fills the settings overview facts from kernel detection and catalog state.
+fn sync_overview(app: &AppWindow, state: &AppState) {
+    let kernel = state.current_kernel();
+    let detection = state
+        .kernel()
+        .detect_all()
+        .into_iter()
+        .find(|d| d.id == kernel);
+    app.set_ov_cli_path_value(
+        detection
+            .and_then(|d| d.executable)
+            .map_or_else(|| "—".into(), Into::into),
+    );
+    app.set_ov_config_dir_value(state.config_dir.display().to_string().into());
+    let platform = format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH);
+    app.set_ov_platform_value(platform.into());
+    let providers = state.provider_rows(&kernel);
+    let configured = providers.iter().filter(|p| p.6 != "未配置密钥").count();
+    app.set_ov_providers(format!("{configured} / {}", providers.len()).into());
+    let models = state.model_catalog();
+    app.set_ov_models_count(format!("{} / {}", models.len(), models.len()).into());
+    // Default model mirrors the workbench selection.
+    let options = app.get_model_options();
+    let index = app.get_model_index();
+    let model: slint::SharedString = usize::try_from(index)
+        .ok()
+        .filter(|i| *i < options.row_count())
+        .and_then(|i| options.row_data(i))
+        .unwrap_or_else(|| "—".into());
+    let (provider, id) = model.split_once('/').unwrap_or(("", &model));
+    app.set_ov_model(
+        if id.is_empty() {
+            "—".into()
+        } else {
+            id.to_owned()
+        }
+        .into(),
+    );
+    app.set_ov_model_from(
+        if provider.is_empty() {
+            "—".into()
+        } else {
+            provider.to_owned()
+        }
+        .into(),
+    );
 }
 
 fn wire_settings_pages(app: &AppWindow, state: &Arc<AppState>) {
