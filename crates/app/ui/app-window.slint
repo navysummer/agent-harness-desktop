@@ -16,6 +16,7 @@ export global Texts {
     in-out property <string> console-unavailable: "Harness 状态暂不可用";
     in-out property <string> console-unavailable-hint: "启动或继续该会话，然后刷新 Inspector。";
     in-out property <string> msg-console-todo: "该视图暂未实现";
+    in-out property <string> msg-coming-soon: "该功能即将上线，敬请期待";
     in-out property <string> hint-queue: "运行中 · ⌘+Enter 加入队列";
     in-out property <string> side-workspace: "工作区";
     in-out property <string> side-tools: "工具";
@@ -2819,12 +2820,12 @@ export component AppWindow inherits Window {
                                 if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
                                 if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
                                 if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🎤 " + Texts.nav-voice; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🎤 " + Texts.nav-voice; active: root.settings-section == "voice"; clicked => { root.settings-section = "voice"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "⚡ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "📋 " + Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
                                 if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🛒 " + Texts.nav-market; active: root.settings-section == "stub"; clicked => { root.settings-section = "stub"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "pet"; clicked => { root.settings-section = "pet"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { label: "🛒 " + Texts.nav-market; active: root.settings-section == "market"; clicked => { root.settings-section = "market"; } }
                                 Text {
                                     text: Texts.settings-agents;
                                     font-size: Theme.font-small;
@@ -3348,17 +3349,37 @@ export component AppWindow inherits Window {
                         }
 
                         // ---- Stub settings (voice/shortcuts/themes/pet/market) ----
-                        if root.settings-section == "stub": Rectangle {
+                        if root.settings-section == "voice" || root.settings-section == "pet" || root.settings-section == "market": Rectangle {
                             background: Theme.panel;
                             border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
-                            Text {
-                                text: Texts.msg-console-todo;
-                                color: Theme.text-dim;
-                                font-size: Theme.font-body;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 10px;
+
+                                Text {
+                                    text: root.settings-section == "voice" ? "🎤"
+                                        : root.settings-section == "pet" ? "🐾" : "🛒";
+                                    font-size: 40px;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: root.settings-section == "voice" ? Texts.nav-voice
+                                        : root.settings-section == "pet" ? Texts.nav-pet : Texts.nav-market;
+                                    font-family: Theme.title-font;
+                                    font-size: Theme.font-title;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: Texts.msg-coming-soon;
+                                    color: Theme.text-dim;
+                                    font-size: Theme.font-small;
+                                    horizontal-alignment: center;
+                                }
                             }
                         }
 
