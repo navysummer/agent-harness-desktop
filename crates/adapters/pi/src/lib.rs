@@ -25,6 +25,8 @@ use crate::session::RpcSession;
 
 pub struct PiKernelAdapter {
     search_paths: Vec<PathBuf>,
+    /// Manual executable override (settings → 手动路径); wins over the search.
+    executable_override: std::sync::Mutex<Option<PathBuf>>,
     agent_dir: PathBuf,
     runtime: tokio::runtime::Handle,
     /// Session-log parse cache (mtime → runs) for the console refresher.
@@ -51,6 +53,7 @@ impl PiKernelAdapter {
     ) -> Self {
         Self {
             search_paths,
+            executable_override: std::sync::Mutex::new(None),
             agent_dir,
             runtime,
             runs_cache: runs::RunsCache::default(),
@@ -58,6 +61,12 @@ impl PiKernelAdapter {
     }
 
     fn find_executable(&self) -> Option<PathBuf> {
+        if let Ok(guard) = self.executable_override.lock()
+            && let Some(path) = guard.as_ref()
+            && path.is_file()
+        {
+            return Some(path.clone());
+        }
         let exe_name = if cfg!(windows) { "pi.exe" } else { "pi" };
         self.search_paths.iter().find_map(|dir| {
             let candidate = dir.join(exe_name);
@@ -108,6 +117,12 @@ impl KernelAdapter for PiKernelAdapter {
 
     fn display_name(&self) -> &'static str {
         "Pi Coding Agent"
+    }
+
+    fn set_executable_override(&self, path: Option<PathBuf>) {
+        if let Ok(mut guard) = self.executable_override.lock() {
+            *guard = path;
+        }
     }
 
     #[instrument(skip(self), name = "kernel.detect")]
@@ -287,6 +302,37 @@ impl KernelAdapter for PiKernelAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn executable_override_wins_over_the_search_path() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let dir = std::env::temp_dir().join(format!("ah-pi-override-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let exe = dir.join(if cfg!(windows) { "pi.exe" } else { "pi" });
+        std::fs::write(&exe, b"").expect("write fake exe");
+        let override_path = dir.join("custom-pi");
+        std::fs::write(&override_path, b"").expect("write override");
+
+        let adapter =
+            PiKernelAdapter::new(runtime.handle().clone(), vec![dir.clone()], dir.clone());
+        adapter.set_executable_override(Some(override_path.clone()));
+        let detection = adapter.detect();
+        assert_eq!(
+            detection.executable.as_deref(),
+            Some(override_path.to_string_lossy().as_ref())
+        );
+
+        // Clearing the override falls back to the normal search.
+        adapter.set_executable_override(None);
+        let detection = adapter.detect();
+        assert_eq!(
+            detection.executable.as_deref(),
+            Some(exe.to_string_lossy().as_ref())
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn detect_reports_missing_kernel() {

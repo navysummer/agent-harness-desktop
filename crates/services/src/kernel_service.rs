@@ -325,6 +325,21 @@ impl KernelService {
         results
     }
 
+    /// Sets (or clears) the manual executable override for one kernel
+    /// ("设置 → 手动路径"); the next `detect`/session start uses it.
+    pub fn set_executable_override(&self, kernel: &KernelId, path: Option<&str>) -> Result<()> {
+        let registry = self.registry.read().expect("poisoned registry");
+        let adapter = registry
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?;
+        adapter.set_executable_override(
+            path.map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(std::path::PathBuf::from),
+        );
+        Ok(())
+    }
+
     /// Connectivity probe; call from a non-UI thread (`ports::ProviderProbe`).
     #[instrument(skip(self), name = "kernel.probe_provider")]
     pub fn probe_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<ProbeOutcome> {

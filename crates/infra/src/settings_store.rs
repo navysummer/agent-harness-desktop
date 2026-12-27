@@ -69,6 +69,8 @@ struct Settings {
     #[serde(default)]
     pet_position: String,
     #[serde(default)]
+    kernel_paths: String,
+    #[serde(default)]
     theme_pack: String,
 }
 
@@ -120,6 +122,7 @@ impl Default for Settings {
             pet_pack: String::new(),
             pet_visible: true,
             pet_position: String::new(),
+            kernel_paths: String::new(),
             theme_pack: String::new(),
         }
     }
@@ -431,6 +434,16 @@ impl UiSettingsStore for TomlSettingsStore {
     fn set_pet_pack(&self, id: &str) -> Result<()> {
         let mut settings = self.read();
         id.trim().to_owned().clone_into(&mut settings.pet_pack);
+        self.write(&settings)
+    }
+
+    fn kernel_paths(&self) -> String {
+        self.read().kernel_paths
+    }
+
+    fn set_kernel_paths(&self, paths: &str) -> Result<()> {
+        let mut settings = self.read();
+        paths.clone_into(&mut settings.kernel_paths);
         self.write(&settings)
     }
 

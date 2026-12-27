@@ -36,6 +36,10 @@ pub trait KernelAdapter: Send + Sync {
     /// Probe PATH and common install locations for this kernel.
     fn detect(&self) -> KernelDetection;
 
+    /// Points this kernel at a specific executable ("设置 → 手动路径").
+    /// `None` restores the normal PATH / common-install-dir search.
+    fn set_executable_override(&self, _path: Option<std::path::PathBuf>) {}
+
     /// Native config file(s) this kernel reads provider settings from, used
     /// by the provider switcher (cc-switch style, see ADR-0003).
     fn config_paths(&self) -> Vec<PathBuf>;

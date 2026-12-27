@@ -198,6 +198,14 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// JSON map of kernel id -> manual executable path (设置 → 手动路径).
+    fn kernel_paths(&self) -> String {
+        String::new()
+    }
+    fn set_kernel_paths(&self, _paths: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Last position of the pet window as `"x,y"` (physical pixels); empty
     /// means "let the window manager place it".
     fn pet_position(&self) -> String {

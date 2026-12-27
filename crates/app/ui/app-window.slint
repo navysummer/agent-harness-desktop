@@ -61,6 +61,10 @@ export global Texts {
     in-out property <string> btn-open: "打开";
     in-out property <string> nav-backup: "备份";
     in-out property <string> nav-developer: "开发者";
+    in-out property <string> nav-manual-paths: "手动路径";
+    in-out property <string> manual-paths-sub: "为某个内核指定可执行文件；留空则按 PATH 与常见安装位置自动探测";
+    in-out property <string> manual-paths-hint: "保存后会重新探测该内核，并用于之后启动的会话。";
+    in-out property <string> btn-clear: "清除";
     in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
     in-out property <string> btn-refresh-probe: "重新探测内核";
     in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
@@ -409,6 +413,14 @@ export struct MarketRow {
     /// "theme" or "pet"; drives the badge and the install target.
     kind: string,
     installed: bool,
+}
+
+export struct KernelPathRow {
+    id: string,
+    name: string,
+    /// Current manual path, or "" when the kernel uses automatic search.
+    current: string,
+    active: bool,
 }
 
 export struct ConfigFileRow {
@@ -1267,6 +1279,13 @@ export component AppWindow inherits Window {
     in-out property <[ConfigFileRow]> config-file-rows;
     in-out property <string> backup-status: "";
     in-out property <string> developer-info: "";
+    in-out property <[KernelPathRow]> kernel-path-rows;
+    in-out property <string> kernel-path-selected: "";
+    in-out property <string> kernel-path-input: "";
+    in-out property <string> manual-paths-status: "";
+    callback pick-kernel-path(string);
+    callback save-kernel-path();
+    callback clear-kernel-path();
     callback refresh-probe();
     callback backup-export();
     callback backup-import();
@@ -3491,6 +3510,7 @@ export component AppWindow inherits Window {
 
                                         SettingsGroupTitle { text: Texts.settings-system; }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "files"; label: Texts.nav-manual-paths; active: root.settings-section == "manual-paths"; clicked => { root.settings-section = "manual-paths"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-developer; active: root.settings-section == "developer"; clicked => { root.settings-section = "developer"; root.refresh-probe(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "archive"; label: Texts.nav-backup; active: root.settings-section == "backup"; clicked => { root.settings-section = "backup"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "file"; label: Texts.nav-config-files; active: root.settings-section == "config-files"; clicked => { root.settings-section = "config-files"; root.refresh-config-files(); } }
@@ -3507,6 +3527,54 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Manual paths ----
+                        if root.settings-section == "manual-paths": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: Texts.nav-manual-paths; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.manual-paths-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: root.kernel-path-selected; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                    LineEdit {
+                                        text <=> root.kernel-path-input;
+                                        placeholder-text: Texts.ph-project;
+                                        horizontal-stretch: 1;
+                                    }
+                                    RowButton { label: Texts.btn-save; primary: true; clicked => { root.save-kernel-path(); } }
+                                    RowButton { label: Texts.btn-clear; primary: false; clicked => { root.clear-kernel-path(); } }
+                                }
+                                Text { text: root.manual-paths-status; font-size: Theme.font-small; color: Theme.accent; visible: root.manual-paths-status != ""; }
+                                Text { text: Texts.manual-paths-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for kernel in root.kernel-path-rows: Rectangle {
+                                        height: 44px;
+                                        border-radius: 8px;
+                                        background: kernel.active ? Theme.accent-soft : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            Text { text: kernel.name; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: kernel.current == "" ? "自动" : kernel.current; font-size: Theme.font-small; color: kernel.current == "" ? Theme.text-dim : Theme.accent; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.pick-kernel-path(kernel.id); }
+                                        }
+                                    }
                                 }
                             }
                         }

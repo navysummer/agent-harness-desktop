@@ -278,6 +278,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_config_files(app, state);
     wire_backup(app, state);
     wire_developer(app, state);
+    wire_manual_paths(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3675,6 +3676,132 @@ impl Mods {
     }
 }
 
+// ------------------------------------------------------- manual paths
+
+/// Parses the stored `kernel_paths` JSON map (kernel id -> executable path).
+fn kernel_path_map(config: &str) -> std::collections::HashMap<String, String> {
+    serde_json::from_str(config).unwrap_or_default()
+}
+
+/// Applies stored overrides to the adapters (before the first probe).
+fn apply_kernel_path_overrides(state: &AppState) {
+    for (kernel, path) in kernel_path_map(&state.ui_settings().kernel_paths()) {
+        if let Err(e) = state
+            .kernel()
+            .set_executable_override(&KernelId::new(kernel.clone()), Some(&path))
+        {
+            tracing::warn!(kernel = %kernel, error = %e, "could not apply kernel path override");
+        }
+    }
+}
+
+fn refresh_kernel_paths(app: &AppWindow, state: &AppState) {
+    let map = kernel_path_map(&state.ui_settings().kernel_paths());
+    let selected = app.get_kernel_path_selected().to_string();
+    let names: std::collections::HashMap<String, String> = state
+        .kernel_rows()
+        .into_iter()
+        .map(|(id, name, _, _)| (id, name))
+        .collect();
+    let rows: Vec<crate::KernelPathRow> = state
+        .detections()
+        .into_iter()
+        .map(|detection| {
+            let id = detection.id.0;
+            crate::KernelPathRow {
+                name: names.get(&id).cloned().unwrap_or_else(|| id.clone()).into(),
+                current: map.get(&id).cloned().unwrap_or_default().into(),
+                active: id == selected,
+                id: id.into(),
+            }
+        })
+        .collect();
+    app.set_kernel_path_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// 设置 → 手动路径: per-kernel executable override, persisted in settings.
+fn wire_manual_paths(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_kernel_paths(app, state);
+    app.set_manual_paths_status("".into());
+
+    app.on_pick_kernel_path({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let id = id.to_string();
+            let map = kernel_path_map(&state.ui_settings().kernel_paths());
+            app.set_kernel_path_input(map.get(&id).cloned().unwrap_or_default().into());
+            app.set_kernel_path_selected(id.into());
+            refresh_kernel_paths(&app, &state);
+        }
+    });
+
+    let apply = |app: &AppWindow, state: &Arc<AppState>, path: Option<String>| {
+        let kernel = app.get_kernel_path_selected().to_string();
+        if kernel.is_empty() {
+            return;
+        }
+        let mut map = kernel_path_map(&state.ui_settings().kernel_paths());
+        match path.filter(|p| !p.trim().is_empty()) {
+            Some(p) => {
+                map.insert(kernel.clone(), p);
+            }
+            None => {
+                map.remove(&kernel);
+            }
+        }
+        let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+        let _ = state.ui_settings().set_kernel_paths(&json);
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        let kernel_id = KernelId::new(kernel.clone());
+        let chosen = map.get(&kernel).cloned();
+        std::thread::spawn(move || {
+            let _ = state
+                .kernel()
+                .set_executable_override(&kernel_id, chosen.as_deref());
+            state.refresh_detections();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                refresh_kernels(&app, &state);
+                app.set_kernel_status(state.status_line().into());
+                refresh_kernel_paths(&app, &state);
+                app.set_manual_paths_status(
+                    state
+                        .text()
+                        .msg_kernel_path_saved
+                        .replace("{e}", &kernel)
+                        .into(),
+                );
+            });
+        });
+    };
+
+    let save_app = app.as_weak();
+    app.on_save_kernel_path({
+        let state = Arc::clone(state);
+        move || {
+            let Some(app) = save_app.upgrade() else {
+                return;
+            };
+            let path = app.get_kernel_path_input().to_string();
+            apply(&app, &state, Some(path));
+        }
+    });
+    let clear_app = app.as_weak();
+    app.on_clear_kernel_path({
+        let state = Arc::clone(state);
+        move || {
+            let Some(app) = clear_app.upgrade() else {
+                return;
+            };
+            app.set_kernel_path_input("".into());
+            apply(&app, &state, None);
+        }
+    });
+}
+
 // ------------------------------------------------------- developer
 
 /// Text block for 设置 → 开发者: versions, paths and kernel probe results.
@@ -5548,6 +5675,8 @@ fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
 /// Appearance, language and kernel/probe refresh hooks (split out to keep the
 /// wiring entry point within the function-length gate).
 fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
+    // Manual executable overrides must be in place before the first probe.
+    apply_kernel_path_overrides(state);
     wire_theme_hooks(app, state);
     app.on_icon_picked({
         let state = Arc::clone(state);

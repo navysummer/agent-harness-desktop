@@ -239,6 +239,8 @@ fn expand_home(home: &Path, raw: &str) -> PathBuf {
 pub struct GenericCliAdapter {
     spec: &'static KernelSpec,
     id: KernelId,
+    /// Manual executable override (settings → 手动路径); wins over the search.
+    executable_override: std::sync::Mutex<Option<PathBuf>>,
 }
 
 impl GenericCliAdapter {
@@ -246,12 +248,19 @@ impl GenericCliAdapter {
     #[must_use]
     pub fn new(spec: &'static KernelSpec) -> Self {
         Self {
+            executable_override: std::sync::Mutex::new(None),
             spec,
             id: KernelId::new(spec.id),
         }
     }
 
     fn resolve_executable(&self) -> Option<PathBuf> {
+        if let Ok(guard) = self.executable_override.lock()
+            && let Some(path) = guard.as_ref()
+            && path.is_file()
+        {
+            return Some(path.clone());
+        }
         self.spec
             .exec_candidates
             .iter()
@@ -266,6 +275,12 @@ impl KernelAdapter for GenericCliAdapter {
 
     fn display_name(&self) -> &str {
         self.spec.display
+    }
+
+    fn set_executable_override(&self, path: Option<PathBuf>) {
+        if let Ok(mut guard) = self.executable_override.lock() {
+            *guard = path;
+        }
     }
 
     fn detect(&self) -> KernelDetection {

@@ -195,6 +195,11 @@ pub struct UiTexts {
     pub btn_open: &'static str,
     pub nav_backup: &'static str,
     pub nav_developer: &'static str,
+    pub nav_manual_paths: &'static str,
+    pub manual_paths_sub: &'static str,
+    pub manual_paths_hint: &'static str,
+    pub btn_clear: &'static str,
+    pub msg_kernel_path_saved: &'static str,
     pub developer_sub: &'static str,
     pub btn_refresh_probe: &'static str,
     pub backup_sub: &'static str,
@@ -612,6 +617,11 @@ const ZH: UiTexts = UiTexts {
     btn_open: "打开",
     nav_backup: "备份",
     nav_developer: "开发者",
+    nav_manual_paths: "手动路径",
+    manual_paths_sub: "为某个内核指定可执行文件；留空则按 PATH 与常见安装位置自动探测",
+    manual_paths_hint: "保存后会重新探测该内核，并用于之后启动的会话。",
+    btn_clear: "清除",
+    msg_kernel_path_saved: "已保存 {e} 的路径",
     developer_sub: "内核探测结果、路径与环境（排查问题用）",
     btn_refresh_probe: "重新探测内核",
     backup_sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）",
@@ -1029,6 +1039,11 @@ const EN: UiTexts = UiTexts {
     btn_open: "Open",
     nav_backup: "Backup",
     nav_developer: "Developer",
+    nav_manual_paths: "Manual paths",
+    manual_paths_sub: "Point a kernel at a specific executable; leave empty for the PATH / install-dir search",
+    manual_paths_hint: "Saving re-probes that kernel and applies to sessions started afterwards.",
+    btn_clear: "Clear",
+    msg_kernel_path_saved: "Saved path for {e}",
     developer_sub: "Kernel probe results, paths and environment (for troubleshooting)",
     btn_refresh_probe: "Re-probe kernels",
     backup_sub: "Export or restore the app config (TOML, theme packs, pet packs, checkpoints, run journal)",
@@ -1490,6 +1505,10 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_config_files(t.nav_config_files.into());
     global.set_nav_backup(t.nav_backup.into());
     global.set_nav_developer(t.nav_developer.into());
+    global.set_nav_manual_paths(t.nav_manual_paths.into());
+    global.set_manual_paths_sub(t.manual_paths_sub.into());
+    global.set_manual_paths_hint(t.manual_paths_hint.into());
+    global.set_btn_clear(t.btn_clear.into());
     global.set_developer_sub(t.developer_sub.into());
     global.set_btn_refresh_probe(t.btn_refresh_probe.into());
     global.set_backup_sub(t.backup_sub.into());
