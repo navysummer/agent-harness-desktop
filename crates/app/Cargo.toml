@@ -24,6 +24,13 @@ rfd.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+# System tray (menubar / notification area): macOS + Windows only. Linux would
+# need GTK + libappindicator (C dependencies) and is therefore excluded from the
+# cross-build matrix; the window stays reachable from the taskbar there.
+# Pinned to 0.26: newer releases require rustc 1.92 (see ADR-0011).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+tray-icon = "0.26"
+
 [build-dependencies]
 slint-build.workspace = true
 

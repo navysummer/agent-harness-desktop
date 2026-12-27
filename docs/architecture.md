@@ -89,6 +89,8 @@ id 仅允许 ascii 字母/数字/`-`/`_` 且禁止 `.`/`..`（防路径逃逸）
 `tray-template-{16,22,32}.png`（macOS 模板图）与 `tray-22.rgba`（托盘代码直接嵌入，免图像解码）。
 发布链路按平台接线：macOS 用 `AppIcon.icns` + `CFBundleIconFile`，Windows 用 `app.ico`（安装器与快捷方式），
 Linux 用 `.desktop` + hicolor PNG。理由：Slint 未暴露窗口图标与事件循环 API，OS 级图标必须由打包层提供；
-托盘宿主需要主线程事件循环（macOS `NSStatusItem`、Windows `Shell_NotifyIcon`），而 Linux 需要 GTK +
-libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因此托盘按平台条件编译，Linux 保持无托盘
-（窗口仍可从任务栏恢复），与"跨架构不背 C 依赖"的总原则一致。
+托盘宿主用 `tray-icon`（版本钉在 0.26：更新的版本要求 rustc 1.92）按平台条件编译：
+macOS 在主线程、`app.run()` 之前创建状态栏项并使用模板图；Windows 依赖主线程消息循环
+（Slint 的 winit 循环提供），菜单为"显示主窗口 / 退出"，左键唤回窗口。Linux 需要 GTK +
+libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因此保持无托盘（窗口仍可从任务栏恢复），
+与"跨架构不背 C 依赖"的总原则一致。

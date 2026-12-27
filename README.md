@@ -48,6 +48,7 @@ crates/
 - **图标与托盘资产落地**：`scripts/gen_icons.py`（纯标准库，可复现）生成 `assets/icons/`——`icon.svg` 设计源、`app-{16..512}.png`、`app.ico`、`app.icns`、`tray-{16,22,32}.png`、macOS 模板图 `tray-template-*` 与可直接嵌入的 `tray-22.rgba`。发布链路按平台接线：macOS `.app` 带 `AppIcon.icns` + `CFBundleIconFile`，Windows NSIS 用 `app.ico`（安装器与快捷方式），Linux deb 安装 `.desktop` + hicolor PNG。托盘宿主（macOS `NSStatusItem` / Windows `Shell_NotifyIcon`）受 Slint 未暴露事件循环限制暂未接线，Linux 需 GTK/libappindicator，降级路径与逐功能平台矩阵见 [docs/platform-support.md](docs/platform-support.md)（ADR-0011）。
 - **供应商授权（应用级供应商 + 多选授权）**：模型页的供应商列表不再分内核——统一存在 `<配置目录>/providers.toml`（`ProviderBook`，首次读取合并旧 `providers/<kernel>.toml`），密钥引用统一 `ah/app/<id>`。表格操作列新增"授权"（钥匙图标）：弹出已安装智能体多选列表（当前内核预选），确定后由 `KernelService::authorize_provider` 把该供应商写入所选内核的原生配置，并逐个回报成功/失败；会话启动仍按当前内核注入环境变量。
 - **设置侧栏对齐 pi-harness**：220px 全高侧栏（左侧竖线、非圆角卡片），44px 头部（图标 + 13px 标题）、搜索行、分组标题（偏好 / 智能体 / 工作区，10px 小字）与底部版本页脚；条目 40px 高、16px 图标、激活态强调色底色与文字。
+- **系统托盘**：`crates/app/src/tray.rs` 用 `tray-icon` 0.26 实现 macOS 菜单栏 / Windows 通知区域图标（内嵌 `tray-22.rgba` 与 macOS 模板图，无需运行时图像解码），菜单"显示主窗口 / 退出"、左键唤回窗口、主线程创建（macOS 要求）；Linux 不提供（GTK/libappindicator 会引入 C 依赖），降级见 [docs/platform-support.md](docs/platform-support.md)。
 - **M0 已完成**：分层骨架、主界面、CI 矩阵。
 - **M0/M1 已完成**：分层骨架、主界面、CI 矩阵；内核 RPC 会话、供应商切换写入器、keyring 密钥、设置页。
 - **M2 已完成**：对话工作区——会话启动/中断/恢复、流式渲染（文本增量/思考/工具卡片）、会话历史列表、模型与思考等级选择、可测试视图模型。修复：恢复会话此前未真正传给内核（始终 --no-session），现在以 `--session <文件>` 续写原会话；新增"副本"（pi --fork 分叉会话）与"重试"（重发上一条提问）。

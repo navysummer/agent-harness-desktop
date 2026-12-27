@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 窗口/渲染 | winit + FemtoVG | winit + FemtoVG | winit + FemtoVG |
 | 应用图标 | 安装器 + 快捷方式（`app.ico`） | `.app` 包（`AppIcon.icns`） | `.desktop` + hicolor PNG |
-| 托盘图标 | 资产已就绪（`tray-*.png`），宿主后置（见 §3） | 同左（模板图 `tray-template-*`） | 不提供（需 GTK/libappindicator） |
+| 托盘图标 | ✅ 通知区域（`tray-*.png` + 菜单/左键唤回） | ✅ 菜单栏（模板图 `tray-template-*`，随系统深浅色） | ❌ 需 GTK/libappindicator（见 §3） |
 | 密钥存储 | Credential Manager | Keychain | Secret Service |
 | 打开文件夹 | `explorer` | `open` | `xdg-open` |
 | 打开链接 | `cmd /C start` | `open` | `xdg-open` |
@@ -29,16 +29,17 @@
 | 能力中心（按内核） | ✅ | ✅ | ✅ | 元数据表 + 官方入口链接 |
 | 实时语音 | ✅ | ✅ | ✅ | 仅保存配置（音频管线后置） |
 | 桌宠窗口 | ✅ | ✅ | ✅ | 需要窗口置顶 API，后置 |
-| 系统托盘 | ⏳ | ⏳ | ❌ | 见 §3 |
+| 系统托盘 | ✅ | ✅ | ❌ | 菜单：显示主窗口 / 退出；见 §3 |
 | 内核安装检测 | ✅ | ✅ | ✅ | arm32 上 Node 系内核"尽力而为" |
 
 图例：✅ 可用 / ⏳ 资产与设计就绪、宿主待接 / ❌ 平台限制（有降级路径）。
 
 ## 3. 已知限制与降级
 
-1. **托盘**：图标资产已设计并随包分发；宿主需要主线程事件循环（macOS `NSStatusItem`、
-   Windows `Shell_NotifyIcon`），Slint 目前未暴露该钩子，Linux 另需 GTK + libappindicator。
-   降级：关闭窗口即退出，窗口可从任务栏/Dock 重新打开；不阻塞任何其它功能。
+1. **托盘**：macOS 与 Windows 已实现（`crates/app/src/tray.rs`，`tray-icon` 0.26，
+   在主线程、`app.run()` 之前创建；菜单"显示主窗口 / 退出"，左键唤回窗口）。
+   Linux 需 GTK + libappindicator（C 依赖，破坏 armv7/arm64 交叉编译），因此不提供；
+   降级：窗口从任务栏恢复，其余功能不受影响。
 2. **实时语音**：只做配置与密钥管理，音频采集/回放依赖系统能力，未接入。
 3. **桌宠窗口**：包管理与预览已可用；透明置顶窗口需要平台特定的窗口属性，暂以列表预览呈现。
 4. **armv7 Linux**：应用本体可构建运行；Node 系内核在该架构支持很弱（requirements §2.4）。

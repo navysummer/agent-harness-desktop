@@ -6,6 +6,7 @@ mod chat;
 mod highlight;
 mod state;
 mod text;
+mod tray;
 mod wiring;
 
 use std::sync::Arc;
@@ -129,6 +130,10 @@ fn main() {
 
     let app = AppWindow::new().expect("failed to create main window");
     wiring::wire(&app, &app_state);
+    // macOS requires the status item on the main thread before the run loop
+    // starts; the handle stays alive for the whole process (ADR-0011).
+    let texts = app_state.text();
+    let _tray = tray::install(&app, texts.tray_show, texts.tray_quit);
     app.run().expect("Slint event loop exited unexpectedly");
 }
 
