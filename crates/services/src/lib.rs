@@ -1,6 +1,7 @@
 //! Application layer: use cases orchestrating ports. No concrete adapter or
 //! storage implementation is referenced here — only traits (ports).
 
+pub mod backup_service;
 pub mod checkpoint_service;
 pub mod file_service;
 pub mod git_service;
@@ -13,6 +14,7 @@ pub mod provider_service;
 pub mod run_service;
 pub mod theme_service;
 
+pub use backup_service::BackupService;
 pub use checkpoint_service::CheckpointService;
 pub use file_service::FileService;
 pub use git_service::GitService;

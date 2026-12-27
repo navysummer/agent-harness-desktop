@@ -193,6 +193,14 @@ pub struct UiTexts {
     pub nav_diagnostics: &'static str,
     pub nav_about: &'static str,
     pub btn_open: &'static str,
+    pub nav_backup: &'static str,
+    pub backup_sub: &'static str,
+    pub backup_export: &'static str,
+    pub backup_import: &'static str,
+    pub backup_hint: &'static str,
+    pub msg_backup_exported: &'static str,
+    pub msg_backup_imported: &'static str,
+    pub msg_backup_failed: &'static str,
     pub nav_config_files: &'static str,
     pub config_files_sub: &'static str,
     pub config_files_empty: &'static str,
@@ -599,6 +607,14 @@ const ZH: UiTexts = UiTexts {
     nav_diagnostics: "诊断",
     nav_about: "关于",
     btn_open: "打开",
+    nav_backup: "备份",
+    backup_sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）",
+    backup_export: "导出到文件夹…",
+    backup_import: "从文件夹恢复…",
+    backup_hint: "备份不包含 API 密钥：密钥只存在系统钥匙串里，换机后需要重新填写。",
+    msg_backup_exported: "已导出 {e} 个文件",
+    msg_backup_imported: "已恢复 {e} 个文件",
+    msg_backup_failed: "备份失败：{e}",
     nav_config_files: "配置文件",
     config_files_sub: "应用自己的配置与运行日志（TOML / JSONL）",
     config_files_empty: "配置目录为空",
@@ -1005,6 +1021,14 @@ const EN: UiTexts = UiTexts {
     nav_diagnostics: "Diagnostics",
     nav_about: "About",
     btn_open: "Open",
+    nav_backup: "Backup",
+    backup_sub: "Export or restore the app config (TOML, theme packs, pet packs, checkpoints, run journal)",
+    backup_export: "Export to folder…",
+    backup_import: "Restore from folder…",
+    backup_hint: "Backups never contain API keys: secrets live in the OS keyring and must be re-entered on a new machine.",
+    msg_backup_exported: "Exported {e} files",
+    msg_backup_imported: "Restored {e} files",
+    msg_backup_failed: "Backup failed: {e}",
     nav_config_files: "Config files",
     config_files_sub: "The app's own config and run journal (TOML / JSONL)",
     config_files_empty: "The config folder is empty",
@@ -1455,6 +1479,11 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_about_config_dir(t.about_config_dir.into());
     global.set_btn_open(t.btn_open.into());
     global.set_nav_config_files(t.nav_config_files.into());
+    global.set_nav_backup(t.nav_backup.into());
+    global.set_backup_sub(t.backup_sub.into());
+    global.set_backup_export(t.backup_export.into());
+    global.set_backup_import(t.backup_import.into());
+    global.set_backup_hint(t.backup_hint.into());
     global.set_config_files_sub(t.config_files_sub.into());
     global.set_config_files_empty(t.config_files_empty.into());
 }

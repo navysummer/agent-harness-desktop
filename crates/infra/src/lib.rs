@@ -1,5 +1,6 @@
 //! Infrastructure: implementations of the `ah-ports` traits.
 
+pub mod backup_store;
 pub mod checkpoint_store;
 pub mod config_store;
 pub mod fs_util;
@@ -17,6 +18,7 @@ pub mod secret_store;
 pub mod settings_store;
 pub mod theme_store;
 
+pub use backup_store::FsBackupStore;
 pub use checkpoint_store::TomlCheckpointStore;
 pub use config_store::FsConfigStore;
 pub use fs_util::{

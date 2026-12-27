@@ -5,6 +5,7 @@
 //! never on concrete implementations.
 
 pub mod adapter;
+pub mod backup;
 pub mod checkpoints;
 pub mod fs;
 pub mod git;
@@ -19,6 +20,7 @@ pub mod store;
 pub mod theme;
 
 pub use adapter::{KernelAdapter, SessionOptions};
+pub use backup::BackupStore;
 pub use checkpoints::CheckpointStore;
 pub use fs::{FileStore, MAX_TEXT_BYTES, read_error};
 pub use git::GitRunner;

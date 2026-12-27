@@ -275,6 +275,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_shortcuts(app, state);
     wire_palette(app, state);
     wire_config_files(app, state);
+    wire_backup(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3670,6 +3671,87 @@ impl Mods {
     fn any(self) -> bool {
         self.ctrl || self.meta || self.alt || self.shift
     }
+}
+
+// ------------------------------------------------------- backup
+
+/// Settings → 备份: export the config tree to a folder, or restore from one.
+fn wire_backup(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_backup_status("".into());
+
+    app.on_backup_export({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else {
+                    return;
+                };
+                let result = state.backup().export_to(&dir);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_backup_status(match result {
+                        Ok(count) => state
+                            .text()
+                            .msg_backup_exported
+                            .replace("{e}", &count.to_string())
+                            .into(),
+                        Err(e) => state
+                            .text()
+                            .msg_backup_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    });
+                });
+            });
+        }
+    });
+
+    app.on_backup_import({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else {
+                    return;
+                };
+                let result = state.backup().import_from(&dir);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(count) => {
+                            app.set_backup_status(
+                                state
+                                    .text()
+                                    .msg_backup_imported
+                                    .replace("{e}", &count.to_string())
+                                    .into(),
+                            );
+                            // Restored files may change what the pages show.
+                            refresh_theme_packs(&app, &state);
+                            refresh_pets(&app, &state);
+                            refresh_config_files(&app, &state);
+                        }
+                        Err(e) => app.set_backup_status(
+                            state
+                                .text()
+                                .msg_backup_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
 }
 
 // ------------------------------------------------------- config files

@@ -59,6 +59,11 @@ export global Texts {
     in-out property <string> nav-about: "关于";
     in-out property <string> nav-config-files: "配置文件";
     in-out property <string> btn-open: "打开";
+    in-out property <string> nav-backup: "备份";
+    in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
+    in-out property <string> backup-export: "导出到文件夹…";
+    in-out property <string> backup-import: "从文件夹恢复…";
+    in-out property <string> backup-hint: "备份不包含 API 密钥：密钥只存在系统钥匙串里，换机后需要重新填写。";
     in-out property <string> config-files-sub: "应用自己的配置与运行日志（TOML / JSONL）";
     in-out property <string> config-files-empty: "配置目录为空";
     in-out property <string> diagnostics-sub: "内核状态、配置目录与日志目录";
@@ -1257,6 +1262,9 @@ export component AppWindow inherits Window {
     in-out property <string> app-platform: "";
     in-out property <string> config-dir: "";
     in-out property <[ConfigFileRow]> config-file-rows;
+    in-out property <string> backup-status: "";
+    callback backup-export();
+    callback backup-import();
     callback refresh-config-files();
     callback open-config-file(string);
     in-out property <string> settings-search-text: "";
@@ -3478,6 +3486,7 @@ export component AppWindow inherits Window {
 
                                         SettingsGroupTitle { text: Texts.settings-system; }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "archive"; label: Texts.nav-backup; active: root.settings-section == "backup"; clicked => { root.settings-section = "backup"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "file"; label: Texts.nav-config-files; active: root.settings-section == "config-files"; clicked => { root.settings-section = "config-files"; root.refresh-config-files(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "settings"; label: Texts.nav-about; active: root.settings-section == "about"; clicked => { root.settings-section = "about"; } }
                                     }
@@ -3493,6 +3502,31 @@ export component AppWindow inherits Window {
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
                                 }
+                            }
+                        }
+
+                        // ---- Backup ----
+                        if root.settings-section == "backup": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: Texts.nav-backup; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.backup-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                Text { text: root.config-dir; font-size: Theme.font-small; color: Theme.text; overflow: elide; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    RowButton { label: Texts.backup-export; primary: true; clicked => { root.backup-export(); } }
+                                    RowButton { label: Texts.backup-import; primary: false; clicked => { root.backup-import(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                Text { text: root.backup-status; font-size: Theme.font-small; color: Theme.accent; wrap: word-wrap; visible: root.backup-status != ""; }
+                                Text { text: Texts.backup-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                             }
                         }
 

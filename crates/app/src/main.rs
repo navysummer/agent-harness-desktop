@@ -34,33 +34,9 @@ fn main() {
         .build()
         .expect("tokio runtime");
 
-    let mut registry = KernelRegistry::new();
-    registry
-        .register(PiKernelAdapter::from_env(runtime.handle().clone()))
-        .expect("pi adapter must register once");
-    for spec in ah_kernel_generic::KERNEL_SPECS {
-        registry
-            .register(ah_kernel_generic::GenericCliAdapter::new(spec))
-            .expect("generic adapter must register once");
-    }
-    let default_kernel = ah_domain::KernelId::new("pi");
-
     let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
-    // Providers belong to the app (one book); "authorizing" a provider writes
-    // it into the selected kernels' native config.
-    let providers = Arc::new(ProviderService::new(
-        Arc::new(ah_infra::TomlProviderBookStore::new(
-            ah_infra::provider_book_path(&config_root()),
-        )),
-        secrets.clone(),
-    ));
-    let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
-    let kernel_service = Arc::new(KernelService::new(
-        registry,
-        providers,
-        Arc::clone(&secrets),
-        probe,
-    ));
+    let default_kernel = ah_domain::KernelId::new("pi");
+    let kernel_service = kernel_stack(&runtime, Arc::clone(&secrets));
 
     let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
         ah_infra::TomlSettingsStore::new(config_root().join("settings.toml")),
@@ -105,6 +81,7 @@ fn main() {
         Arc::clone(&themes),
         Arc::clone(&pets),
     ));
+    let backup = backup_service();
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
@@ -120,6 +97,7 @@ fn main() {
             pets,
             themes,
             market,
+            backup,
             settings: settings_store,
             secrets: secrets.clone(),
             text_files: Arc::new(LocalFileStore::new()),
@@ -137,6 +115,39 @@ fn main() {
     let texts = app_state.text();
     let _tray = tray::install(&app, texts.tray_show, texts.tray_quit);
     app.run().expect("Slint event loop exited unexpectedly");
+}
+
+/// Kernel registry + provider book + kernel service (kept out of `main`).
+fn kernel_stack(
+    runtime: &tokio::runtime::Runtime,
+    secrets: Arc<dyn ah_ports::SecretStore>,
+) -> Arc<KernelService> {
+    let mut registry = KernelRegistry::new();
+    registry
+        .register(PiKernelAdapter::from_env(runtime.handle().clone()))
+        .expect("pi adapter must register once");
+    for spec in ah_kernel_generic::KERNEL_SPECS {
+        registry
+            .register(ah_kernel_generic::GenericCliAdapter::new(spec))
+            .expect("generic adapter must register once");
+    }
+    // Providers belong to the app (one book); "authorizing" a provider writes
+    // it into the selected kernels' native config.
+    let providers = Arc::new(ProviderService::new(
+        Arc::new(ah_infra::TomlProviderBookStore::new(
+            ah_infra::provider_book_path(&config_root()),
+        )),
+        Arc::clone(&secrets),
+    ));
+    let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
+    Arc::new(KernelService::new(registry, providers, secrets, probe))
+}
+
+/// Backup service over the config root (kept out of `main` for readability).
+fn backup_service() -> Arc<ah_services::BackupService> {
+    Arc::new(ah_services::BackupService::new(Arc::new(
+        ah_infra::FsBackupStore::new(config_root()),
+    )))
 }
 
 /// Working directory for sessions; overridable for tests and until the M3
