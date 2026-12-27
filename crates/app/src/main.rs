@@ -5,6 +5,7 @@
 mod chat;
 mod highlight;
 mod pet_window;
+mod platform;
 mod state;
 mod text;
 mod tray;

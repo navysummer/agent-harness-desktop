@@ -43,6 +43,9 @@ impl PetLabels {
     }
 }
 
+/// Window title used to find the pet window in the native window manager.
+const PET_WINDOW_TITLE: &str = "Agent Harness Pet";
+
 struct Anim {
     pack: PetPack,
     state: PetState,
@@ -133,6 +136,15 @@ pub fn show(
         window.set_clip_x(0);
         window.set_clip_y(0);
         let _ = window.show();
+        // Slint has no always-on-top API; raise the window through the native
+        // window manager by its title (see `platform`). The NSWindow is only
+        // registered a moment after `show()`, so retry on the UI thread.
+        crate::platform::set_always_on_top(PET_WINDOW_TITLE);
+        for delay in [200_u64, 800] {
+            slint::Timer::single_shot(Duration::from_millis(delay), || {
+                crate::platform::set_always_on_top(PET_WINDOW_TITLE);
+            });
+        }
     });
 
     *anim().lock().expect("pet anim") = Some(Anim {
