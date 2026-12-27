@@ -82,6 +82,12 @@ fn main() {
         Arc::clone(&pets),
     ));
     let backup = backup_service();
+    let updates = Arc::new(ah_services::UpdateService::new(
+        Arc::new(ah_infra::GitHubReleases::new(
+            ah_infra::update_source::DEFAULT_REPO,
+        )),
+        env!("CARGO_PKG_VERSION"),
+    ));
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
@@ -98,6 +104,7 @@ fn main() {
             themes,
             market,
             backup,
+            updates,
             settings: settings_store,
             secrets: secrets.clone(),
             text_files: Arc::new(LocalFileStore::new()),

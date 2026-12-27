@@ -18,6 +18,7 @@ pub mod session;
 pub mod settings;
 pub mod store;
 pub mod theme;
+pub mod update;
 
 pub use adapter::{KernelAdapter, SessionOptions};
 pub use backup::BackupStore;
@@ -33,3 +34,4 @@ pub use session::{KernelSession, SessionError, SessionResult};
 pub use settings::UiSettingsStore;
 pub use store::{ConfigStore, ProviderBookStore, SecretStore};
 pub use theme::ThemeStore;
+pub use update::{ReleaseInfo, UpdateSource};

@@ -279,6 +279,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_backup(app, state);
     wire_developer(app, state);
     wire_manual_paths(app, state);
+    wire_updates(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3674,6 +3675,65 @@ impl Mods {
     fn any(self) -> bool {
         self.ctrl || self.meta || self.alt || self.shift
     }
+}
+
+// ------------------------------------------------------- updates
+
+/// 设置 → 更新: check the release feed off the UI thread (never blocks the
+/// window on a slow network).
+fn wire_updates(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_update_status("".into());
+    app.set_update_available(false);
+
+    app.on_check_updates({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.updates().check();
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(status) => {
+                            app.set_update_available(status.newer);
+                            app.set_update_url(status.url.into());
+                            let template = if status.newer {
+                                texts.msg_update_available
+                            } else {
+                                texts.msg_update_latest
+                            };
+                            app.set_update_status(template.replace("{e}", &status.latest).into());
+                        }
+                        Err(e) => {
+                            app.set_update_available(false);
+                            app.set_update_status(
+                                texts
+                                    .msg_update_failed
+                                    .replace("{e}", &e.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_open_update_page({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let url = app.get_update_url().to_string();
+            if !url.is_empty() {
+                let _ = open_external(&url);
+            }
+        }
+    });
 }
 
 // ------------------------------------------------------- manual paths

@@ -27,6 +27,7 @@ pub struct AppServices {
     pub themes: std::sync::Arc<ah_services::ThemeService>,
     pub market: std::sync::Arc<ah_services::MarketService>,
     pub backup: std::sync::Arc<ah_services::BackupService>,
+    pub updates: std::sync::Arc<ah_services::UpdateService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     /// Keyring-backed secrets (provider keys, realtime voice key).
     pub secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
@@ -86,6 +87,7 @@ pub struct AppState {
     themes: std::sync::Arc<ah_services::ThemeService>,
     market: std::sync::Arc<ah_services::MarketService>,
     backup: std::sync::Arc<ah_services::BackupService>,
+    updates: std::sync::Arc<ah_services::UpdateService>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
     text_files: std::sync::Arc<dyn ah_ports::FileStore>,
@@ -137,6 +139,7 @@ impl AppState {
             themes,
             market,
             backup,
+            updates,
             settings,
             secrets,
             text_files,
@@ -156,6 +159,7 @@ impl AppState {
             themes,
             market,
             backup,
+            updates,
             tools_allowlist: std::sync::RwLock::new(settings.tools_allowlist()),
             settings,
             secrets,
@@ -266,6 +270,11 @@ impl AppState {
     #[must_use]
     pub fn backup(&self) -> &std::sync::Arc<ah_services::BackupService> {
         &self.backup
+    }
+
+    #[must_use]
+    pub fn updates(&self) -> &std::sync::Arc<ah_services::UpdateService> {
+        &self.updates
     }
 
     /// Directory the daily log files live in (settings page "open logs").

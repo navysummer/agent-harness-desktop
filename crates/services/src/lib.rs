@@ -13,6 +13,7 @@ pub mod prompt_service;
 pub mod provider_service;
 pub mod run_service;
 pub mod theme_service;
+pub mod update_service;
 
 pub use backup_service::BackupService;
 pub use checkpoint_service::CheckpointService;
@@ -26,3 +27,4 @@ pub use prompt_service::PromptService;
 pub use provider_service::ProviderService;
 pub use run_service::RunService;
 pub use theme_service::ThemeService;
+pub use update_service::{UpdateService, UpdateStatus};

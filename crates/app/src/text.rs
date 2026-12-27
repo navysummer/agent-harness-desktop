@@ -196,6 +196,14 @@ pub struct UiTexts {
     pub nav_backup: &'static str,
     pub nav_developer: &'static str,
     pub nav_manual_paths: &'static str,
+    pub nav_updates: &'static str,
+    pub updates_sub: &'static str,
+    pub btn_check_updates: &'static str,
+    pub btn_open_release: &'static str,
+    pub updates_hint: &'static str,
+    pub msg_update_available: &'static str,
+    pub msg_update_latest: &'static str,
+    pub msg_update_failed: &'static str,
     pub manual_paths_sub: &'static str,
     pub manual_paths_hint: &'static str,
     pub btn_clear: &'static str,
@@ -618,6 +626,14 @@ const ZH: UiTexts = UiTexts {
     nav_backup: "备份",
     nav_developer: "开发者",
     nav_manual_paths: "手动路径",
+    nav_updates: "更新",
+    updates_sub: "检查是否有新版本发布",
+    btn_check_updates: "检查更新",
+    btn_open_release: "打开发布页",
+    updates_hint: "更新包需从发布页手动下载安装；密钥与配置不受影响。",
+    msg_update_available: "发现新版本 {e}",
+    msg_update_latest: "已是最新版本 {e}",
+    msg_update_failed: "检查更新失败：{e}",
     manual_paths_sub: "为某个内核指定可执行文件；留空则按 PATH 与常见安装位置自动探测",
     manual_paths_hint: "保存后会重新探测该内核，并用于之后启动的会话。",
     btn_clear: "清除",
@@ -1040,6 +1056,14 @@ const EN: UiTexts = UiTexts {
     nav_backup: "Backup",
     nav_developer: "Developer",
     nav_manual_paths: "Manual paths",
+    nav_updates: "Updates",
+    updates_sub: "Check whether a new release is available",
+    btn_check_updates: "Check for updates",
+    btn_open_release: "Open release page",
+    updates_hint: "Installers are downloaded manually from the release page; keys and config are untouched.",
+    msg_update_available: "New version {e} available",
+    msg_update_latest: "You are on the latest version {e}",
+    msg_update_failed: "Update check failed: {e}",
     manual_paths_sub: "Point a kernel at a specific executable; leave empty for the PATH / install-dir search",
     manual_paths_hint: "Saving re-probes that kernel and applies to sessions started afterwards.",
     btn_clear: "Clear",
@@ -1506,6 +1530,11 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_backup(t.nav_backup.into());
     global.set_nav_developer(t.nav_developer.into());
     global.set_nav_manual_paths(t.nav_manual_paths.into());
+    global.set_nav_updates(t.nav_updates.into());
+    global.set_updates_sub(t.updates_sub.into());
+    global.set_btn_check_updates(t.btn_check_updates.into());
+    global.set_btn_open_release(t.btn_open_release.into());
+    global.set_updates_hint(t.updates_hint.into());
     global.set_manual_paths_sub(t.manual_paths_sub.into());
     global.set_manual_paths_hint(t.manual_paths_hint.into());
     global.set_btn_clear(t.btn_clear.into());

@@ -62,6 +62,11 @@ export global Texts {
     in-out property <string> nav-backup: "备份";
     in-out property <string> nav-developer: "开发者";
     in-out property <string> nav-manual-paths: "手动路径";
+    in-out property <string> nav-updates: "更新";
+    in-out property <string> updates-sub: "检查是否有新版本发布";
+    in-out property <string> btn-check-updates: "检查更新";
+    in-out property <string> btn-open-release: "打开发布页";
+    in-out property <string> updates-hint: "更新包需从发布页手动下载安装；密钥与配置不受影响。";
     in-out property <string> manual-paths-sub: "为某个内核指定可执行文件；留空则按 PATH 与常见安装位置自动探测";
     in-out property <string> manual-paths-hint: "保存后会重新探测该内核，并用于之后启动的会话。";
     in-out property <string> btn-clear: "清除";
@@ -1283,6 +1288,11 @@ export component AppWindow inherits Window {
     in-out property <string> kernel-path-selected: "";
     in-out property <string> kernel-path-input: "";
     in-out property <string> manual-paths-status: "";
+    in-out property <string> update-status: "";
+    in-out property <bool> update-available: false;
+    in-out property <string> update-url: "";
+    callback check-updates();
+    callback open-update-page();
     callback pick-kernel-path(string);
     callback save-kernel-path();
     callback clear-kernel-path();
@@ -3510,6 +3520,7 @@ export component AppWindow inherits Window {
 
                                         SettingsGroupTitle { text: Texts.settings-system; }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "refresh"; label: Texts.nav-updates; active: root.settings-section == "updates"; clicked => { root.settings-section = "updates"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "files"; label: Texts.nav-manual-paths; active: root.settings-section == "manual-paths"; clicked => { root.settings-section = "manual-paths"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-developer; active: root.settings-section == "developer"; clicked => { root.settings-section = "developer"; root.refresh-probe(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "archive"; label: Texts.nav-backup; active: root.settings-section == "backup"; clicked => { root.settings-section = "backup"; } }
@@ -3528,6 +3539,41 @@ export component AppWindow inherits Window {
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
                                 }
+                            }
+                        }
+
+                        // ---- Updates ----
+                        if root.settings-section == "updates": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: Texts.nav-updates; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.updates-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: Texts.about-version; font-size: Theme.font-body; color: Theme.text-dim; }
+                                    Text { text: root.app-version; font-size: Theme.font-body; color: Theme.text; font-family: Theme.mono-font; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    RowButton { label: Texts.btn-check-updates; primary: true; clicked => { root.check-updates(); } }
+                                    RowButton { label: Texts.btn-open-release; primary: false; enabled: root.update-available; clicked => { root.open-update-page(); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                Text {
+                                    text: root.update-status;
+                                    font-size: Theme.font-body;
+                                    color: root.update-available ? Theme.accent : Theme.text-dim;
+                                    wrap: word-wrap;
+                                    visible: root.update-status != "";
+                                }
+                                Text { text: Texts.updates-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                             }
                         }
 
