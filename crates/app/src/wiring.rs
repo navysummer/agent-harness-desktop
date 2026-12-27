@@ -3022,6 +3022,15 @@ fn refresh_mcp(app: &AppWindow, state: &Arc<AppState>) {
 fn wire_prompts(app: &AppWindow, state: &Arc<AppState>) {
     app.set_prompts_status("".into());
     refresh_prompts(app, state);
+    app.on_refresh_prompts({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                refresh_prompts(&app, &state);
+            }
+        }
+    });
     wire_prompt_save(app, state);
     wire_prompt_delete(app, state);
     wire_prompt_use(app, state);
@@ -3197,6 +3206,15 @@ fn refresh_prompts(app: &AppWindow, state: &Arc<AppState>) {
 fn wire_agents(app: &AppWindow, state: &Arc<AppState>) {
     app.set_agents_status("".into());
     refresh_agents(app, state);
+    app.on_refresh_agents({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                refresh_agents(&app, &state);
+            }
+        }
+    });
     wire_agent_save(app, state);
     app.on_edit_agent({
         let state = Arc::clone(state);
