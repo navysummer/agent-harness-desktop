@@ -459,6 +459,11 @@ impl AppState {
             .map(|s| s.file.clone())
     }
 
+    /// Lists any directory (not restricted to the project root).
+    pub fn list_dir(&self, path: &std::path::Path) -> Result<Vec<ah_domain::FileEntry>, String> {
+        self.text_files.list_dir(path).map_err(|e| e.to_string())
+    }
+
     /// Reads any text file (not restricted to the project root).
     pub fn read_any_text(&self, path: &std::path::Path) -> Result<String, String> {
         self.text_files.read_text(path).map_err(|e| e.to_string())

@@ -274,6 +274,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_instructions(app, state);
     wire_shortcuts(app, state);
     wire_palette(app, state);
+    wire_config_files(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3671,6 +3672,95 @@ impl Mods {
     }
 }
 
+// ------------------------------------------------------- config files
+
+/// Human-readable byte size ("1.2 KB").
+fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut unit = 0usize;
+    while bytes / 1024_u64.pow(u32::try_from(unit + 1).unwrap_or(0)) >= 1 && unit + 1 < UNITS.len()
+    {
+        unit += 1;
+    }
+    if unit == 0 {
+        return format!("{bytes} B");
+    }
+    // Integer-only rounding keeps the conversion free of lossy casts.
+    let scale = 1024_u64.pow(u32::try_from(unit).unwrap_or(0));
+    let whole = bytes / scale;
+    let tenths = (bytes % scale) * 10 / scale;
+    format!("{whole}.{tenths} {}", UNITS[unit])
+}
+
+/// Lists the app's own config folder (TOML files, the run journal, logs…).
+fn refresh_config_files(app: &AppWindow, state: &Arc<AppState>) {
+    let dir = state.config_dir.clone();
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let mut rows: Vec<crate::ConfigFileRow> = state
+            .list_dir(&dir)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| {
+                let kind = if entry.is_dir {
+                    "dir".to_owned()
+                } else {
+                    entry
+                        .path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .unwrap_or("file")
+                        .to_lowercase()
+                };
+                let size = if entry.is_dir {
+                    "—".to_owned()
+                } else {
+                    std::fs::metadata(&entry.path)
+                        .map_or_else(|_| "—".to_owned(), |meta| human_size(meta.len()))
+                };
+                crate::ConfigFileRow {
+                    name: entry.name.into(),
+                    kind: kind.into(),
+                    size: size.into(),
+                    path: entry.path.display().to_string().into(),
+                }
+            })
+            .collect();
+        // Directories first, then by name.
+        rows.sort_by(|a, b| {
+            (a.kind != "dir")
+                .cmp(&(b.kind != "dir"))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_config_file_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            }
+        });
+    });
+}
+
+/// Settings → 配置文件: list and open the app's own config files.
+fn wire_config_files(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_config_files(app, state);
+    app.on_refresh_config_files({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            refresh_config_files(&app, &state);
+        }
+    });
+    app.on_open_config_file({
+        move |path| {
+            // Config files live outside the project root, so they open with
+            // the system's default handler rather than the project editor.
+            let _ = open_in_file_manager(std::path::Path::new(&path.to_string()));
+        }
+    });
+}
+
 // ------------------------------------------------------- command palette
 
 /// Commands offered by the palette: `(id, label, hint, icon)`.
@@ -5373,5 +5463,14 @@ mod tests {
         assert_eq!(parse_position(""), None);
         assert_eq!(parse_position("120"), None);
         assert_eq!(parse_position("a,b"), None);
+    }
+
+    #[test]
+    fn human_size_formats_units() {
+        assert_eq!(human_size(0), "0 B");
+        assert_eq!(human_size(1023), "1023 B");
+        assert_eq!(human_size(1024), "1.0 KB");
+        assert_eq!(human_size(1536), "1.5 KB");
+        assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
     }
 }

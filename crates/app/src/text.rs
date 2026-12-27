@@ -192,6 +192,10 @@ pub struct UiTexts {
     pub settings_system: &'static str,
     pub nav_diagnostics: &'static str,
     pub nav_about: &'static str,
+    pub btn_open: &'static str,
+    pub nav_config_files: &'static str,
+    pub config_files_sub: &'static str,
+    pub config_files_empty: &'static str,
     pub diagnostics_sub: &'static str,
     pub about_sub: &'static str,
     pub about_version: &'static str,
@@ -594,6 +598,10 @@ const ZH: UiTexts = UiTexts {
     settings_system: "系统",
     nav_diagnostics: "诊断",
     nav_about: "关于",
+    btn_open: "打开",
+    nav_config_files: "配置文件",
+    config_files_sub: "应用自己的配置与运行日志（TOML / JSONL）",
+    config_files_empty: "配置目录为空",
     diagnostics_sub: "内核状态、配置目录与日志目录",
     about_sub: "版本、平台与配置位置",
     about_version: "版本",
@@ -996,6 +1004,10 @@ const EN: UiTexts = UiTexts {
     settings_system: "System",
     nav_diagnostics: "Diagnostics",
     nav_about: "About",
+    btn_open: "Open",
+    nav_config_files: "Config files",
+    config_files_sub: "The app's own config and run journal (TOML / JSONL)",
+    config_files_empty: "The config folder is empty",
     diagnostics_sub: "Kernel state, config and log directories",
     about_sub: "Version, platform and config location",
     about_version: "Version",
@@ -1441,6 +1453,10 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_about_version(t.about_version.into());
     global.set_about_platform(t.about_platform.into());
     global.set_about_config_dir(t.about_config_dir.into());
+    global.set_btn_open(t.btn_open.into());
+    global.set_nav_config_files(t.nav_config_files.into());
+    global.set_config_files_sub(t.config_files_sub.into());
+    global.set_config_files_empty(t.config_files_empty.into());
 }
 
 fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {

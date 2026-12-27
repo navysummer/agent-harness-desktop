@@ -57,6 +57,10 @@ export global Texts {
     in-out property <string> settings-system: "系统";
     in-out property <string> nav-diagnostics: "诊断";
     in-out property <string> nav-about: "关于";
+    in-out property <string> nav-config-files: "配置文件";
+    in-out property <string> btn-open: "打开";
+    in-out property <string> config-files-sub: "应用自己的配置与运行日志（TOML / JSONL）";
+    in-out property <string> config-files-empty: "配置目录为空";
     in-out property <string> diagnostics-sub: "内核状态、配置目录与日志目录";
     in-out property <string> about-sub: "版本、平台与配置位置";
     in-out property <string> about-version: "版本";
@@ -397,6 +401,13 @@ export struct MarketRow {
     /// "theme" or "pet"; drives the badge and the install target.
     kind: string,
     installed: bool,
+}
+
+export struct ConfigFileRow {
+    name: string,
+    kind: string,
+    size: string,
+    path: string,
 }
 
 export struct PaletteRow {
@@ -1245,6 +1256,9 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-vis-system: true;
     in-out property <string> app-platform: "";
     in-out property <string> config-dir: "";
+    in-out property <[ConfigFileRow]> config-file-rows;
+    callback refresh-config-files();
+    callback open-config-file(string);
     in-out property <string> settings-search-text: "";
     // Capability center (kernel-driven, docs/ui-spec.md §5)
     in-out property <string> market-kernel: "";
@@ -3464,6 +3478,7 @@ export component AppWindow inherits Window {
 
                                         SettingsGroupTitle { text: Texts.settings-system; }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "file"; label: Texts.nav-config-files; active: root.settings-section == "config-files"; clicked => { root.settings-section = "config-files"; root.refresh-config-files(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "settings"; label: Texts.nav-about; active: root.settings-section == "about"; clicked => { root.settings-section = "about"; } }
                                     }
                                 }
@@ -3477,6 +3492,54 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Config files ----
+                        if root.settings-section == "config-files": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: Texts.nav-config-files; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.config-files-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: root.config-dir; font-size: Theme.font-small; color: Theme.text; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                    RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-config-files(); } }
+                                    RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
+                                }
+                                if root.config-file-rows.length == 0: Text {
+                                    text: Texts.config-files-empty;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for file in root.config-file-rows: Rectangle {
+                                        height: 44px;
+                                        border-radius: 8px;
+                                        background: Theme.panel-raised;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                NavIcon { icon: file.kind == "dir" ? "files" : "file"; size: 14px; }
+                                            }
+                                            Text { text: file.name; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                            Text { text: file.kind; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: file.size; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            RowButton { label: Texts.btn_open; primary: false; clicked => { root.open-config-file(file.path); } }
+                                        }
+                                    }
                                 }
                             }
                         }
