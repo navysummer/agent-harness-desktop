@@ -49,6 +49,11 @@ export global Texts {
     in-out property <string> cap-agents: "子智能体定义";
     in-out property <string> cap-models: "模型目录";
     in-out property <string> cap-native-config: "写入内核原生配置";
+    in-out property <string> auth-title: "授权到智能体";
+    in-out property <string> auth-hint: "选择一个或多个已安装的智能体，确定后会把该供应商写入它们的原生配置。";
+    in-out property <string> auth-empty: "没有已安装的智能体。";
+    in-out property <string> auth-not-installed: "未安装";
+    in-out property <string> btn-ok: "确定";
     in-out property <string> prompts-sub: "设置助手在所有任务或指定项目中遵循的指令。";
     in-out property <string> instructions-global-tab: "全局";
     in-out property <string> instructions-project-tab: "选择项目";
@@ -377,6 +382,14 @@ export struct MarketRow {
     installed: bool,
 }
 
+export struct AuthRow {
+    id: string,
+    name: string,
+    version: string,
+    installed: bool,
+    checked: bool,
+}
+
 export struct McpRow {
     name: string,
     transport: string,
@@ -492,6 +505,7 @@ component NavIcon inherits Rectangle {
                     : root.icon == "copy" ? "M8 8 h10 v12 h-10 z M6 16 h-2 v-12 h10 v2"
                     : root.icon == "box" ? "M12 3 l8 4 v10 l-8 4 -8 -4 v-10 z M4 7 l8 4 8 -4 M12 11 v10"
                     : root.icon == "chart" ? "M4 20 v-6 M10 20 v-10 M16 20 v-4 M3 20 h18"
+                    : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
             }
         }
@@ -499,6 +513,23 @@ component NavIcon inherits Rectangle {
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+// Section heading inside the settings sidebar (pi-harness: 10px, uppercase-ish).
+component SettingsGroupTitle inherits Rectangle {
+    in property <string> text;
+    height: 30px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-bottom: 2px;
+        Text {
+            text: root.text;
+            font-size: 10px;
+            font-weight: 700;
+            color: Theme.text-dim;
+            vertical-alignment: bottom;
+        }
     }
 }
 
@@ -1214,6 +1245,15 @@ export component AppWindow inherits Window {
     callback icon-picked(int);
     callback glow-changed(string, bool);
     callback filter-providers(string);
+    // Provider authorization: one app-level provider -> many kernels.
+    in-out property <bool> auth-open: false;
+    in-out property <string> auth-profile-id: "";
+    in-out property <[AuthRow]> auth-rows;
+    in-out property <string> auth-status: "";
+    callback authorize-provider(string);
+    callback toggle-auth-kernel(string);
+    callback confirm-authorize();
+    callback cancel-authorize();
     callback preset-provider(string, string);
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
@@ -3307,73 +3347,87 @@ export component AppWindow inherits Window {
                         spacing: 16px;
                         vertical-stretch: 1;
 
-                        // Settings sub navigation (pi-harness: 184px)
+                        // Settings sub navigation (pi-harness: 220px sidebar, grouped, footer)
                         Rectangle {
-                            width: 184px;
+                            width: 220px;
                             background: Theme.panel;
-                            border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
+                            border-radius: 0;
 
                             VerticalLayout {
-                                padding: 12px;
-                                spacing: 4px;
+                                spacing: 0;
 
-                                Text {
-                                    text: Texts.nav-settings;
-                                    font-family: Theme.title-font;
-                                    font-size: Theme.font-body;
-                                    font-weight: 700;
-                                    color: Theme.text;
+                                HorizontalLayout {
+                                    height: 44px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        NavIcon { icon: "settings"; size: 16px; }
+                                    }
+                                    Text {
+                                        text: Texts.nav-settings;
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: Theme.text;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
                                 }
-                                LineEdit {
-                                    text <=> root.settings-search-text;
-                                    placeholder-text: Texts.ph-search-settings;
-                                    edited => { root.search-settings(self.text); }
+                                Rectangle { height: 1px; background: Theme.border; }
+
+                                VerticalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    padding-top: 12px;
+                                    padding-bottom: 4px;
+                                    LineEdit {
+                                        text <=> root.settings-search-text;
+                                        placeholder-text: Texts.ph-search-settings;
+                                        edited => { root.search-settings(self.text); }
+                                    }
                                 }
-                                Text {
-                                    text: Texts.settings-prefs;
-                                    font-size: Theme.font-small;
-                                    font-weight: 600;
-                                    color: Theme.text-dim;
+
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 2px;
+                                        alignment: start;
+
+                                        SettingsGroupTitle { text: Texts.settings-prefs; }
+                                        if root.nav-vis-general: SettingsNavItem { icon: "sliders"; label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
+                                        if root.nav-vis-ai: SettingsNavItem { icon: "ai"; label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
+                                        if root.nav-vis-providers: SettingsNavItem { icon: "providers"; label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "voice"; label: Texts.nav-voice; active: root.settings-section == "voice"; clicked => { root.settings-section = "voice"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "shortcuts"; label: Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "menu"; label: Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "palette"; label: Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "paw"; label: Texts.nav-pet; active: root.settings-section == "pet"; clicked => { root.settings-section = "pet"; } }
+                                        if root.nav-vis-stubs: SettingsNavItem { icon: "bag"; label: Texts.nav-market; active: root.settings-section == "market"; clicked => { root.settings-section = "market"; } }
+
+                                        SettingsGroupTitle { text: Texts.settings-agents; }
+                                        if root.nav-vis-prompts: SettingsNavItem { icon: "prompts"; label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
+                                        if root.nav-vis-mcp: SettingsNavItem { icon: "mcp"; label: "MCP"; active: root.settings-section == "mcp"; clicked => { root.settings-section = "mcp"; } }
+                                        if root.nav-vis-agents: SettingsNavItem { icon: "agents"; label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
+
+                                        SettingsGroupTitle { text: Texts.settings-workspace; }
+                                        if root.nav-vis-general: SettingsNavItem { icon: "overview"; label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
+                                        if root.nav-vis-workspace: SettingsNavItem { icon: "workspace"; label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
+                                    }
                                 }
-                                if root.nav-vis-general: SettingsNavItem { icon: "overview"; label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
-                                if root.nav-vis-general: SettingsNavItem { icon: "sliders"; label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
-                                if root.nav-vis-ai: SettingsNavItem { icon: "ai"; label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
-                                if root.nav-vis-providers: SettingsNavItem { icon: "providers"; label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "voice"; label: Texts.nav-voice; active: root.settings-section == "voice"; clicked => { root.settings-section = "voice"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "shortcuts"; label: Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "menu"; label: Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "palette"; label: Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "paw"; label: Texts.nav-pet; active: root.settings-section == "pet"; clicked => { root.settings-section = "pet"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { icon: "bag"; label: Texts.nav-market; active: root.settings-section == "market"; clicked => { root.settings-section = "market"; } }
-                                Text {
-                                    text: Texts.settings-agents;
-                                    font-size: Theme.font-small;
-                                    font-weight: 600;
-                                    color: Theme.text-dim;
-                                }
-                                if root.nav-vis-prompts: SettingsNavItem { icon: "prompts"; label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
-                                if root.nav-vis-mcp: SettingsNavItem { icon: "mcp"; label: "MCP"; active: root.settings-section == "mcp"; clicked => { root.settings-section = "mcp"; } }
-                                if root.nav-vis-agents: SettingsNavItem { icon: "agents"; label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
-                                Text {
-                                    text: Texts.settings-workspace;
-                                    font-size: Theme.font-small;
-                                    font-weight: 600;
-                                    color: Theme.text-dim;
-                                }
-                                if root.nav-vis-workspace: SettingsNavItem { icon: "workspace"; label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
-                                Rectangle { vertical-stretch: 1; }
-                                Text {
-                                    text: "Agent Harness";
-                                    font-size: Theme.font-small;
-                                    font-weight: 600;
-                                    color: Theme.text-dim;
-                                }
-                                Text {
-                                    text: root.app-version;
-                                    font-size: Theme.font-small;
-                                    color: Theme.text-dim;
+
+                                Rectangle { height: 1px; background: Theme.border; }
+                                VerticalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    spacing: 2px;
+                                    Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
+                                    Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
                                 }
                             }
                         }
@@ -4725,6 +4779,7 @@ export component AppWindow inherits Window {
                                                 toggled => { root.activate-provider(provider.id); }
                                             }
                                             NavIcon { icon: "ai"; size: 14px; tint: Theme.text-dim; clicked => { root.probe-provider(provider.id); } }
+                                            NavIcon { icon: "key"; size: 14px; tint: Theme.text-dim; clicked => { root.authorize-provider(provider.id); } }
                                             NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.edit-provider(provider.id); } }
                                             NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.remove-provider(provider.id); } }
                                         }
@@ -4969,6 +5024,76 @@ export component AppWindow inherits Window {
                         color: Theme.text-dim;
                         font-size: Theme.font-small;
                         vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ---- Provider authorization dialog ----
+            if root.auth-open: Rectangle {
+                background: Theme.scrim;
+                TouchArea { clicked => { } }
+                Rectangle {
+                    width: 520px;
+                    border-radius: 14px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        Text { text: Texts.auth-title; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                        Text { text: Texts.auth-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                        if root.auth-rows.length == 0: Text {
+                            text: Texts.auth-empty;
+                            font-size: Theme.font-small;
+                            color: Theme.text-dim;
+                        }
+                        ListView {
+                            height: min(root.auth-rows.length * 44px, 260px);
+                            for kernel in root.auth-rows: Rectangle {
+                                height: 44px;
+                                border-radius: 8px;
+                                background: kernel.checked ? Theme.accent-soft : transparent;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            NavIcon { icon: "agents"; size: 14px; tint: kernel.checked ? Theme.icon-active : Theme.icon; }
+                                            Text { text: kernel.name; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                            Text { text: kernel.version; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                        }
+                                        Text { text: kernel.installed ? "" : Texts.auth-not-installed; font-size: 10px; color: Theme.text-dim; }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    GoldSwitch {
+                                        checked: kernel.checked;
+                                        enabled: kernel.installed;
+                                        toggled => { root.toggle-auth-kernel(kernel.id); }
+                                    }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { if kernel.installed { root.toggle-auth-kernel(kernel.id); } }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.auth-status;
+                            font-size: Theme.font-small;
+                            color: Theme.accent;
+                            wrap: word-wrap;
+                            visible: root.auth-status != "";
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            RowButton { label: Texts.btn-cancel; primary: false; clicked => { root.cancel-authorize(); } }
+                            RowButton { label: Texts.btn-ok; primary: true; clicked => { root.confirm-authorize(); } }
+                        }
                     }
                 }
             }

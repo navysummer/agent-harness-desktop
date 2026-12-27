@@ -176,6 +176,13 @@ pub struct UiTexts {
     pub cap_agents: &'static str,
     pub cap_models: &'static str,
     pub cap_native_config: &'static str,
+    pub auth_title: &'static str,
+    pub auth_hint: &'static str,
+    pub auth_empty: &'static str,
+    pub auth_not_installed: &'static str,
+    pub auth_none_selected: &'static str,
+    pub msg_authorized: &'static str,
+    pub msg_authorize_failed: &'static str,
     pub msg_market_installed: &'static str,
     pub msg_market_failed: &'static str,
     pub prompts_sub: &'static str,
@@ -544,6 +551,13 @@ const ZH: UiTexts = UiTexts {
     cap_agents: "子智能体定义",
     cap_models: "模型目录",
     cap_native_config: "写入内核原生配置",
+    auth_title: "授权到智能体",
+    auth_hint: "选择一个或多个已安装的智能体，确定后会把该供应商写入它们的原生配置。",
+    auth_empty: "没有已安装的智能体。",
+    auth_not_installed: "未安装",
+    auth_none_selected: "请至少选择一个已安装的智能体",
+    msg_authorized: "已授权到 {e}",
+    msg_authorize_failed: "授权失败：{e}",
     msg_market_installed: "已安装 {e}",
     msg_market_failed: "资源市场操作失败：{e}",
     prompts_sub: "设置助手在所有任务或指定项目中遵循的指令。",
@@ -912,6 +926,13 @@ const EN: UiTexts = UiTexts {
     cap_agents: "Subagent definitions",
     cap_models: "Model catalog",
     cap_native_config: "Native config writing",
+    auth_title: "Authorize to agents",
+    auth_hint: "Pick one or more installed agents; confirming writes this provider into their native config.",
+    auth_empty: "No installed agents.",
+    auth_not_installed: "Not installed",
+    auth_none_selected: "Select at least one installed agent",
+    msg_authorized: "Authorized to {e}",
+    msg_authorize_failed: "Authorization failed: {e}",
     msg_market_installed: "Installed {e}",
     msg_market_failed: "Market operation failed: {e}",
     prompts_sub: "Instructions the assistant follows in all tasks or a chosen project.",
@@ -1331,6 +1352,10 @@ fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_cap_agents(t.cap_agents.into());
     global.set_cap_models(t.cap_models.into());
     global.set_cap_native_config(t.cap_native_config.into());
+    global.set_auth_title(t.auth_title.into());
+    global.set_auth_hint(t.auth_hint.into());
+    global.set_auth_empty(t.auth_empty.into());
+    global.set_auth_not_installed(t.auth_not_installed.into());
 }
 
 fn apply_overview_texts(app: &crate::AppWindow, t: &UiTexts) {

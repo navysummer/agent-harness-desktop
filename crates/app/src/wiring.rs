@@ -279,6 +279,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
 
     wire_switch_kernel(app, Arc::clone(state));
     wire_activate_provider(app, Arc::clone(state));
+    wire_provider_authorize(app, state);
     wire_remove_provider(app, Arc::clone(state));
     wire_probe_provider(app, Arc::clone(state));
     wire_add_provider(app, Arc::clone(state));
@@ -1137,6 +1138,138 @@ fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
                     }
                 });
             });
+        }
+    });
+}
+
+// ------------------------------------------------- provider authorization
+
+/// Rows for the authorization dialog: installed kernels first, current one
+/// pre-selected. Providers are app-level, so this list is the kernel picker.
+fn auth_rows(app: &AppWindow, state: &AppState, profile_id: &str) -> Vec<crate::AuthRow> {
+    let _ = profile_id;
+    let current = state.current_kernel().0;
+    let names: std::collections::HashMap<String, String> = state
+        .kernel_rows()
+        .into_iter()
+        .map(|(id, name, _, _)| (id, name))
+        .collect();
+    let mut rows: Vec<crate::AuthRow> = state
+        .detections()
+        .into_iter()
+        .map(|detection| {
+            let id = detection.id.0.clone();
+            let installed = detection.installed;
+            crate::AuthRow {
+                name: names.get(&id).cloned().unwrap_or_else(|| id.clone()).into(),
+                id: id.clone().into(),
+                version: detection.version.unwrap_or_default().into(),
+                installed,
+                checked: installed && id == current,
+            }
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        b.installed
+            .cmp(&a.installed)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let _ = app;
+    rows
+}
+
+/// "授权" flow: one app-level provider written into the selected kernels.
+fn wire_provider_authorize(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_authorize_provider({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let profile_id = id.to_string();
+            let rows = auth_rows(&app, &state, &profile_id);
+            app.set_auth_profile_id(profile_id.into());
+            app.set_auth_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            app.set_auth_status("".into());
+            app.set_auth_open(true);
+        }
+    });
+
+    app.on_toggle_auth_kernel({
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let id = id.to_string();
+            let mut rows: Vec<crate::AuthRow> = app.get_auth_rows().iter().collect();
+            for row in &mut rows {
+                if row.id == id && row.installed {
+                    row.checked = !row.checked;
+                }
+            }
+            app.set_auth_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+        }
+    });
+
+    app.on_confirm_authorize({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let profile_id = app.get_auth_profile_id().to_string();
+            let kernels: Vec<KernelId> = app
+                .get_auth_rows()
+                .iter()
+                .filter(|row| row.checked && row.installed)
+                .map(|row| KernelId::new(row.id.to_string()))
+                .collect();
+            if kernels.is_empty() {
+                app.set_auth_status(state.text().auth_none_selected.into());
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let results = state.kernel().authorize_provider(&profile_id, &kernels);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let ok: Vec<String> = results
+                        .iter()
+                        .filter(|(_, result)| result.is_ok())
+                        .map(|(kernel, _)| kernel.clone())
+                        .collect();
+                    let failed: Vec<String> = results
+                        .iter()
+                        .filter(|(_, result)| result.is_err())
+                        .map(|(kernel, _)| kernel.clone())
+                        .collect();
+                    if failed.is_empty() {
+                        app.set_auth_status(
+                            state
+                                .text()
+                                .msg_authorized
+                                .replace("{e}", &ok.join(", "))
+                                .into(),
+                        );
+                        app.set_auth_open(false);
+                    } else {
+                        app.set_auth_status(
+                            state
+                                .text()
+                                .msg_authorize_failed
+                                .replace("{e}", &failed.join(", "))
+                                .into(),
+                        );
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_cancel_authorize({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_auth_open(false);
+            app.set_auth_status("".into());
         }
     });
 }
