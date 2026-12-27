@@ -310,6 +310,8 @@ export struct ProviderRow {
     models-count: string,
     updated: string,
     avatar: string,
+    /// "Authorized to N agents" badge; empty when never authorized.
+    authorized: string,
 }
 
 export struct FileRow {
@@ -4762,6 +4764,12 @@ export component AppWindow inherits Window {
                                                     color: Theme.text-dim;
                                                     overflow: elide;
                                                 }
+                                                if provider.authorized != "": Text {
+                                                    text: provider.authorized;
+                                                    font-size: 10px;
+                                                    color: Theme.accent;
+                                                    overflow: elide;
+                                                }
                                             }
                                             Rectangle {
                                                 height: 20px;
@@ -4779,7 +4787,7 @@ export component AppWindow inherits Window {
                                                 toggled => { root.activate-provider(provider.id); }
                                             }
                                             NavIcon { icon: "ai"; size: 14px; tint: Theme.text-dim; clicked => { root.probe-provider(provider.id); } }
-                                            NavIcon { icon: "key"; size: 14px; tint: Theme.text-dim; clicked => { root.authorize-provider(provider.id); } }
+                                            if !provider.native: NavIcon { icon: "key"; size: 14px; tint: Theme.text-dim; clicked => { root.authorize-provider(provider.id); } }
                                             NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.edit-provider(provider.id); } }
                                             NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.remove-provider(provider.id); } }
                                         }

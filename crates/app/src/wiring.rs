@@ -1242,6 +1242,7 @@ fn wire_provider_authorize(app: &AppWindow, state: &Arc<AppState>) {
                         .map(|(kernel, _)| kernel.clone())
                         .collect();
                     if failed.is_empty() {
+                        refresh_providers(&app, &state);
                         app.set_auth_status(
                             state
                                 .text()
@@ -1315,7 +1316,7 @@ fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
                 .provider_rows(&kernel)
                 .into_iter()
                 .find(|(pid, ..)| id.as_str() == pid.as_str());
-            let Some((_, name, base_url, model, _, _, _, _)) = profile else {
+            let Some((_, name, base_url, model, _, _, _, _, _)) = profile else {
                 return;
             };
             app.set_editing_id(id.clone());
@@ -1587,7 +1588,7 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
         .provider_rows(&kernel)
         .into_iter()
         .map(
-            |(id, name, base_url, model, active, native, source, updated)| {
+            |(id, name, base_url, model, active, native, source, updated, authorized)| {
                 let avatar = name
                     .chars()
                     .next()
@@ -1606,6 +1607,14 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     models_count: models_count.into(),
                     updated: updated.map_or("—".into(), relative_time).into(),
                     avatar: avatar.into(),
+                    authorized: if authorized == 0 {
+                        "".into()
+                    } else {
+                        texts
+                            .msg_provider_authorized
+                            .replace("{e}", &authorized.to_string())
+                            .into()
+                    },
                 }
             },
         )

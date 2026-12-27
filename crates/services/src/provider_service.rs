@@ -142,6 +142,29 @@ impl ProviderService {
         self.list(kernel)
     }
 
+    /// Records which kernels a profile was authorized into (table badge).
+    pub fn record_authorization(&self, profile_id: &str, kernels: &[KernelId]) -> Result<()> {
+        let mut book = self.book.load_book()?;
+        if book.find(profile_id).is_none() {
+            return Err(Error::UnknownProvider(
+                profile_id.to_owned(),
+                "app".to_owned(),
+            ));
+        }
+        let ids: Vec<String> = kernels.iter().map(|kernel| kernel.0.clone()).collect();
+        book.record_authorization(profile_id, &ids);
+        self.book.save_book(&book)
+    }
+
+    /// Profile id -> kernels it has been authorized into.
+    #[must_use]
+    pub fn authorizations(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        self.book.load_book().map_or_else(
+            |_| std::collections::BTreeMap::new(),
+            |book| book.authorized,
+        )
+    }
+
     /// Keyring value of a profile (never logged).
     pub fn api_key(&self, profile: &ProviderProfile) -> Result<Option<String>> {
         if profile.api_key_ref.is_empty() {
@@ -246,6 +269,23 @@ mod tests {
 
         service.remove(&kernel(), "b").expect("remove");
         assert_eq!(service.book().expect("book").profiles.len(), 1);
+    }
+
+    #[test]
+    fn authorizations_are_recorded_and_survive_a_reload() {
+        let service = service();
+        service.add(&kernel(), profile("a"), None).expect("add");
+        service
+            .record_authorization("a", &[kernel(), KernelId::new("codex")])
+            .expect("record");
+        let map = service.authorizations();
+        assert_eq!(
+            map.get("a").map(Vec::as_slice),
+            Some(&["codex".to_owned(), "pi".to_owned()][..])
+        );
+        // Removing the profile clears its authorizations.
+        service.remove(&kernel(), "a").expect("remove");
+        assert!(!service.authorizations().contains_key("a"));
     }
 
     #[test]

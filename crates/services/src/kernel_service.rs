@@ -268,6 +268,12 @@ impl KernelService {
         Ok(set)
     }
 
+    /// Profile id -> kernels it was authorized into (table badge).
+    #[must_use]
+    pub fn provider_authorizations(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        self.providers.authorizations()
+    }
+
     /// Writes one app-level provider into the native config of every selected
     /// kernel ("授权"). Returns one result per requested kernel so the UI can
     /// report partial success; the secret is read once from the keyring.
@@ -292,7 +298,7 @@ impl KernelService {
         };
         let api_key = self.providers.api_key(&profile).ok().flatten();
         let registry = self.registry.read().expect("poisoned registry");
-        kernels
+        let results: Vec<(String, ah_domain::Result<()>)> = kernels
             .iter()
             .map(|kernel| {
                 let result = match registry.get(kernel) {
@@ -304,7 +310,19 @@ impl KernelService {
                 }
                 (kernel.0.clone(), result)
             })
-            .collect()
+            .collect();
+        drop(registry);
+        let authorized: Vec<KernelId> = results
+            .iter()
+            .filter(|(_, result)| result.is_ok())
+            .map(|(kernel, _)| KernelId::new(kernel.clone()))
+            .collect();
+        if !authorized.is_empty()
+            && let Err(e) = self.providers.record_authorization(profile_id, &authorized)
+        {
+            tracing::warn!(error = %e, "could not record provider authorizations");
+        }
+        results
     }
 
     /// Connectivity probe; call from a non-UI thread (`ports::ProviderProbe`).

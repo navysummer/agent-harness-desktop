@@ -131,6 +131,7 @@ mod tests {
         let store = TomlProviderBookStore::new(provider_book_path(&root));
         let book = ProviderBook {
             profiles: vec![profile("a", true), profile("b", false)],
+            ..ProviderBook::default()
         };
         store.save_book(&book).expect("save");
         let loaded = store.load_book().expect("load");

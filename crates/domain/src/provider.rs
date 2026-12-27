@@ -121,6 +121,10 @@ impl KernelProviders {
 pub struct ProviderBook {
     #[serde(default)]
     pub profiles: Vec<ProviderProfile>,
+    /// Profile id -> kernels the user authorized it into ("授权"). Kept beside
+    /// the profiles so the provider itself stays kernel-agnostic.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub authorized: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl ProviderBook {
@@ -177,7 +181,25 @@ impl ProviderBook {
         if self.profiles.len() == before {
             return Err(Error::UnknownProvider(id.to_string(), "app".to_owned()));
         }
+        self.authorized.remove(id);
         Ok(())
+    }
+
+    /// Kernels a profile has been authorized into (empty when none).
+    #[must_use]
+    pub fn authorized_for(&self, id: &str) -> &[String] {
+        self.authorized.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Records a successful authorization; ids are kept unique and sorted.
+    pub fn record_authorization(&mut self, id: &str, kernels: &[String]) {
+        let entry = self.authorized.entry(id.to_owned()).or_default();
+        for kernel in kernels {
+            if !entry.contains(kernel) {
+                entry.push(kernel.clone());
+            }
+        }
+        entry.sort();
     }
 }
 
@@ -287,6 +309,7 @@ mod book_tests {
     fn activation_is_exclusive_and_validated() {
         let mut book = ProviderBook {
             profiles: vec![profile("a"), profile("b")],
+            ..ProviderBook::default()
         };
         book.activate("b").expect("activate");
         assert_eq!(book.active().map(|p| p.id.as_str()), Some("b"));
@@ -296,6 +319,7 @@ mod book_tests {
         bad.base_url = "ftp://nope".into();
         let broken = ProviderBook {
             profiles: vec![bad],
+            ..ProviderBook::default()
         };
         assert!(broken.validate().is_err());
     }
@@ -304,6 +328,7 @@ mod book_tests {
     fn remove_reports_unknown_ids() {
         let mut book = ProviderBook {
             profiles: vec![profile("a")],
+            ..ProviderBook::default()
         };
         book.remove("a").expect("remove");
         assert_eq!(book.profiles, Vec::new());
@@ -311,9 +336,24 @@ mod book_tests {
     }
 
     #[test]
+    fn authorizations_are_recorded_per_profile() {
+        let mut book = ProviderBook {
+            profiles: vec![profile("a")],
+            ..ProviderBook::default()
+        };
+        book.record_authorization("a", &["pi".into(), "codex".into()]);
+        book.record_authorization("a", &["codex".into(), "claude-code".into()]);
+        assert_eq!(book.authorized_for("a"), ["claude-code", "codex", "pi"]);
+        assert_eq!(book.authorized_for("missing"), [] as [String; 0]);
+        book.remove("a").expect("remove");
+        assert_eq!(book.authorized_for("a"), [] as [String; 0]);
+    }
+
+    #[test]
     fn duplicate_ids_are_rejected() {
         let book = ProviderBook {
             profiles: vec![profile("a"), profile("a")],
+            ..ProviderBook::default()
         };
         assert!(book.validate().is_err());
     }

@@ -49,6 +49,8 @@ pub type ProviderRowData = (
     bool,
     KeySource,
     Option<u64>,
+    // Number of kernels this provider was authorized into (0 = none).
+    usize,
 );
 
 /// Where a profile's secret comes from (drives the masked badge).
@@ -549,6 +551,7 @@ impl AppState {
     /// profile — stored entries merged with the kernel's native config.
     #[must_use]
     pub fn provider_rows(&self, kernel: &KernelId) -> Vec<ProviderRowData> {
+        let authorized = self.kernel.provider_authorizations();
         self.kernel
             .list_providers_merged(kernel)
             .iter()
@@ -562,6 +565,7 @@ impl AppState {
                     p.id.starts_with("native:"),
                     Self::key_source(p),
                     p.updated_at,
+                    authorized.get(&p.id).map_or(0, Vec::len),
                 )
             })
             .collect()
