@@ -304,7 +304,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_waterfall(app, state);
     wire_theme_packs(app, state);
     wire_pet(app, state);
-    show_active_pet(state);
+    show_active_pet(app, state);
     wire_market(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
@@ -1148,8 +1148,19 @@ fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
 /// Rows for the authorization dialog: installed kernels first, current one
 /// pre-selected. Providers are app-level, so this list is the kernel picker.
 fn auth_rows(app: &AppWindow, state: &AppState, profile_id: &str) -> Vec<crate::AuthRow> {
-    let _ = profile_id;
+    let _ = app;
     let current = state.current_kernel().0;
+    // Pre-check what the provider is already authorized to; a provider that
+    // has never been authorized starts with the current kernel selected.
+    let authorized = state.kernel().provider_authorizations();
+    let checked_ids: Vec<String> = authorized.get(profile_id).cloned().unwrap_or_default();
+    let prechecked = |id: &str| {
+        if checked_ids.is_empty() {
+            id == current
+        } else {
+            checked_ids.iter().any(|kernel| kernel == id)
+        }
+    };
     let names: std::collections::HashMap<String, String> = state
         .kernel_rows()
         .into_iter()
@@ -1166,7 +1177,7 @@ fn auth_rows(app: &AppWindow, state: &AppState, profile_id: &str) -> Vec<crate::
                 id: id.clone().into(),
                 version: detection.version.unwrap_or_default().into(),
                 installed,
-                checked: installed && id == current,
+                checked: installed && prechecked(&id),
             }
         })
         .collect();
@@ -4361,11 +4372,29 @@ fn pet_labels(state: &AppState) -> crate::pet_window::PetLabels {
     }
 }
 
-/// Shows the pet window for the active pack (if any).
-fn show_active_pet(state: &AppState) {
-    if let Some(pack) = state.pets().active() {
-        crate::pet_window::show(pack, pet_labels(state));
+/// Shows the pet window for the active pack when the user has it enabled.
+/// Closing the window flips the persisted switch instead of deselecting the
+/// pack, so the pet comes back on the next launch only if asked to.
+fn show_active_pet(app: &AppWindow, state: &Arc<AppState>) {
+    if !state.ui_settings().pet_visible() {
+        crate::pet_window::hide();
+        return;
     }
+    let Some(pack) = state.pets().active() else {
+        return;
+    };
+    let weak = app.as_weak();
+    let state = Arc::clone(state);
+    crate::pet_window::show(
+        pack,
+        pet_labels(&state),
+        Box::new(move || {
+            let _ = state.ui_settings().set_pet_visible(false);
+            if let Some(app) = weak.upgrade() {
+                app.set_pet_visible(false);
+            }
+        }),
+    );
 }
 
 /// Refreshes the installed pet packs on the settings page.
@@ -4410,9 +4439,28 @@ fn refresh_pets(app: &AppWindow, state: &Arc<AppState>) {
     );
 }
 
+/// "显示桌宠" switch: persists the choice and shows/hides the pet window.
+fn wire_pet_visibility(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_pet_visible(state.ui_settings().pet_visible());
+    app.on_pet_visible_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |visible| {
+            let _ = state.ui_settings().set_pet_visible(visible);
+            let Some(app) = weak.upgrade() else { return };
+            if visible {
+                show_active_pet(&app, &state);
+            } else {
+                crate::pet_window::hide();
+            }
+        }
+    });
+}
+
 /// Pet pack page: install from a folder, switch, delete.
 fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
     refresh_pets(app, state);
+    wire_pet_visibility(app, state);
 
     app.on_import_pet_folder({
         let state = Arc::clone(state);
@@ -4474,7 +4522,7 @@ fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
                     return;
                 }
                 refresh_pets(&app, &state);
-                show_active_pet(&state);
+                show_active_pet(&app, &state);
             });
         }
     });

@@ -190,6 +190,14 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Whether the pet window is shown for the active pack.
+    fn pet_visible(&self) -> bool {
+        true
+    }
+    fn set_pet_visible(&self, _visible: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// JSON map of action -> key combo for the shortcuts page; empty means defaults.
     fn shortcuts_config(&self) -> String {
         String::new()

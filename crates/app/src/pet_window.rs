@@ -53,6 +53,8 @@ fn anim() -> &'static Mutex<Option<Anim>> {
 }
 
 thread_local! {
+    /// Called when the user closes the pet window (wiring persists the choice).
+    static ON_CLOSE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     /// The live window; `None` when the pet is hidden.
     static WINDOW: RefCell<Option<crate::PetWindow>> = const { RefCell::new(None) };
     static LABELS: RefCell<PetLabels> = const {
@@ -74,8 +76,9 @@ fn round_i32(value: f32) -> i32 {
 }
 
 /// Shows (or re-shows) the pet window for `pack`. Must run on the UI thread.
-pub fn show(pack: PetPack, labels: PetLabels) {
+pub fn show(pack: PetPack, labels: PetLabels, on_close: Box<dyn Fn()>) {
     LABELS.with(|cell| *cell.borrow_mut() = labels);
+    ON_CLOSE.with(|cell| *cell.borrow_mut() = Some(on_close));
     WINDOW.with(|slot| {
         let mut slot = slot.borrow_mut();
         let window = slot.get_or_insert_with(|| {
@@ -84,6 +87,10 @@ pub fn show(pack: PetPack, labels: PetLabels) {
             window.on_close_requested(move || {
                 if let Some(window) = weak.upgrade() {
                     let _ = window.hide();
+                }
+                let callback = ON_CLOSE.with(|cell| cell.borrow_mut().take());
+                if let Some(callback) = callback {
+                    callback();
                 }
             });
             let weak = window.as_weak();

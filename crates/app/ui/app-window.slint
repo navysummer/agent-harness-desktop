@@ -23,6 +23,7 @@ export global Texts {
     in-out property <string> pet-import-folder: "导入文件夹…";
     in-out property <string> pet-empty: "还没有安装桌宠资源包。资源包是一个包含 pet.toml 与 sheet.png 的文件夹。";
     in-out property <string> pet-use: "使用";
+    in-out property <string> pet-visible-label: "显示桌宠";
     in-out property <string> pet-remove: "删除";
     in-out property <string> pet-hint: "资源包规范见 docs/ui-spec.md §3：只允许图片与清单，导入后立即生效。";
     in-out property <string> pet-frames: "动画";
@@ -1168,6 +1169,8 @@ export component AppWindow inherits Window {
     // Desktop pet packs (docs/ui-spec.md §3)
     in-out property <[PetRow]> pet-rows;
     in-out property <string> pet-status: "";
+    in-out property <bool> pet-visible: true;
+    callback pet-visible-changed(bool);
     callback import-pet-folder();
     callback use-pet(string);
     callback remove-pet(string);
@@ -4283,6 +4286,22 @@ export component AppWindow inherits Window {
                                         border-radius: 12px;
                                         border-width: 1px;
                                         border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 14px;
+                                            spacing: 10px;
+                                            Text { text: Texts.pet-visible-label; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                            GoldSwitch {
+                                                checked <=> root.pet-visible;
+                                                toggled => { root.pet-visible-changed(root.pet-visible); }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
 
                                         VerticalLayout {
                                             padding: 16px;
@@ -4765,11 +4784,18 @@ export component AppWindow inherits Window {
                                                     color: Theme.text-dim;
                                                     overflow: elide;
                                                 }
-                                                if provider.authorized != "": Text {
-                                                    text: provider.authorized;
-                                                    font-size: 10px;
-                                                    color: Theme.accent;
-                                                    overflow: elide;
+                                                if provider.authorized != "": Rectangle {
+                                                    background: transparent;
+                                                    Text {
+                                                        text: provider.authorized;
+                                                        font-size: 10px;
+                                                        color: Theme.accent;
+                                                        overflow: elide;
+                                                    }
+                                                    TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.authorize-provider(provider.id); }
+                                                    }
                                                 }
                                             }
                                             Rectangle {

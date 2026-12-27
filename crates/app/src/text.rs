@@ -180,6 +180,7 @@ pub struct UiTexts {
     pub tray_show: &'static str,
     pub msg_provider_authorized: &'static str,
     pub pet_state_idle: &'static str,
+    pub pet_visible_label: &'static str,
     pub pet_state_thinking: &'static str,
     pub pet_state_working: &'static str,
     pub pet_state_waiting: &'static str,
@@ -564,6 +565,7 @@ const ZH: UiTexts = UiTexts {
     tray_show: "显示主窗口",
     msg_provider_authorized: "已授权 {e} 个智能体",
     pet_state_idle: "空闲",
+    pet_visible_label: "显示桌宠",
     pet_state_thinking: "思考中",
     pet_state_working: "工作中",
     pet_state_waiting: "等待",
@@ -948,6 +950,7 @@ const EN: UiTexts = UiTexts {
     tray_show: "Show window",
     msg_provider_authorized: "Authorized to {e} agents",
     pet_state_idle: "Idle",
+    pet_visible_label: "Show pet",
     pet_state_thinking: "Thinking",
     pet_state_working: "Working",
     pet_state_waiting: "Waiting",
@@ -1301,6 +1304,7 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_pet_remove(t.pet_remove.into());
     global.set_pet_hint(t.pet_hint.into());
     global.set_pet_frames(t.pet_frames.into());
+    global.set_pet_visible_label(t.pet_visible_label.into());
     global.set_btn_mcp_scan(t.btn_mcp_scan.into());
     global.set_btn_mcp_market(t.btn_mcp_market.into());
     global.set_btn_mcp_choose_project(t.btn_mcp_choose_project.into());
