@@ -189,6 +189,14 @@ pub struct UiTexts {
     pub palette_empty: &'static str,
     pub palette_hint_page: &'static str,
     pub palette_hint_action: &'static str,
+    pub settings_system: &'static str,
+    pub nav_diagnostics: &'static str,
+    pub nav_about: &'static str,
+    pub diagnostics_sub: &'static str,
+    pub about_sub: &'static str,
+    pub about_version: &'static str,
+    pub about_platform: &'static str,
+    pub about_config_dir: &'static str,
     pub pet_state_thinking: &'static str,
     pub pet_state_working: &'static str,
     pub pet_state_waiting: &'static str,
@@ -583,6 +591,14 @@ const ZH: UiTexts = UiTexts {
     palette_empty: "没有匹配的命令",
     palette_hint_page: "页面",
     palette_hint_action: "动作",
+    settings_system: "系统",
+    nav_diagnostics: "诊断",
+    nav_about: "关于",
+    diagnostics_sub: "内核状态、配置目录与日志目录",
+    about_sub: "版本、平台与配置位置",
+    about_version: "版本",
+    about_platform: "平台",
+    about_config_dir: "配置目录",
     pet_state_thinking: "思考中",
     pet_state_working: "工作中",
     pet_state_waiting: "等待",
@@ -977,6 +993,14 @@ const EN: UiTexts = UiTexts {
     palette_empty: "No matching commands",
     palette_hint_page: "Page",
     palette_hint_action: "Action",
+    settings_system: "System",
+    nav_diagnostics: "Diagnostics",
+    nav_about: "About",
+    diagnostics_sub: "Kernel state, config and log directories",
+    about_sub: "Version, platform and config location",
+    about_version: "Version",
+    about_platform: "Platform",
+    about_config_dir: "Config folder",
     pet_state_thinking: "Thinking",
     pet_state_working: "Working",
     pet_state_waiting: "Waiting",
@@ -1333,9 +1357,8 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_pet_hint(t.pet_hint.into());
     global.set_pet_frames(t.pet_frames.into());
     global.set_pet_visible_label(t.pet_visible_label.into());
-    global.set_palette_title(t.palette_title.into());
-    global.set_palette_ph(t.palette_ph.into());
-    global.set_palette_empty(t.palette_empty.into());
+    apply_palette_texts(app, t);
+    apply_system_texts(app, t);
     global.set_btn_mcp_scan(t.btn_mcp_scan.into());
     global.set_btn_mcp_market(t.btn_mcp_market.into());
     global.set_btn_mcp_choose_project(t.btn_mcp_choose_project.into());
@@ -1399,6 +1422,27 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
 /// Applies the settings-overview strings.
 /// Capability-center / market strings (kept separate to keep `apply_texts`
 /// within the lint budget).
+/// Command palette strings.
+fn apply_palette_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_palette_title(t.palette_title.into());
+    global.set_palette_ph(t.palette_ph.into());
+    global.set_palette_empty(t.palette_empty.into());
+}
+
+/// Settings → system pages (diagnostics / about).
+fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_settings_system(t.settings_system.into());
+    global.set_nav_diagnostics(t.nav_diagnostics.into());
+    global.set_nav_about(t.nav_about.into());
+    global.set_diagnostics_sub(t.diagnostics_sub.into());
+    global.set_about_sub(t.about_sub.into());
+    global.set_about_version(t.about_version.into());
+    global.set_about_platform(t.about_platform.into());
+    global.set_about_config_dir(t.about_config_dir.into());
+}
+
 fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_market_root(t.market_root.into());

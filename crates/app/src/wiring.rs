@@ -1674,6 +1674,7 @@ fn refresh_settings_nav(app: &AppWindow, state: &AppState, needle: &str) {
     app.set_nav_vis_providers(hits(t.nav_settings_providers));
     app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
     app.set_nav_vis_mcp(hits("mcp") && caps.supports_mcp);
+    app.set_nav_vis_system(needle.is_empty() || hits(t.nav_diagnostics) || hits(t.nav_about));
     app.set_model_catalog_supported(caps.supports_model_catalog);
     app.set_nav_vis_agents(hits(t.nav_settings_agents) && caps.supports_agents);
     app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
@@ -5357,6 +5358,8 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
     app.set_probe_status("".into());
     app.set_kernel_status(state.status_line().into());
     app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
+    app.set_app_platform(format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).into());
+    app.set_config_dir(state.config_dir.display().to_string().into());
 }
 
 #[cfg(test)]

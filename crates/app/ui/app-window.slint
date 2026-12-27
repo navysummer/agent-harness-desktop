@@ -54,6 +54,14 @@ export global Texts {
     in-out property <string> cap-native-config: "写入内核原生配置";
     in-out property <string> auth-title: "授权到智能体";
     in-out property <string> palette-title: "命令面板";
+    in-out property <string> settings-system: "系统";
+    in-out property <string> nav-diagnostics: "诊断";
+    in-out property <string> nav-about: "关于";
+    in-out property <string> diagnostics-sub: "内核状态、配置目录与日志目录";
+    in-out property <string> about-sub: "版本、平台与配置位置";
+    in-out property <string> about-version: "版本";
+    in-out property <string> about-platform: "平台";
+    in-out property <string> about-config-dir: "配置目录";
     in-out property <string> palette-ph: "输入命令或搜索…";
     in-out property <string> palette-empty: "没有匹配的命令";
     in-out property <string> auth-hint: "选择一个或多个已安装的智能体，确定后会把该供应商写入它们的原生配置。";
@@ -1234,6 +1242,9 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-vis-workspace: true;
     in-out property <bool> nav-vis-stubs: true;
     in-out property <bool> nav-vis-mcp: true;
+    in-out property <bool> nav-vis-system: true;
+    in-out property <string> app-platform: "";
+    in-out property <string> config-dir: "";
     in-out property <string> settings-search-text: "";
     // Capability center (kernel-driven, docs/ui-spec.md §5)
     in-out property <string> market-kernel: "";
@@ -3450,6 +3461,10 @@ export component AppWindow inherits Window {
                                         SettingsGroupTitle { text: Texts.settings-workspace; }
                                         if root.nav-vis-general: SettingsNavItem { icon: "overview"; label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
                                         if root.nav-vis-workspace: SettingsNavItem { icon: "workspace"; label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
+
+                                        SettingsGroupTitle { text: Texts.settings-system; }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "settings"; label: Texts.nav-about; active: root.settings-section == "about"; clicked => { root.settings-section = "about"; } }
                                     }
                                 }
 
@@ -3462,6 +3477,63 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Diagnostics ----
+                        if root.settings-section == "diagnostics": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 12px;
+                                    alignment: start;
+                                    Text { text: Texts.nav-diagnostics; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.diagnostics-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                    Text { text: root.diagnostics-overview; font-size: Theme.font-small; color: Theme.text; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        RowButton { label: Texts.btn-open-logs; primary: false; clicked => { root.open-log-dir(); } }
+                                        RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ---- About ----
+                        if root.settings-section == "about": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: Texts.nav-about; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.about-sub; font-size: Theme.font-small; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: Texts.about-version; font-size: Theme.font-body; color: Theme.text-dim; }
+                                    Text { text: root.app-version; font-size: Theme.font-body; color: Theme.text; font-family: Theme.mono-font; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: Texts.about-platform; font-size: Theme.font-body; color: Theme.text-dim; }
+                                    Text { text: root.app-platform; font-size: Theme.font-body; color: Theme.text; font-family: Theme.mono-font; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: Texts.about-config-dir; font-size: Theme.font-body; color: Theme.text-dim; }
+                                    Text { text: root.config-dir; font-size: Theme.font-small; color: Theme.text; overflow: elide; horizontal-stretch: 1; }
+                                    RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
                                 }
                             }
                         }
