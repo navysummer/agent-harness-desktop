@@ -39,6 +39,9 @@ crates/
 
 ## 状态
 
+- **修复：HEAD 引用了缺失模块导致整个 workspace 无法编译**——`ah-domain::{theme,pet}`、`ah-ports::{theme,pet}`、`ah-infra::{theme_store,pet_store}`、`ah-services::{theme_service,pet_service}` 与 `ah-kernel-pi::runs` 均已补齐（本轮），`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test --workspace` 全绿。
+- **主题包与桌宠包落地**（docs/ui-spec.md §2/§3）：主题包为纯数据 `theme.toml`（双模式 12 个颜色令牌 + 5 色强调色板 + 圆角 + 可选字体），校验 id 防路径逃逸、颜色必须是 hex、圆角 0..=48 且 base ≤ lg ≤ card；内置“藕紫”“墨金”首次启动写入 `<配置目录>/themes/<id>/`，为保留 id（不可删除/覆盖）。设置页主题包列表支持导入文件夹、使用、删除（删除当前项自动回退内置），导入即激活并立即重绘。桌宠包为 `pet.toml` + 精灵表 PNG（校验清单、IHDR 帧尺寸整数倍、行列数覆盖所有动画），支持导入文件夹、切换、删除，删除当前项自动清空选择；`preview.png` 可选。导航栏主题按钮改为真实切换（持久化 `dark_theme` 并重新投影令牌），此前只改内存状态。规范见 [docs/ui-spec.md](docs/ui-spec.md)。
+- **控制台运行历史接入 pi 会话日志**（ADR-0008 落地）：`ah-kernel-pi::runs` 按 runs-from-session 规则从 `~/.pi/agent/sessions/*/*.jsonl` 重建运行——每个 user 消息一个 run、assistant usage/cost 累加、`toolCall` 内容块→工具 span、`toolResult`→耗时与成败、`write`/`edit` 工具→产物，`stopReason` 决定完成/失败/中断，并按文件 mtime 缓存避免重复解析。控制台与运行页因此能看到在本应用之外启动的 pi 会话（附 `--ignored` 真机测试）。
 - **M0 已完成**：分层骨架、主界面、CI 矩阵。
 - **M0/M1 已完成**：分层骨架、主界面、CI 矩阵；内核 RPC 会话、供应商切换写入器、keyring 密钥、设置页。
 - **M2 已完成**：对话工作区——会话启动/中断/恢复、流式渲染（文本增量/思考/工具卡片）、会话历史列表、模型与思考等级选择、可测试视图模型。修复：恢复会话此前未真正传给内核（始终 --no-session），现在以 `--session <文件>` 续写原会话；新增"副本"（pi --fork 分叉会话）与"重试"（重发上一条提问）。

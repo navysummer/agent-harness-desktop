@@ -22,8 +22,14 @@ pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };
 pub use mcp::{McpScope, McpServer, ScannedMcp};
-pub use pet::{PetFrames, PetManifest, PetPack, PetState, PetWindow, png_size, validate_manifest, validate_sheet};
+pub use pet::{
+    PetFrames, PetManifest, PetPack, PetState, PetWindow, is_valid_pet_id, png_size,
+    validate_manifest, validate_sheet,
+};
 pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderProfile};
 pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};
-pub use theme::{ThemeAccent, ThemeColors, ThemeFonts, ThemeMode, ThemeModes, ThemeRadius, ThemeSpec, is_hex_color, validate_theme};
+pub use theme::{
+    ThemeAccent, ThemeColors, ThemeFonts, ThemeMode, ThemeModes, ThemeRadius, ThemeSpec,
+    is_hex_color, is_valid_pack_id, validate_theme,
+};

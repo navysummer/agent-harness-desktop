@@ -97,6 +97,7 @@ export global Texts {
     in-out property <string> themes-sub: "选择界面的强调色调";
     in-out property <string> label-accent: "强调色";
     in-out property <string> themes-hint: "立即生效并持久化";
+    in-out property <string> themes-packs: "主题包";
     in-out property <string> menu-order-sub: "控制左侧导航栏显示哪些入口";
     in-out property <string> opt-full-access: "完全访问权限";
     in-out property <string> opt-agent-mode: "智能体";
@@ -1169,7 +1170,7 @@ export component AppWindow inherits Window {
 
                 Rectangle { vertical-stretch: 1; }
 
-                RailItem { icon: "theme"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { Theme.dark = !Theme.dark; } }
+                RailItem { icon: "theme"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { root.toggle-theme(); } }
                 RailItem { icon: "settings"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
             }
         }
@@ -3878,6 +3879,83 @@ export component AppWindow inherits Window {
                                                 }
                                             }
                                             Text { text: Texts.themes-hint; font-size: Theme.font-small; color: Theme.text-dim; }
+                                        }
+                                    }
+
+                                    // Installed theme packs (docs/ui-spec.md §2): pure
+                                    // data, so a pack can only change tokens.
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: Theme.radius-lg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                Text { text: Texts.themes-packs; font-size: Theme.font-body; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                Text { text: root.themes-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            }
+
+                                            if root.theme-rows.length == 0: Rectangle {
+                                                background: Theme.panel;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                VerticalLayout {
+                                                    padding: 12px;
+                                                    spacing: 6px;
+                                                    Text { text: "🎨"; font-size: 22px; }
+                                                    Text { text: Texts.theme-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                }
+                                            }
+
+                                            for pack in root.theme-rows: Rectangle {
+                                                height: 72px;
+                                                border-radius: Theme.radius-lg;
+                                                border-width: pack.selected ? 2px : 1px;
+                                                border-color: pack.selected ? Theme.accent : Theme.border;
+                                                background: pack.selected ? Theme.accent-soft : Theme.panel;
+
+                                                HorizontalLayout {
+                                                    padding: 10px;
+                                                    spacing: 12px;
+                                                    Rectangle {
+                                                        width: 44px;
+                                                        height: 44px;
+                                                        border-radius: 22px;
+                                                        background: pack.selected ? Theme.accent : Theme.panel-raised;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border;
+                                                        Text { text: "Aa"; font-family: Theme.title-font; font-size: 15px; font-weight: 700; color: pack.selected ? Theme.panel : Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 2px;
+                                                        horizontal-stretch: 1;
+                                                        Text { text: pack.name; font-size: Theme.font-body; font-weight: 600; color: Theme.text; overflow: elide; }
+                                                        Text { text: pack.author == "" ? pack.id : pack.author; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                        Text { text: pack.description; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 6px;
+                                                        RowButton { label: Texts.theme-use; primary: !pack.selected; enabled: !pack.selected; clicked => { root.use-theme(pack.id); } }
+                                                        RowButton { label: Texts.theme-remove; primary: false; clicked => { root.remove-theme(pack.id); } }
+                                                    }
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                RowButton { label: Texts.theme-import-folder; primary: true; clicked => { root.import-theme-folder(); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
+                                            Text { text: Texts.theme-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                         }
                                     }
                                 }

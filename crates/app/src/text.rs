@@ -102,6 +102,7 @@ pub struct UiTexts {
     pub themes_sub: &'static str,
     pub label_accent: &'static str,
     pub themes_hint: &'static str,
+    pub themes_packs: &'static str,
     pub menu_order_sub: &'static str,
     pub opt_full_access: &'static str,
     pub opt_agent_mode: &'static str,
@@ -452,6 +453,7 @@ const ZH: UiTexts = UiTexts {
     themes_sub: "选择界面的强调色调",
     label_accent: "强调色",
     themes_hint: "立即生效并持久化",
+    themes_packs: "主题包",
     menu_order_sub: "控制左侧导航栏显示哪些入口",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
@@ -802,6 +804,7 @@ const EN: UiTexts = UiTexts {
     themes_sub: "Pick the accent hue of the interface",
     label_accent: "Accent color",
     themes_hint: "Applies immediately and persists",
+    themes_packs: "Theme packs",
     menu_order_sub: "Choose which rail entries are shown",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
@@ -1135,6 +1138,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_themes_sub(t.themes_sub.into());
     global.set_label_accent(t.label_accent.into());
     global.set_themes_hint(t.themes_hint.into());
+    global.set_themes_packs(t.themes_packs.into());
     global.set_menu_order_sub(t.menu_order_sub.into());
     global.set_opt_full_access(t.opt_full_access.into());
     global.set_opt_agent_mode(t.opt_agent_mode.into());

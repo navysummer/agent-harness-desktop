@@ -22,6 +22,10 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     if let Some(page) = std::env::var_os("AH_START_PAGE") {
         app.set_current_page(page.to_string_lossy().into_owned().into());
     }
+    // Same hook for the settings sub-page (AH_START_SETTINGS_SECTION=themes…).
+    if let Some(section) = std::env::var_os("AH_START_SETTINGS_SECTION") {
+        app.set_settings_section(section.to_string_lossy().into_owned().into());
+    }
     sync_settings_combos(app, state);
     {
         let t = state.text();
@@ -3747,7 +3751,13 @@ fn apply_theme(app: &AppWindow, state: &AppState) {
     let softs: Vec<slint::Color> = spec
         .accents
         .iter()
-        .map(|accent| parse(if dark { &accent.dark_soft } else { &accent.light_soft }))
+        .map(|accent| {
+            parse(if dark {
+                &accent.dark_soft
+            } else {
+                &accent.light_soft
+            })
+        })
         .collect();
     theme.set_accents(slint::ModelRc::from(Rc::new(VecModel::from(accents))));
     theme.set_accents_soft(slint::ModelRc::from(Rc::new(VecModel::from(softs))));
@@ -3755,9 +3765,12 @@ fn apply_theme(app: &AppWindow, state: &AppState) {
     let index = i32::try_from(state.ui_settings().accent_index()).unwrap_or(0);
     theme.set_accent_index(index.min(max_index).max(0));
 
-    theme.set_radius(spec.radius.base as f32);
-    theme.set_radius_lg(spec.radius.lg as f32);
-    theme.set_radius_card(spec.radius.card as f32);
+    // Radii are validated to <= 48px, so the u8 round-trip is lossless and
+    // avoids a lossy u32 -> f32 cast.
+    let radius = |value: u32| f32::from(u8::try_from(value).unwrap_or(0));
+    theme.set_radius(radius(spec.radius.base));
+    theme.set_radius_lg(radius(spec.radius.lg));
+    theme.set_radius_card(radius(spec.radius.card));
     if let Some(fonts) = &spec.fonts {
         if !fonts.title.is_empty() {
             theme.set_title_font(fonts.title.clone().into());
@@ -3779,7 +3792,7 @@ fn hex_color(value: &str) -> slint::Color {
         .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
         .collect::<Option<Vec<u8>>>()
         .unwrap_or_default();
-    let byte = |i: usize| digits.get(i).copied().unwrap_or(0) * 16 + digits.get(i).copied().unwrap_or(0);
+    let byte = |i: usize| digits.get(i).copied().unwrap_or(0) * 17;
     match digits.len() {
         3 => slint::Color::from_rgb_u8(byte(0), byte(1), byte(2)),
         6 => slint::Color::from_rgb_u8(
@@ -3832,7 +3845,24 @@ fn refresh_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
 /// both the settings page and the rail button use.
 fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
     refresh_theme_packs(app, state);
+    wire_theme_select(app, state);
+    wire_theme_import(app, state);
+    wire_theme_remove(app, state);
+    wire_theme_toggle(app, state);
+}
 
+/// Reports a theme failure on the page status line.
+fn theme_failed(app: &AppWindow, state: &AppState, error: &impl std::fmt::Display) {
+    app.set_themes_status(
+        state
+            .text()
+            .msg_theme_failed
+            .replace("{e}", &error.to_string())
+            .into(),
+    );
+}
+
+fn wire_theme_select(app: &AppWindow, state: &Arc<AppState>) {
     app.on_use_theme({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3843,13 +3873,7 @@ fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(app) = weak.upgrade() else { return };
                 if let Err(e) = result {
-                    app.set_themes_status(
-                        state
-                            .text()
-                            .msg_theme_failed
-                            .replace("{e}", &e.to_string())
-                            .into(),
-                    );
+                    theme_failed(&app, &state, &e);
                     return;
                 }
                 apply_theme(&app, &state);
@@ -3858,7 +3882,9 @@ fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
+}
 
+fn wire_theme_import(app: &AppWindow, state: &Arc<AppState>) {
     app.on_import_theme_folder({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3886,19 +3912,15 @@ fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
                                     .into(),
                             );
                         }
-                        Err(e) => app.set_themes_status(
-                            state
-                                .text()
-                                .msg_theme_failed
-                                .replace("{e}", &e.to_string())
-                                .into(),
-                        ),
+                        Err(e) => theme_failed(&app, &state, &e),
                     }
                 });
             });
         }
     });
+}
 
+fn wire_theme_remove(app: &AppWindow, state: &Arc<AppState>) {
     app.on_remove_theme({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3917,18 +3939,14 @@ fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
                             state.text().msg_theme_removed.replace("{e}", &id).into(),
                         );
                     }
-                    Err(e) => app.set_themes_status(
-                        state
-                            .text()
-                            .msg_theme_failed
-                            .replace("{e}", &e.to_string())
-                            .into(),
-                    ),
+                    Err(e) => theme_failed(&app, &state, &e),
                 }
             });
         }
     });
+}
 
+fn wire_theme_toggle(app: &AppWindow, state: &Arc<AppState>) {
     app.on_toggle_theme({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3956,7 +3974,10 @@ fn refresh_pets(app: &AppWindow, state: &Arc<AppState>) {
         .map(|pack| {
             let frames = ah_domain::PetState::ALL
                 .iter()
-                .filter_map(|state| pack.frames(*state).map(|f| format!("{} {}", state.key(), f.frames)))
+                .filter_map(|state| {
+                    pack.frames(*state)
+                        .map(|f| format!("{} {}", state.key(), f.frames))
+                })
                 .collect::<Vec<_>>()
                 .join(" · ");
             let preview = pack
@@ -4066,9 +4087,7 @@ fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
                 match result {
                     Ok(()) => {
                         refresh_pets(&app, &state);
-                        app.set_pet_status(
-                            state.text().msg_pet_removed.replace("{e}", &id).into(),
-                        );
+                        app.set_pet_status(state.text().msg_pet_removed.replace("{e}", &id).into());
                     }
                     Err(e) => app.set_pet_status(
                         state
