@@ -1,13 +1,15 @@
-//! File-backed [`ah_ports::ConfigStore`]: one JSON file per kernel under
-//! `<root>/providers/<kernel>.json`, written atomically with a `.bak` backup.
+//! File-backed [`ah_ports::ConfigStore`]: one TOML file per kernel under
+//! `<root>/providers/<kernel>.toml`, written atomically with a `.bak`
+//! backup. Legacy `<kernel>.json` files are still readable.
 
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 
 use ah_domain::{Error, KernelId, KernelProviders, Result};
 use ah_ports::ConfigStore;
 use tracing::instrument;
+
+use crate::fs_util::{read_legacy_json, read_toml, write_toml_atomic};
 
 pub struct FsConfigStore {
     root: PathBuf,
@@ -24,7 +26,7 @@ impl FsConfigStore {
     }
 
     fn file_for(&self, kernel: &KernelId) -> PathBuf {
-        self.providers_dir().join(format!("{}.json", kernel.0))
+        self.providers_dir().join(format!("{}.toml", kernel.0))
     }
 }
 
@@ -32,13 +34,14 @@ impl ConfigStore for FsConfigStore {
     #[instrument(skip(self), name = "config.load", fields(kernel = %kernel))]
     fn load_kernel_providers(&self, kernel: &KernelId) -> Result<KernelProviders> {
         let path = self.file_for(kernel);
-        if !path.exists() {
-            return Ok(KernelProviders::new(kernel.0.clone()));
+        match read_toml::<KernelProviders>(&path) {
+            Ok(Some(set)) => Ok(set),
+            Ok(None) => {
+                Ok(read_legacy_json(&path)
+                    .unwrap_or_else(|| KernelProviders::new(kernel.0.clone())))
+            }
+            Err(e) => Err(Error::InvalidProfile(e)),
         }
-        let raw = fs::read(&path)
-            .map_err(|e| Error::Storage(format!("reading {}: {e}", path.display())))?;
-        serde_json::from_slice(&raw)
-            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))
     }
 
     #[instrument(skip(self, providers), name = "config.save", fields(kernel = %kernel))]
@@ -48,28 +51,10 @@ impl ConfigStore for FsConfigStore {
         fs::create_dir_all(&dir)
             .map_err(|e| Error::Storage(format!("creating {}: {e}", dir.display())))?;
         let path = self.file_for(kernel);
-
-        // ADR-0003: never clobber without a backup; never write in place.
-        if path.exists() {
-            let backup = path.with_extension("json.bak");
-            fs::copy(&path, &backup)
-                .map_err(|e| Error::Storage(format!("backing up {}: {e}", path.display())))?;
-        }
-
-        let tmp = path.with_extension("json.tmp");
-        {
-            let payload = serde_json::to_vec_pretty(providers)
-                .map_err(|e| Error::Storage(format!("serializing providers: {e}")))?;
-            let mut f = fs::File::create(&tmp)
-                .map_err(|e| Error::Storage(format!("creating {}: {e}", tmp.display())))?;
-            f.write_all(payload.as_slice())
-                .map_err(|e| Error::Storage(format!("writing {}: {e}", tmp.display())))?;
-            f.sync_all()
-                .map_err(|e| Error::Storage(format!("syncing {}: {e}", tmp.display())))?;
-        }
-        fs::rename(&tmp, &path)
-            .map_err(|e| Error::Storage(format!("renaming into {}: {e}", path.display())))?;
-        Ok(())
+        // ADR-0003: temp file + fsync + rename, previous version kept as
+        // `<stem>.bak` next to the file.
+        write_toml_atomic(&path, providers)
+            .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
     }
 }
 
@@ -132,7 +117,9 @@ mod tests {
         v2.profiles = vec![profile("a", true), profile("b", false)];
         store.save_kernel_providers(&kernel, &v2).expect("save v2");
 
-        let backup = store.file_for(&kernel).with_extension("json.bak");
+        // `atomic_write_with_backup` keeps the previous version next to the
+        // file as `<stem>.bak`.
+        let backup = store.file_for(&kernel).with_extension("bak");
         let backup_content = fs::read_to_string(&backup).expect("backup exists");
         assert!(
             !backup_content.contains("\"b\""),

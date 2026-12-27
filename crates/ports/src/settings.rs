@@ -44,7 +44,7 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
     fn glow_input(&self) -> bool {
-        true
+        false
     }
     fn set_glow_input(&self, _on: bool) -> Result<()> {
         Ok(())
@@ -114,9 +114,9 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
-    /// Dark theme preference.
+    /// Dark theme preference (light is the default).
     fn dark_theme(&self) -> bool {
-        true
+        false
     }
     fn set_dark_theme(&self, _dark: bool) -> Result<()> {
         Ok(())
@@ -165,10 +165,28 @@ pub trait UiSettingsStore: Send + Sync {
     fn set_voice_protocol(&self, _protocol: &str) -> Result<()> {
         Ok(())
     }
+    /// Legacy plaintext slot from before keys moved to the keyring. Read
+    /// once at startup to migrate, then always written empty.
     fn voice_api_key(&self) -> String {
         String::new()
     }
     fn set_voice_api_key(&self, _key: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Active theme pack id; empty means "first installed pack".
+    fn theme_pack(&self) -> String {
+        String::new()
+    }
+    fn set_theme_pack(&self, _id: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Active desktop-pet pack id; empty means no pet.
+    fn pet_pack(&self) -> String {
+        String::new()
+    }
+    fn set_pet_pack(&self, _id: &str) -> Result<()> {
         Ok(())
     }
 

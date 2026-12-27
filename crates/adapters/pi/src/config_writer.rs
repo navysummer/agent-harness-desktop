@@ -293,15 +293,46 @@ fn native_key_expr(entry: &serde_json::Value) -> String {
         .to_owned()
 }
 
+/// Resolves the `mcp.json` for a scope: the agent dir for the kernel-wide
+/// scope, `<project>/.agent-harness/mcp.json` for a project.
+#[must_use]
+pub fn mcp_file_for(
+    agent_dir: &std::path::Path,
+    project_dir: Option<&std::path::Path>,
+) -> std::path::PathBuf {
+    match project_dir {
+        None => agent_dir.join("mcp.json"),
+        Some(dir) => dir.join(".agent-harness").join("mcp.json"),
+    }
+}
+
 /// Reads `mcpServers` from the kernel's global `mcp.json`.
 pub fn read_mcp_servers(agent_dir: &std::path::Path) -> Result<Vec<ah_domain::McpServer>> {
-    let path = agent_dir.join("mcp.json");
-    let Some(bytes) = ah_infra::read_optional(&path).map_err(|e| read_io(&e))? else {
+    read_mcp_servers_at(&agent_dir.join("mcp.json"))
+}
+
+/// Reads `mcpServers` from one `mcp.json` file.
+pub fn read_mcp_servers_at(path: &std::path::Path) -> Result<Vec<ah_domain::McpServer>> {
+    let Some(bytes) = ah_infra::read_optional(path).map_err(|e| read_io(&e))? else {
         return Ok(Vec::new());
     };
-    let root: serde_json::Value = serde_json::from_slice(&bytes)
+    parse_mcp_servers(&bytes, path)
+}
+
+/// Parses the `mcpServers` object of an `mcp.json` body.
+pub fn parse_mcp_servers(
+    bytes: &[u8],
+    path: &std::path::Path,
+) -> Result<Vec<ah_domain::McpServer>> {
+    let root: serde_json::Value = serde_json::from_slice(bytes)
         .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
-    let Some(servers) = root.get("mcpServers").and_then(|m| m.as_object()) else {
+    // Kernel configs use `mcpServers`; VS Code's native mcp.json uses
+    // `servers` with the same per-entry shape.
+    let servers = root
+        .get("mcpServers")
+        .and_then(|m| m.as_object())
+        .or_else(|| root.get("servers").and_then(|m| m.as_object()));
+    let Some(servers) = servers else {
         return Ok(Vec::new());
     };
     Ok(servers
@@ -325,12 +356,17 @@ pub fn read_mcp_servers(agent_dir: &std::path::Path) -> Result<Vec<ah_domain::Mc
         .collect())
 }
 
-/// Adds or replaces one server under `mcpServers`, preserving every other
-/// key in the file (atomic + backup).
+/// Adds or replaces one server under `mcpServers` in the kernel's global
+/// config, preserving every other key in the file (atomic + backup).
 pub fn write_mcp_server(agent_dir: &std::path::Path, server: &ah_domain::McpServer) -> Result<()> {
+    write_mcp_server_at(&agent_dir.join("mcp.json"), server)
+}
+
+/// Adds or replaces one server under `mcpServers` in one `mcp.json` file,
+/// preserving every other key in the file (atomic + backup).
+pub fn write_mcp_server_at(path: &std::path::Path, server: &ah_domain::McpServer) -> Result<()> {
     server.validate().map_err(Error::InvalidProfile)?;
-    let path = agent_dir.join("mcp.json");
-    let raw = ah_infra::read_optional(&path).map_err(|e| read_io(&e))?;
+    let raw = ah_infra::read_optional(path).map_err(|e| read_io(&e))?;
     let mut root: serde_json::Value = match raw {
         Some(bytes) => serde_json::from_slice(&bytes)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
@@ -357,14 +393,20 @@ pub fn write_mcp_server(agent_dir: &std::path::Path, server: &ah_domain::McpServ
     servers.insert(server.name.clone(), entry);
     let bytes = serde_json::to_vec_pretty(&root)
         .map_err(|e| Error::Storage(format!("serializing mcp.json: {e}")))?;
-    ah_infra::atomic_write_with_backup(&path, &bytes)
+    ah_infra::atomic_write_with_backup(path, &bytes)
         .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
 }
 
-/// Removes one server from `mcpServers`; unknown names are a no-op.
+/// Removes one server from the kernel's global `mcpServers`; unknown names
+/// are a no-op.
 pub fn remove_mcp_server(agent_dir: &std::path::Path, name: &str) -> Result<()> {
-    let path = agent_dir.join("mcp.json");
-    let Some(bytes) = ah_infra::read_optional(&path).map_err(|e| read_io(&e))? else {
+    remove_mcp_server_at(&agent_dir.join("mcp.json"), name)
+}
+
+/// Removes one server from `mcpServers` in one `mcp.json` file; unknown
+/// names are a no-op.
+pub fn remove_mcp_server_at(path: &std::path::Path, name: &str) -> Result<()> {
+    let Some(bytes) = ah_infra::read_optional(path).map_err(|e| read_io(&e))? else {
         return Ok(());
     };
     let mut root: serde_json::Value = serde_json::from_slice(&bytes)
@@ -374,8 +416,74 @@ pub fn remove_mcp_server(agent_dir: &std::path::Path, name: &str) -> Result<()> 
     }
     let bytes = serde_json::to_vec_pretty(&root)
         .map_err(|e| Error::Storage(format!("serializing mcp.json: {e}")))?;
-    ah_infra::atomic_write_with_backup(&path, &bytes)
+    ah_infra::atomic_write_with_backup(path, &bytes)
         .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+/// Candidate `(tool label, config path)` pairs for scanning other tools'
+/// MCP configs on this machine.
+#[must_use]
+pub fn external_mcp_candidates() -> Vec<(String, std::path::PathBuf)> {
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+        return Vec::new();
+    };
+    #[cfg(target_os = "macos")]
+    let app_support = home.join("Library").join("Application Support");
+    #[cfg(not(target_os = "macos"))]
+    let app_support = home.join(".config");
+
+    vec![
+        (
+            "Claude Desktop".to_owned(),
+            app_support
+                .join("Claude")
+                .join("claude_desktop_config.json"),
+        ),
+        ("Cursor".to_owned(), home.join(".cursor").join("mcp.json")),
+        (
+            "Windsurf".to_owned(),
+            home.join(".codeium")
+                .join("windsurf")
+                .join("mcp_config.json"),
+        ),
+        (
+            "VS Code".to_owned(),
+            app_support.join("Code").join("User").join("mcp.json"),
+        ),
+    ]
+}
+
+/// Reads MCP servers from other tools' config files. Missing files and
+/// unparsable bodies are skipped: a scan never fails.
+#[must_use]
+pub fn scan_external_mcp_servers() -> Vec<ah_domain::ScannedMcp> {
+    scan_external_mcp_from(&external_mcp_candidates())
+}
+
+/// The injectable core of [`scan_external_mcp_servers`].
+#[must_use]
+pub fn scan_external_mcp_from(
+    candidates: &[(String, std::path::PathBuf)],
+) -> Vec<ah_domain::ScannedMcp> {
+    let mut found = Vec::new();
+    for (label, path) in candidates {
+        let Some(bytes) = ah_infra::read_optional(path).ok().flatten() else {
+            continue;
+        };
+        for server in parse_mcp_servers(&bytes, path).unwrap_or_default() {
+            if found
+                .iter()
+                .any(|s: &ah_domain::ScannedMcp| s.server.name == server.name)
+            {
+                continue;
+            }
+            found.push(ah_domain::ScannedMcp {
+                source: label.clone(),
+                server,
+            });
+        }
+    }
+    found
 }
 
 /// Reads the kernel's native settings document whole.
@@ -692,6 +800,77 @@ mod native_tests {
         };
         assert!(write_mcp_server(dir.path(), &bad).is_err());
         assert!(!dir.path().join("mcp.json").exists(), "nothing written");
+    }
+
+    #[test]
+    fn mcp_project_scope_uses_project_config_dir() {
+        let agent_dir = tempfile::tempdir().expect("agent dir");
+        let project = tempfile::tempdir().expect("project");
+        let file = mcp_file_for(agent_dir.path(), Some(project.path()));
+        assert_eq!(file, project.path().join(".agent-harness").join("mcp.json"));
+        assert_eq!(
+            mcp_file_for(agent_dir.path(), None),
+            agent_dir.path().join("mcp.json")
+        );
+
+        write_mcp_server_at(
+            &file,
+            &ah_domain::McpServer {
+                name: "proj-one".into(),
+                command: Some("run".into()),
+                args: vec![],
+                url: None,
+            },
+        )
+        .expect("write project server");
+        let scoped = read_mcp_servers_at(&file).expect("read scoped");
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].name, "proj-one");
+        // The global file stays untouched by project-scope writes.
+        assert_eq!(read_mcp_servers(agent_dir.path()).expect("global").len(), 0);
+
+        remove_mcp_server_at(&file, "proj-one").expect("remove");
+        assert_eq!(read_mcp_servers_at(&file).expect("read").len(), 0);
+    }
+
+    #[test]
+    fn scan_reads_other_tool_configs_without_duplicates() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("cursor.json"),
+            br#"{"mcpServers":{"shared":{"command":"c1"},"only-cursor":{"command":"c2"}}}"#,
+        )
+        .expect("seed cursor");
+        std::fs::write(
+            dir.path().join("vscode.json"),
+            br#"{"servers":{"shared":{"command":"c3"}}}"#,
+        )
+        .expect("seed vscode");
+        let found = scan_external_mcp_from(&[
+            ("Cursor".into(), dir.path().join("cursor.json")),
+            ("VS Code".into(), dir.path().join("vscode.json")),
+        ]);
+        assert_eq!(found.len(), 2, "duplicate name across tools skipped");
+        assert!(found.iter().any(|s| s.source == "Cursor"
+            && s.server.name == "only-cursor"
+            && s.server.command.as_deref() == Some("c2")));
+        assert!(
+            found
+                .iter()
+                .any(|s| s.source == "Cursor" && s.server.name == "shared")
+        );
+        assert!(
+            !found.iter().any(|s| s.source == "VS Code"),
+            "first tool that defines a name wins"
+        );
+
+        // Missing files and unparsable bodies are skipped silently.
+        std::fs::write(dir.path().join("broken.json"), b"{not json").expect("seed broken");
+        let found = scan_external_mcp_from(&[
+            ("Missing".into(), dir.path().join("nope.json")),
+            ("Broken".into(), dir.path().join("broken.json")),
+        ]);
+        assert!(found.is_empty(), "unparsable file yields nothing");
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! Directory + index-file backed checkpoint store (atomic + backup).
+//! Directory + TOML index checkpoint store (`checkpoints/index.toml`,
+//! atomic + backup). A legacy `index.json` is still readable.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,39 +7,50 @@ use std::path::{Path, PathBuf};
 use ah_domain::{Checkpoint, Result};
 use ah_ports::CheckpointStore;
 
-use crate::fs_util::{atomic_write_with_backup, read_optional};
+use crate::fs_util::{read_legacy_json, read_toml, write_toml_atomic};
 
-pub struct JsonCheckpointStore {
+/// TOML document shape: `[[checkpoints]]`.
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
+struct CheckpointFile {
+    #[serde(default)]
+    checkpoints: Vec<Checkpoint>,
+}
+
+pub struct TomlCheckpointStore {
     dir: PathBuf,
 }
 
-impl JsonCheckpointStore {
+impl TomlCheckpointStore {
     #[must_use]
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
     }
 
     fn index_path(&self) -> PathBuf {
-        self.dir.join("index.json")
+        self.dir.join("index.toml")
     }
 
     fn read_index(&self) -> Vec<Checkpoint> {
-        read_optional(&self.index_path())
-            .ok()
-            .flatten()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        match read_toml::<CheckpointFile>(&self.index_path()) {
+            Ok(Some(file)) => file.checkpoints,
+            Ok(None) => read_legacy_json(&self.index_path()).unwrap_or_default(),
+            Err(e) => {
+                tracing::warn!(error = %e, "unreadable checkpoint index");
+                Vec::new()
+            }
+        }
     }
 
     fn write_index(&self, checkpoints: &[Checkpoint]) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(checkpoints)
-            .map_err(|e| ah_domain::Error::Storage(format!("serializing checkpoints: {e}")))?;
-        atomic_write_with_backup(&self.index_path(), &bytes)
+        let file = CheckpointFile {
+            checkpoints: checkpoints.to_vec(),
+        };
+        write_toml_atomic(&self.index_path(), &file)
             .map_err(|e| ah_domain::Error::Storage(e.to_string()))
     }
 }
 
-impl CheckpointStore for JsonCheckpointStore {
+impl CheckpointStore for TomlCheckpointStore {
     fn add(&self, session_file: &Path) -> Result<Checkpoint> {
         fs::create_dir_all(&self.dir).map_err(|e| ah_domain::Error::Storage(format!("io: {e}")))?;
         let id = now_ms();
@@ -94,7 +106,7 @@ line2
 ",
     )
     .unwrap();
-    let store = JsonCheckpointStore::new(dir.join("checkpoints"));
+    let store = TomlCheckpointStore::new(dir.join("checkpoints"));
     let cp = store.add(&session).unwrap();
     assert_eq!(store.list().unwrap().len(), 1);
     assert!(store.snapshot_path(&cp).exists());

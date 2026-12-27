@@ -13,11 +13,15 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::state::AppState;
 use crate::{
     AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
-    PromptRow, ProviderRow, RunRow, Theme,
+    PromptRow, ProviderRow, RunRow, ScannedRow, Theme,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
+    // Debug/QA hook: open a specific page at startup (screenshot comparisons).
+    if let Some(page) = std::env::var_os("AH_START_PAGE") {
+        app.set_current_page(page.to_string_lossy().into_owned().into());
+    }
     sync_settings_combos(app, state);
     {
         let t = state.text();
@@ -55,6 +59,8 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
     wire_settings_search(app, state);
+    seed_model_options(app, state);
+    start_facts_refresher(app, state);
     app.set_app_icon_index(i32::try_from(state.settings().app_icon()).unwrap_or(0));
     app.set_glow_app(state.settings().glow_app());
     app.set_glow_screen(state.settings().glow_screen());
@@ -66,15 +72,131 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     app.global::<crate::Theme>()
         .set_accent_index(i32::try_from(state.settings().accent_index()).unwrap_or(0));
     sync_palette(app, state);
-    let title_font = if cfg!(target_os = "macos") {
-        "Songti SC"
+    apply_theme(app, state);
+    // Fonts resolve per platform with fallbacks, so a missing CJK serif on
+    // one distro still renders (docs/ui-spec.md §2.5).
+    let (title_font, mono_font) = if cfg!(target_os = "macos") {
+        (
+            "Songti SC, STSong, PingFang SC, serif",
+            "Menlo, SF Mono, monospace",
+        )
     } else if cfg!(target_os = "windows") {
-        "SimSun"
+        (
+            "SimSun, Microsoft YaHei, serif",
+            "Consolas, Cascadia Mono, monospace",
+        )
     } else {
-        "Noto Serif CJK SC"
+        (
+            "Noto Serif CJK SC, Source Han Serif SC, DejaVu Serif, serif",
+            "DejaVu Sans Mono, Noto Sans Mono, monospace",
+        )
     };
-    app.global::<crate::Theme>()
-        .set_title_font(title_font.into());
+    let theme = app.global::<crate::Theme>();
+    theme.set_title_font(title_font.into());
+    theme.set_mono_font(mono_font.into());
+}
+
+/// Keeps the disk-backed console facts (runs, checkpoints, prompt count)
+/// fresh off the UI thread, so panes render from memory.
+fn start_facts_refresher(app: &AppWindow, state: &Arc<AppState>) {
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let mut tick = 0_u32;
+        loop {
+            state.refresh_console_facts();
+            if tick.is_multiple_of(6) {
+                state.refresh_detections();
+            }
+            tick = tick.wrapping_add(1);
+            // Re-render the console panes from the freshly cached facts.
+            let weak = weak.clone();
+            let state2 = Arc::clone(&state);
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                // Self-healing: the status bar always reflects the latest
+                // detection cache (it is filled asynchronously at startup).
+                app.set_kernel_status(state2.status_line().into());
+                refresh_console_data(&app, &state2);
+            });
+            // Parsing session logs is cached by mtime, so this stays cheap;
+            // 5s keeps the panes fresh without waking the CPU up.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+    });
+}
+
+/// Shows the kernel's default model in the composer before the first
+/// session starts, so the selector is never an empty box
+/// (docs/ui-spec.md §1.1).
+fn seed_model_options(app: &AppWindow, state: &Arc<AppState>) {
+    let catalog = state.model_catalog();
+    if !catalog.is_empty() {
+        let options: Vec<slint::SharedString> = catalog
+            .iter()
+            .map(|model| {
+                if model.name.is_empty() {
+                    format!("{}/{}", model.provider, model.model_id)
+                } else {
+                    model.name.clone()
+                }
+                .into()
+            })
+            .collect();
+        app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+        return;
+    }
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let kernel = state.current_kernel();
+        let settings = state.kernel().native_settings(&kernel).ok();
+        let provider = settings
+            .as_ref()
+            .and_then(|value| value.get("defaultProvider"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let model = settings
+            .as_ref()
+            .and_then(|value| value.get("defaultModel"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if model.is_empty() {
+            return;
+        }
+        let label = if provider.is_empty() {
+            model
+        } else {
+            format!("{provider}/{model}")
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_model_options().row_count() > 0 {
+                return;
+            }
+            let options = vec![slint::SharedString::from(label)];
+            app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+            app.set_model_index(0);
+        });
+    });
+}
+
+/// Probes every kernel on a worker thread (version probes spawn processes),
+/// then fills the kernel list, status line and overview.
+fn probe_kernels_offthread(app: &AppWindow, state: &Arc<AppState>) {
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        state.refresh_detections();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            refresh_kernels(&app, &state);
+            app.set_kernel_status(state.status_line().into());
+            sync_overview(&app, &state);
+        });
+    });
 }
 
 /// Console filter, language combo and appearance persistence hooks.
@@ -144,6 +266,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
     refresh_console_tabs(app, state);
+    probe_kernels_offthread(app, state);
     refresh_kernels(app, state);
     refresh_providers(app, state);
     app.set_probe_status("".into());
@@ -174,6 +297,8 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_replay_run(app, state);
     wire_compare(app, state);
     wire_waterfall(app, state);
+    wire_theme_packs(app, state);
+    wire_pet(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
     wire_voice(app, state);
@@ -391,13 +516,45 @@ fn refresh_console_tabs(app: &AppWindow, state: &AppState) {
     app.set_console_tabs(ModelRc::from(Rc::new(VecModel::from(tabs))));
 }
 
-/// Recomputes the console overview and statistics summaries.
+/// Maps cached run records onto the runs table (also feeds the console's
+/// empty-state check, so the panes light up without pressing refresh).
+fn run_rows_from(state: &AppState, records: &[ah_domain::RunRecord]) -> Vec<RunRow> {
+    let texts = state.text();
+    records
+        .iter()
+        .enumerate()
+        .map(|(index, record)| {
+            let detail = format!(
+                "{} · {}{}",
+                record.kernel,
+                record.cwd,
+                record
+                    .message
+                    .as_ref()
+                    .map_or(String::new(), |message| format!(" · {message}"))
+            );
+            RunRow {
+                started: humantime_millis(record.started_at).into(),
+                status: status_text(&texts, record.status).into(),
+                detail: detail.into(),
+                index: i32::try_from(index).unwrap_or(-1),
+            }
+        })
+        .collect()
+}
+
+/// Recomputes the console overview and statistics summaries from the
+/// cached facts (no disk access on the UI thread).
 fn refresh_console_data(app: &AppWindow, state: &AppState) {
     let texts = state.text();
-    let records = state.runs().recent(50);
-    let spend: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
-    let checkpoints = state.checkpoints().list().len();
-    let prompts = state.prompts().list().len();
+    let facts = state.console_facts();
+    let records = &facts.records;
+    // `.max(0.0)` normalises a `-0.0` sum, which would print as "$-0.0000".
+    let spend: f64 = records
+        .iter()
+        .filter_map(|r| r.cost_usd)
+        .sum::<f64>()
+        .max(0.0);
     let overview = format!(
         "{}: {}\n{}: ${:.4}\n{}: {}\n{}: {}\n{}",
         texts.lbl_ov_runs,
@@ -405,9 +562,9 @@ fn refresh_console_data(app: &AppWindow, state: &AppState) {
         texts.lbl_ov_spend,
         spend,
         texts.lbl_ov_checkpoints,
-        checkpoints,
+        facts.checkpoints.len(),
         texts.lbl_ov_prompts,
-        prompts,
+        facts.prompts,
         state.status_line()
     );
     app.set_console_overview(overview.into());
@@ -428,77 +585,109 @@ fn refresh_console_data(app: &AppWindow, state: &AppState) {
     app.set_console_stats(summary.into());
     let labels: Vec<slint::SharedString> = records
         .iter()
-        .rev()
-        .map(|r| format!("{} · {}", humantime_millis(r.started_at), r.status_label()).into())
+        .map(|r| {
+            format!(
+                "{} · {}",
+                humantime_millis(r.started_at),
+                status_text(&texts, r.status)
+            )
+            .into()
+        })
         .collect();
     app.set_compare_options(ModelRc::from(Rc::new(VecModel::from(labels))));
-    refresh_console_panes(app, state, &records);
+    let rows = run_rows_from(state, records);
+    app.set_run_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    refresh_console_panes(app, state, &facts);
+}
+
+/// Localized run status label (the domain keeps its own canonical labels).
+fn status_text(texts: &crate::text::UiTexts, status: ah_domain::RunStatus) -> &'static str {
+    match status {
+        ah_domain::RunStatus::Running => texts.status_run_running,
+        ah_domain::RunStatus::Ok => texts.status_run_ok,
+        ah_domain::RunStatus::Failed => texts.status_run_failed,
+        ah_domain::RunStatus::Interrupted => texts.status_run_interrupted,
+    }
 }
 
 /// Fills the run tree, timeline, project and context console panes.
-fn refresh_console_panes(app: &AppWindow, state: &AppState, records: &[ah_domain::RunRecord]) {
-    let spend: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
-    let checkpoints = state.checkpoints().list().len();
-    let prompts = state.prompts().list().len();
-    // Run tree: runs grouped by project directory.
+fn refresh_console_panes(app: &AppWindow, state: &AppState, facts: &crate::state::ConsoleFacts) {
+    let texts = state.text();
+    let records = &facts.records;
+    let spend: f64 = records
+        .iter()
+        .filter_map(|r| r.cost_usd)
+        .sum::<f64>()
+        .max(0.0);
+    // Run tree: runs grouped by project directory (sorted, newest first
+    // inside each group).
+    let mut by_project: std::collections::BTreeMap<&str, Vec<(usize, &ah_domain::RunRecord)>> =
+        std::collections::BTreeMap::new();
+    for (i, record) in records.iter().enumerate() {
+        by_project
+            .entry(record.cwd.as_str())
+            .or_default()
+            .push((i, record));
+    }
     let mut tree: Vec<crate::SessionTreeRow> = Vec::new();
-    let mut last_dir = String::new();
-    for (i, r) in records.iter().rev().enumerate() {
-        if r.cwd != last_dir {
-            last_dir.clone_from(&r.cwd);
+    for (dir, mut runs) in by_project {
+        runs.sort_by_key(|(_, record)| std::cmp::Reverse(record.started_at));
+        tree.push(crate::SessionTreeRow {
+            label: if dir.is_empty() {
+                "—".into()
+            } else {
+                dir.into()
+            },
+            is_project: true,
+            index: -1,
+        });
+        for (index, record) in runs {
             tree.push(crate::SessionTreeRow {
-                label: last_dir.clone().into(),
-                is_project: true,
-                index: -1,
+                label: format!(
+                    "{} · {}",
+                    humantime_millis(record.started_at),
+                    status_text(&texts, record.status)
+                )
+                .into(),
+                is_project: false,
+                index: i32::try_from(index).unwrap_or(-1),
             });
         }
-        tree.push(crate::SessionTreeRow {
-            label: format!("{} · {}", humantime_millis(r.started_at), r.status_label()).into(),
-            is_project: false,
-            index: i32::try_from(i).unwrap_or(-1),
-        });
     }
     app.set_run_tree(ModelRc::from(Rc::new(VecModel::from(tree))));
 
     // Timeline: one bar per run, width relative to the longest duration.
-    let durations: Vec<u64> = records
-        .iter()
-        .map(|r| {
-            r.finished_at
-                .unwrap_or(r.started_at)
-                .saturating_sub(r.started_at)
-        })
-        .collect();
+    let durations: Vec<u64> = records.iter().map(run_duration_ms).collect();
     let longest = durations.iter().copied().max().unwrap_or(0);
     let bars: Vec<crate::TimelineRow> = records
         .iter()
-        .rev()
-        .enumerate()
-        .map(|(i, r)| {
-            let duration = durations.get(records.len() - 1 - i).copied().unwrap_or(0);
-            crate::TimelineRow {
-                label: humantime_millis(r.started_at).into(),
-                status: r.status_label().into(),
-                fraction: duration
-                    .checked_mul(100)
-                    .and_then(|scaled| scaled.checked_div(longest))
-                    .and_then(|pct| i32::try_from(pct).ok())
-                    .unwrap_or(0),
-            }
+        .zip(&durations)
+        .map(|(record, duration)| crate::TimelineRow {
+            label: humantime_millis(record.started_at).into(),
+            status: status_text(&texts, record.status).into(),
+            fraction: duration
+                .checked_mul(100)
+                .and_then(|scaled| scaled.checked_div(longest))
+                .and_then(|pct| i32::try_from(pct).ok())
+                .unwrap_or(0),
         })
         .collect();
     app.set_timeline_rows(ModelRc::from(Rc::new(VecModel::from(bars))));
 
     // Project overview.
     let project = state.project_dir();
-    let sessions = state.history_rows().len();
     let project_text = format!(
-        "项目目录：{}\n会话数：{}\n最近运行：{}\n提示词模板：{}\n检查点：{}",
+        "{}: {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}",
+        texts.lbl_project_dir,
         project.display(),
-        sessions,
+        texts.lbl_session_count,
+        state.history_rows().len(),
+        texts.lbl_recent_runs,
         records.len(),
-        prompts,
-        checkpoints
+        texts.lbl_ov_prompts,
+        facts.prompts,
+        texts.lbl_ov_checkpoints,
+        facts.checkpoints.len()
     );
     app.set_project_overview(project_text.into());
 
@@ -507,36 +696,62 @@ fn refresh_console_panes(app: &AppWindow, state: &AppState, records: &[ah_domain
     let tokens_in = state.chat.lock().ok().map_or(0, |hub| hub.tokens_in());
     let tokens_out = state.chat.lock().ok().map_or(0, |hub| hub.tokens_out());
     let context_text = format!(
-        "会话状态：{}\n令牌 ↑{} / ↓{}\n已花费：${:.4} / 上限 ${:.2}\n工具白名单：{}",
-        if running { "运行中" } else { "空闲" },
+        "{}: {}\n{}: ↑{} / ↓{}\n{}: ${:.4} / ${:.2}\n{}: {}",
+        texts.lbl_context_state,
+        if running {
+            texts.state_running
+        } else {
+            texts.state_idle
+        },
+        texts.lbl_context_tokens,
         fmt_tokens(tokens_in),
         fmt_tokens(tokens_out),
+        texts.lbl_context_spend,
         spend,
         state.budget_usd(),
-        state.tools_allowlist()
+        texts.lbl_policy_tools,
+        if state.tools_allowlist().is_empty() {
+            texts.lbl_no_restriction.to_owned()
+        } else {
+            state.tools_allowlist()
+        }
     );
     app.set_context_overview(context_text.into());
-    refresh_console_reports(app, state, records, spend);
+    refresh_console_reports(app, state, facts, spend);
+}
+
+/// Wall duration of a run in milliseconds (0 while still running).
+fn run_duration_ms(record: &ah_domain::RunRecord) -> u64 {
+    record
+        .finished_at
+        .unwrap_or(record.started_at)
+        .saturating_sub(record.started_at)
 }
 
 /// Fills the policy, evaluation and diagnostics console panes.
 fn refresh_console_reports(
     app: &AppWindow,
     state: &AppState,
-    records: &[ah_domain::RunRecord],
+    facts: &crate::state::ConsoleFacts,
     spend: f64,
 ) {
+    let texts = state.text();
+    let records = &facts.records;
     // Policy overview: spend ceiling, tool allowlist, kernel options.
     let budget = state.budget_usd();
     let allowlist = state.tools_allowlist();
     let policy_text = format!(
         "{}: ${:.2}{}\n{}: {}\n{}",
-        "花费上限",
+        texts.lbl_policy_budget,
         budget,
-        if budget > 0.0 { "" } else { "（不限制）" },
-        "工具白名单",
+        if budget > 0.0 {
+            ""
+        } else {
+            texts.lbl_unlimited
+        },
+        texts.lbl_policy_tools,
         if allowlist.is_empty() {
-            "未限制（内核全部工具可用）"
+            texts.lbl_no_restriction
         } else {
             allowlist.as_str()
         },
@@ -551,14 +766,7 @@ fn refresh_console_reports(
         .filter(|r| r.status == ah_domain::RunStatus::Ok)
         .count();
     let failed = total - ok_count;
-    let durations: Vec<u64> = records
-        .iter()
-        .map(|r| {
-            r.finished_at
-                .unwrap_or(r.started_at)
-                .saturating_sub(r.started_at)
-        })
-        .collect();
+    let durations: Vec<u64> = records.iter().map(run_duration_ms).collect();
     let avg_duration = if durations.is_empty() {
         0
     } else {
@@ -569,17 +777,21 @@ fn refresh_console_reports(
     } else {
         spend / f64::from(u32::try_from(total).unwrap_or(u32::MAX))
     };
+    let rate = ok_count
+        .checked_mul(100)
+        .and_then(|scaled| scaled.checked_div(total))
+        .unwrap_or(0);
     let eval_text = format!(
-        "成功/失败：{}/{}\n成功率：{:.0}%\n平均耗时：{}s\n平均花费：${avg_cost:.4}\n样本数：{}",
+        "{}: {}/{}\n{}: {rate}%\n{}: {} {}\n{}: ${avg_cost:.4}\n{}: {total}",
+        texts.lbl_eval_ok_failed,
         ok_count,
         failed,
-        if total == 0 {
-            0.0
-        } else {
-            f64::from(u32::try_from(ok_count * 100 / total.max(1)).unwrap_or(0))
-        },
+        texts.lbl_eval_rate,
+        texts.lbl_eval_avg_time,
         avg_duration,
-        total
+        texts.unit_seconds,
+        texts.lbl_eval_avg_cost,
+        texts.lbl_eval_samples
     );
     app.set_eval_overview(eval_text.into());
 
@@ -587,12 +799,12 @@ fn refresh_console_reports(
     let diag_text = format!(
         "{}\n{}: {}\n{}: {}\n{}: {}",
         state.status_line(),
-        "项目目录",
+        texts.lbl_project_dir,
         state.project_dir().display(),
-        "配置目录",
+        texts.lbl_config_dir,
         state.config_dir.display(),
-        "日志目录",
-        ah_infra::logging::log_dir(&state.config_dir).display()
+        texts.lbl_log_dir,
+        state.log_dir().display()
     );
     app.set_diagnostics_overview(diag_text.into());
 }
@@ -624,12 +836,13 @@ fn wire_waterfall(app: &AppWindow, state: &Arc<AppState>) {
                 })
                 .collect();
             app.set_tool_span_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+            let texts = state.text();
             let artifacts: Vec<crate::ArtifactRow> = record
                 .artifacts
                 .iter()
-                .map(|path| crate::ArtifactRow {
-                    path: path.clone().into(),
-                    kind: kind_of_change(path).into(),
+                .map(|artifact| crate::ArtifactRow {
+                    path: artifact.path().to_owned().into(),
+                    kind: change_kind_label(&texts, artifact.kind()).into(),
                 })
                 .collect();
             app.set_artifact_rows(ModelRc::from(Rc::new(VecModel::from(artifacts))));
@@ -646,11 +859,16 @@ fn wire_waterfall(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
-/// Guesses the change kind label from a stored artifact path suffix.
-fn kind_of_change(path: &str) -> String {
-    // FileChange kinds are not persisted per path; show a uniform marker.
-    let _ = path;
-    "变更".to_owned()
+/// Localized label of a file-change kind (artifacts view).
+fn change_kind_label(
+    texts: &crate::text::UiTexts,
+    kind: ah_domain::FileChangeKind,
+) -> &'static str {
+    match kind {
+        ah_domain::FileChangeKind::Created => texts.kind_created,
+        ah_domain::FileChangeKind::Modified => texts.kind_modified,
+        ah_domain::FileChangeKind::Deleted => texts.kind_deleted,
+    }
 }
 
 fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
@@ -660,7 +878,7 @@ fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
         move |index| {
             let Some(app) = weak.upgrade() else { return };
             if let Some(record) = state.run_at(usize::try_from(index).unwrap_or(usize::MAX)) {
-                app.set_compare_a(run_detail_text(&record).into());
+                app.set_compare_a(run_detail_text(&state.text(), &record).into());
             }
         }
     });
@@ -670,7 +888,7 @@ fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
         move |index| {
             let Some(app) = weak.upgrade() else { return };
             if let Some(record) = state.run_at(usize::try_from(index).unwrap_or(usize::MAX)) {
-                app.set_compare_b(run_detail_text(&record).into());
+                app.set_compare_b(run_detail_text(&state.text(), &record).into());
             }
         }
     });
@@ -1091,10 +1309,11 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
     app.on_add_provider({
         let weak = app.as_weak();
         move || {
+            let Some(app) = weak.upgrade() else { return };
             let state = Arc::clone(&state);
             let weak = weak.clone();
             let kernel = state.current_kernel();
-            let Some(app) = weak.upgrade() else { return };
+            let editing = app.get_editing_id().to_string();
             let (name, url, model, key) = (
                 app.get_new_name().to_string(),
                 app.get_new_url().to_string(),
@@ -1105,26 +1324,49 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                 app.set_probe_status(state.text().msg_name_url_required.into());
                 return;
             }
-            let profile = ah_domain::ProviderProfile {
-                updated_at: None,
-                id: name
-                    .trim()
-                    .to_lowercase()
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                    .collect(),
-                name: name.trim().to_owned(),
-                base_url: url.trim().to_owned(),
-                api_key_ref: String::new(),
-                api_key_expr: String::new(),
-                model: model.trim().to_owned(),
-                notes: String::new(),
-                active: false,
-            };
-            std::thread::spawn(move || {
-                let result = state
+            // Editing keeps the stored id (and therefore the keyring
+            // reference); a new profile derives its id from the name.
+            let profile = if editing.is_empty() {
+                ah_domain::ProviderProfile {
+                    updated_at: None,
+                    id: slugify(&name),
+                    name: name.trim().to_owned(),
+                    base_url: url.trim().to_owned(),
+                    api_key_ref: String::new(),
+                    api_key_expr: String::new(),
+                    model: model.trim().to_owned(),
+                    notes: String::new(),
+                    active: false,
+                }
+            } else {
+                let Some(mut stored) = state
                     .kernel()
-                    .add_provider(&kernel, profile, Some(key.as_str()));
+                    .list_providers_merged(&kernel)
+                    .into_iter()
+                    .find(|p| p.id == editing)
+                else {
+                    app.set_probe_status(
+                        state
+                            .text()
+                            .msg_edit_missing
+                            .replace("{id}", &editing)
+                            .into(),
+                    );
+                    return;
+                };
+                name.trim().clone_into(&mut stored.name);
+                url.trim().clone_into(&mut stored.base_url);
+                model.trim().clone_into(&mut stored.model);
+                stored
+            };
+            let update = !editing.is_empty();
+            std::thread::spawn(move || {
+                let service = state.kernel();
+                let result = if update {
+                    service.update_provider(&kernel, profile, Some(key.as_str()))
+                } else {
+                    service.add_provider(&kernel, profile, Some(key.as_str()))
+                };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -1136,6 +1378,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                             app.set_editing_id("".into());
                             app.set_probe_status(state.text().msg_saved.into());
                             refresh_providers(&app, &state);
+                            sync_overview(&app, &state);
                         }
                         Err(e) => app.set_probe_status(
                             state
@@ -1149,6 +1392,34 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
             });
         }
     });
+    app.on_reset_provider_form({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_editing_id("".into());
+            app.set_new_name("".into());
+            app.set_new_url("".into());
+            app.set_new_model("".into());
+            app.set_new_key("".into());
+            app.set_probe_status("".into());
+        }
+    });
+}
+
+/// Lowercase alphanumeric slug used as a profile id (and keyring ref).
+fn slugify(name: &str) -> String {
+    let slug: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    if slug.trim_matches('-').is_empty() {
+        // Non-ASCII names would otherwise collide on an empty id.
+        format!("provider-{}", now_epoch_secs())
+    } else {
+        slug
+    }
 }
 
 pub(crate) fn refresh_kernels(app: &AppWindow, state: &AppState) {
@@ -1163,6 +1434,15 @@ pub(crate) fn refresh_kernels(app: &AppWindow, state: &AppState) {
         })
         .collect();
     app.set_kernels(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Localized label for a provider's masked key source.
+fn key_source_label(texts: &crate::text::UiTexts, source: crate::state::KeySource) -> &'static str {
+    match source {
+        crate::state::KeySource::Keyring => texts.badge_keyring,
+        crate::state::KeySource::Expression => texts.badge_expr,
+        crate::state::KeySource::Missing => texts.badge_missing,
+    }
 }
 
 pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
@@ -1180,11 +1460,12 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
             .unwrap_or_else(|| "—".to_owned());
         (protocol, matching.len().to_string())
     };
+    let texts = state.text();
     let rows: Vec<ProviderRow> = state
         .provider_rows(&kernel)
         .into_iter()
         .map(
-            |(id, name, base_url, model, active, native, account, updated)| {
+            |(id, name, base_url, model, active, native, source, updated)| {
                 let avatar = name
                     .chars()
                     .next()
@@ -1198,7 +1479,7 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     active,
                     native,
                     probe: String::new().into(),
-                    account: account.into(),
+                    account: key_source_label(&texts, source).into(),
                     protocol: protocol.into(),
                     models_count: models_count.into(),
                     updated: updated.map_or("—".into(), relative_time).into(),
@@ -1306,6 +1587,14 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
                 Ok(hub) => hub.is_running(),
                 Err(_) => true,
             };
+            if !running {
+                let budget = state.budget_usd();
+                let spent = state.chat.lock().ok().map_or(0.0, |hub| hub.spent_usd());
+                if budget > 0.0 && spent >= budget {
+                    app.set_session_status(state.text().msg_budget_exceeded_send.into());
+                    return;
+                }
+            }
             if running {
                 let queued = match state.chat.lock() {
                     Ok(mut hub) => {
@@ -1420,9 +1709,16 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .ok()
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
-                let (reply, turn_cost) = state.chat.lock().ok().map_or((None, 0.0), |mut hub| {
-                    (hub.last_assistant_text(), hub.take_turn_cost())
-                });
+                // Consume the turn cost only when the turn actually ends:
+                // taking it on every tick would drop a usage event that
+                // arrives before `TurnFinished` and record a $0 run.
+                let (reply, turn_cost) = if changed {
+                    state.chat.lock().ok().map_or((None, 0.0), |mut hub| {
+                        (hub.last_assistant_text(), hub.take_turn_cost())
+                    })
+                } else {
+                    (None, 0.0)
+                };
                 if let Some((ok, message)) = outcome {
                     let (tool_spans, artifacts) = state
                         .chat
@@ -1455,6 +1751,7 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                         if ok && let Some(session_file) = session_file {
                             let _ = state.checkpoints().add(std::path::Path::new(&session_file));
                         }
+                        state.refresh_console_facts();
                     });
                 }
                 if changed {
@@ -1994,31 +2291,10 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 let records = state.runs().recent(50);
-                state.set_runs_cache(records.clone());
+                state.set_cached_runs(records.clone());
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
-                    let rows: Vec<RunRow> = records
-                        .iter()
-                        .rev()
-                        .enumerate()
-                        .map(|(index, r)| {
-                            let started = humantime_millis(r.started_at);
-                            let detail = format!(
-                                "{} · {}{}",
-                                r.kernel,
-                                r.cwd,
-                                r.message
-                                    .as_ref()
-                                    .map_or(String::new(), |m| format!(" · {m}"))
-                            );
-                            RunRow {
-                                started: started.into(),
-                                status: r.status_label().into(),
-                                detail: detail.into(),
-                                index: i32::try_from(index).unwrap_or(-1),
-                            }
-                        })
-                        .collect();
+                    let rows = run_rows_from(&state, &records);
                     let count = rows.len();
                     app.set_run_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
                     refresh_console_data(&app, &state);
@@ -2041,7 +2317,7 @@ fn wire_runs(app: &AppWindow, state: &Arc<AppState>) {
             let record = state.run_at(usize::try_from(index).unwrap_or(usize::MAX));
             if let Some(record) = record {
                 app.set_run_detail_index(index);
-                app.set_run_detail(run_detail_text(&record).into());
+                app.set_run_detail(run_detail_text(&state.text(), &record).into());
             }
         }
     });
@@ -2179,22 +2455,27 @@ fn wire_language(app: &AppWindow, state: &Arc<AppState>) {
 }
 
 /// Builds the human-readable detail text for one cached run record.
-fn run_detail_text(record: &ah_domain::RunRecord) -> String {
+fn run_detail_text(texts: &crate::text::UiTexts, record: &ah_domain::RunRecord) -> String {
     let finished = record
         .finished_at
         .map_or_else(|| "—".to_owned(), humantime_millis);
     let mut out = format!(
-        "{} · {} · {}\n内核：{}\n目录：{}\n结束：{}",
+        "{} · {} · {}\n{}: {}\n{}: {}\n{}: {}",
         humantime_millis(record.started_at),
-        record.status_label(),
+        status_text(texts, record.status),
         record.model.as_deref().unwrap_or("-"),
+        texts.lbl_kernel,
         record.kernel,
+        texts.lbl_project_dir,
         record.cwd,
+        texts.lbl_finished,
         finished,
     );
     if let Some(message) = &record.message {
-        out.push_str("\n信息：");
-        out.push_str(message);
+        let _ = std::fmt::Write::write_fmt(
+            &mut out,
+            format_args!("\n{}: {message}", texts.lbl_message),
+        );
     }
     for line in &record.trace {
         out.push('\n');
@@ -2245,6 +2526,14 @@ fn wire_project_switch(app: &AppWindow, state: &Arc<AppState>) {
 
 // --------------------------------------------------------------------- mcp
 
+fn scope_dir(project: bool, state: &AppState) -> Option<std::path::PathBuf> {
+    if project {
+        Some(state.mcp_project())
+    } else {
+        None
+    }
+}
+
 fn wire_mcp_add(app: &AppWindow, state: &Arc<AppState>) {
     app.on_add_mcp({
         let state = Arc::clone(state);
@@ -2256,6 +2545,7 @@ fn wire_mcp_add(app: &AppWindow, state: &Arc<AppState>) {
             if name.is_empty() || target.is_empty() {
                 return;
             }
+            let project = app.get_mcp_filter() == "project";
             let server = if target.starts_with("http://") || target.starts_with("https://") {
                 ah_domain::McpServer {
                     name: name.clone(),
@@ -2278,7 +2568,10 @@ fn wire_mcp_add(app: &AppWindow, state: &Arc<AppState>) {
             let weak = weak.clone();
             let kernel = state.current_kernel();
             std::thread::spawn(move || {
-                let result = state.kernel().add_mcp_server(&kernel, &server);
+                let dir = scope_dir(project, &state);
+                let result = state
+                    .kernel()
+                    .add_mcp_server_scoped(&kernel, dir.as_deref(), &server);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -2314,44 +2607,36 @@ fn wire_mcp(app: &AppWindow, state: &Arc<AppState>) {
         move || {
             let state = Arc::clone(&state);
             let weak = weak.clone();
-            let kernel = state.current_kernel();
             std::thread::spawn(move || {
-                let servers = state.kernel().mcp_servers(&kernel);
                 let _ = slint::invoke_from_event_loop(move || {
-                    let Some(app) = weak.upgrade() else { return };
-                    match servers {
-                        Ok(servers) => {
-                            let rows: Vec<McpRow> = servers
-                                .iter()
-                                .map(|srv| McpRow {
-                                    name: srv.name.clone().into(),
-                                    transport: srv.transport_label().into(),
-                                })
-                                .collect();
-                            app.set_mcp_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
-                        }
-                        Err(e) => app.set_mcp_status(
-                            state
-                                .text()
-                                .msg_mcp_failed
-                                .replace("{e}", &e.to_string())
-                                .into(),
-                        ),
+                    if let Some(app) = weak.upgrade() {
+                        refresh_mcp(&app, &state);
                     }
                 });
             });
         }
     });
+    wire_mcp_remove(app, state);
+    wire_mcp_choose_project(app, state);
+    wire_mcp_scan(app, state);
+}
+
+fn wire_mcp_remove(app: &AppWindow, state: &Arc<AppState>) {
     app.on_remove_mcp({
         let state = Arc::clone(state);
         let weak = app.as_weak();
-        move |name| {
+        move |name, scope| {
             let state = Arc::clone(&state);
             let weak = weak.clone();
             let name = name.to_string();
+            let project = scope == "project";
             let kernel = state.current_kernel();
             std::thread::spawn(move || {
-                let result = state.kernel().remove_mcp_server(&kernel, &name);
+                let dir = scope_dir(project, &state);
+                let result =
+                    state
+                        .kernel()
+                        .remove_mcp_server_scoped(&kernel, dir.as_deref(), &name);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
@@ -2375,27 +2660,171 @@ fn wire_mcp(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+fn wire_mcp_choose_project(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_choose_mcp_project({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                // rfd dialogs must run on a thread with no Slint event loop.
+                let picked = rfd::FileDialog::new().pick_folder();
+                let outcome = picked.map_or(Ok(()), |dir| state.set_mcp_project(&dir));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match outcome {
+                        Ok(()) => refresh_mcp(&app, &state),
+                        Err(e) => app
+                            .set_mcp_status(state.text().msg_mcp_failed.replace("{e}", &e).into()),
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn wire_mcp_scan(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_scan_external({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let kernel = state.current_kernel();
+            std::thread::spawn(move || {
+                let scanned = state.kernel().scan_external_mcp(&kernel);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_mcp_scan_open(true);
+                    match scanned {
+                        Ok(list) => {
+                            let rows: Vec<ScannedRow> = list
+                                .iter()
+                                .map(|s| ScannedRow {
+                                    source: s.source.clone().into(),
+                                    name: s.server.name.clone().into(),
+                                    transport: s.server.transport_label().into(),
+                                })
+                                .collect();
+                            app.set_mcp_scan_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            app.set_mcp_scan_status(if list.is_empty() {
+                                state.text().mcp_scan_empty.into()
+                            } else {
+                                "".into()
+                            });
+                        }
+                        Err(e) => app.set_mcp_scan_status(
+                            state
+                                .text()
+                                .msg_mcp_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+    app.on_import_scanned({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |name, _source| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let name = name.to_string();
+            let kernel = state.current_kernel();
+            // The scan rows carry display fields only; re-scan to resolve
+            // the entry's command/url for the import.
+            std::thread::spawn(move || {
+                let server = state
+                    .kernel()
+                    .scan_external_mcp(&kernel)
+                    .ok()
+                    .and_then(|list| list.into_iter().find(|s| s.server.name == name))
+                    .map(|s| s.server);
+                let Some(server) = server else { return };
+                let result = state.kernel().add_mcp_server_scoped(&kernel, None, &server);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_mcp_scan_status(match result {
+                        Ok(()) => {
+                            refresh_mcp(&app, &state);
+                            state.text().msg_mcp_imported.replace("{e}", &name).into()
+                        }
+                        Err(e) => state
+                            .text()
+                            .msg_mcp_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    });
+                });
+            });
+        }
+    });
+}
+
 fn refresh_mcp(app: &AppWindow, state: &Arc<AppState>) {
     let kernel = state.current_kernel();
-    match state.kernel().mcp_servers(&kernel) {
-        Ok(servers) => {
-            let rows: Vec<McpRow> = servers
-                .iter()
-                .map(|srv| McpRow {
-                    name: srv.name.clone().into(),
-                    transport: srv.transport_label().into(),
-                })
-                .collect();
-            app.set_mcp_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    let project = state.mcp_project();
+    let needle = app.get_mcp_search().to_lowercase();
+    let global = state.kernel().mcp_servers_scoped(&kernel, None);
+    let project_servers = state.kernel().mcp_servers_scoped(&kernel, Some(&project));
+    let global_path = state.kernel().mcp_config_path(&kernel, None);
+    let project_path = state.kernel().mcp_config_path(&kernel, Some(&project));
+    let project_label = project.file_name().map_or_else(
+        || project.display().to_string(),
+        |n| n.to_string_lossy().to_string(),
+    );
+    let matches = |name: &str, transport: &str| {
+        needle.is_empty()
+            || name.to_lowercase().contains(&needle)
+            || transport.to_lowercase().contains(&needle)
+    };
+    let mut global_rows: Vec<McpRow> = Vec::new();
+    let mut project_rows: Vec<McpRow> = Vec::new();
+    if let Ok(servers) = &global {
+        for srv in servers {
+            let transport = srv.transport_label();
+            if !matches(&srv.name, &transport) {
+                continue;
+            }
+            global_rows.push(McpRow {
+                name: srv.name.clone().into(),
+                transport: transport.into(),
+                scope: "global".into(),
+            });
         }
-        Err(e) => app.set_mcp_status(
-            state
-                .text()
-                .msg_mcp_failed
-                .replace("{e}", &e.to_string())
-                .into(),
-        ),
     }
+    if let Ok(servers) = &project_servers {
+        for srv in servers {
+            let transport = srv.transport_label();
+            if !matches(&srv.name, &transport) {
+                continue;
+            }
+            project_rows.push(McpRow {
+                name: srv.name.clone().into(),
+                transport: transport.into(),
+                scope: "project".into(),
+            });
+        }
+    }
+    app.set_mcp_global_path(
+        global_path
+            .map_or_else(|_| String::new(), |p| p.display().to_string())
+            .into(),
+    );
+    app.set_mcp_project_path(
+        project_path
+            .map_or_else(|_| String::new(), |p| p.display().to_string())
+            .into(),
+    );
+    app.set_mcp_project_label(project_label.into());
+    app.set_mcp_supported(state.kernel().supports_mcp(&kernel));
+    app.set_mcp_global_count(i32::try_from(global_rows.len()).unwrap_or(0));
+    app.set_mcp_project_count(i32::try_from(project_rows.len()).unwrap_or(0));
+    app.set_mcp_global_rows(ModelRc::from(Rc::new(VecModel::from(global_rows))));
+    app.set_mcp_project_rows(ModelRc::from(Rc::new(VecModel::from(project_rows))));
 }
 
 // ------------------------------------------------------------------ prompts
@@ -2713,21 +3142,10 @@ fn wire_open_log_dir(app: &AppWindow, state: &Arc<AppState>) {
         move || {
             let state = Arc::clone(&state);
             let weak = weak.clone();
-            let dir = ah_infra::logging::log_dir(&state.config_dir);
+            let dir = state.log_dir().to_path_buf();
             std::thread::spawn(move || {
                 let _ = std::fs::create_dir_all(&dir);
-                let opener = if cfg!(target_os = "macos") {
-                    "open"
-                } else if cfg!(target_os = "windows") {
-                    "explorer"
-                } else {
-                    "xdg-open"
-                };
-                let spawn_result = std::process::Command::new(opener)
-                    .arg(&dir)
-                    .spawn()
-                    .map(|_| ())
-                    .map_err(|e| e.to_string());
+                let spawn_result = open_in_file_manager(&dir).map_err(|e| e.to_string());
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     if let Err(e) = spawn_result {
@@ -2797,7 +3215,7 @@ fn wire_retry_prompt(app: &AppWindow, state: &Arc<AppState>) {
 // --------------------------------------------------------------- checkpoints
 
 fn refresh_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
-    let checkpoints = state.checkpoints().list();
+    let checkpoints = state.cached_checkpoints();
     let rows: Vec<CheckpointRow> = checkpoints
         .iter()
         .rev()
@@ -2828,6 +3246,7 @@ fn save_checkpoint_now(app: &AppWindow, state: &Arc<AppState>) {
             .checkpoints()
             .add(std::path::Path::new(&session_file))
             .map(|_| ());
+        state.refresh_console_facts();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
             match result {
@@ -2863,7 +3282,7 @@ fn wire_checkpoints(app: &AppWindow, state: &Arc<AppState>) {
         let weak = app.as_weak();
         move |index| {
             let _ = &weak;
-            let checkpoints = state.checkpoints().list();
+            let checkpoints = state.cached_checkpoints();
             let Some(checkpoint) = checkpoints
                 .into_iter()
                 .nth(usize::try_from(index).unwrap_or(usize::MAX))
@@ -3157,6 +3576,19 @@ fn handle_shortcut_key(
         }
         return false;
     }
+    // Esc: close the topmost modal, otherwise abort the running turn
+    // (docs/ui-spec.md §1.3).
+    if key == "\u{1b}" {
+        if app.get_mcp_scan_open() {
+            app.set_mcp_scan_open(false);
+            return true;
+        }
+        if app.get_chat_running() {
+            app.invoke_abort_session();
+            return true;
+        }
+        return false;
+    }
     // Not recording: run the bound action when the combo matches.
     let combo = combo_code(key, mods);
     let map = shortcuts_map(&state.ui_settings().shortcuts_config());
@@ -3276,7 +3708,384 @@ fn wire_shortcuts(app: &AppWindow, state: &Arc<AppState>) {
     let _ = SHORTCUT_ACTIONS;
 }
 
-/// Wires the realtime-voice settings form (persisted in ui settings).
+// ------------------------------------------------------- theme packs (§2)
+
+/// Projects the active theme pack onto the Slint `Theme` global. This is the
+/// single place colours reach the UI: packs are data, components only read
+/// tokens (docs/ui-spec.md §2).
+fn apply_theme(app: &AppWindow, state: &AppState) {
+    let spec = state.themes().active();
+    let dark = state.ui_settings().dark_theme();
+    let mode = if dark {
+        ah_domain::ThemeMode::Dark
+    } else {
+        ah_domain::ThemeMode::Light
+    };
+    let colors = spec.colors(mode);
+    let theme = app.global::<crate::Theme>();
+    theme.set_dark(dark);
+
+    let parse = hex_color;
+    theme.set_background(parse(&colors.background));
+    theme.set_panel(parse(&colors.panel));
+    theme.set_panel_raised(parse(&colors.panel_raised));
+    theme.set_border(parse(&colors.border));
+    theme.set_text(parse(&colors.text));
+    theme.set_text_dim(parse(&colors.text_dim));
+    theme.set_success(parse(&colors.success));
+    theme.set_warning(parse(&colors.warning));
+    theme.set_danger(parse(&colors.danger));
+    theme.set_nav_active(parse(&colors.nav_active));
+    theme.set_code_bg(parse(&colors.code_bg));
+    theme.set_code_fg(parse(&colors.code_fg));
+
+    let accents: Vec<slint::Color> = spec
+        .accents
+        .iter()
+        .map(|accent| parse(if dark { &accent.dark } else { &accent.light }))
+        .collect();
+    let softs: Vec<slint::Color> = spec
+        .accents
+        .iter()
+        .map(|accent| parse(if dark { &accent.dark_soft } else { &accent.light_soft }))
+        .collect();
+    theme.set_accents(slint::ModelRc::from(Rc::new(VecModel::from(accents))));
+    theme.set_accents_soft(slint::ModelRc::from(Rc::new(VecModel::from(softs))));
+    let max_index = i32::try_from(spec.accents.len().saturating_sub(1)).unwrap_or(0);
+    let index = i32::try_from(state.ui_settings().accent_index()).unwrap_or(0);
+    theme.set_accent_index(index.min(max_index).max(0));
+
+    theme.set_radius(spec.radius.base as f32);
+    theme.set_radius_lg(spec.radius.lg as f32);
+    theme.set_radius_card(spec.radius.card as f32);
+    if let Some(fonts) = &spec.fonts {
+        if !fonts.title.is_empty() {
+            theme.set_title_font(fonts.title.clone().into());
+        }
+        if !fonts.mono.is_empty() {
+            theme.set_mono_font(fonts.mono.clone().into());
+        }
+    }
+}
+
+/// Parses `#rgb` / `#rrggbb` / `#rrggbbaa` into a Slint colour.
+fn hex_color(value: &str) -> slint::Color {
+    let fallback = slint::Color::from_rgb_u8(128, 128, 128);
+    let Some(rest) = value.trim().strip_prefix('#') else {
+        return fallback;
+    };
+    let digits: Vec<u8> = rest
+        .chars()
+        .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
+        .collect::<Option<Vec<u8>>>()
+        .unwrap_or_default();
+    let byte = |i: usize| digits.get(i).copied().unwrap_or(0) * 16 + digits.get(i).copied().unwrap_or(0);
+    match digits.len() {
+        3 => slint::Color::from_rgb_u8(byte(0), byte(1), byte(2)),
+        6 => slint::Color::from_rgb_u8(
+            digits[0] * 16 + digits[1],
+            digits[2] * 16 + digits[3],
+            digits[4] * 16 + digits[5],
+        ),
+        8 => slint::Color::from_argb_u8(
+            digits[6] * 16 + digits[7],
+            digits[0] * 16 + digits[1],
+            digits[2] * 16 + digits[3],
+            digits[4] * 16 + digits[5],
+        ),
+        _ => fallback,
+    }
+}
+
+/// Refreshes the theme pack list on the themes page.
+fn refresh_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
+    let selected = state.themes().selected_id();
+    let rows: Vec<crate::ThemeRow> = state
+        .themes()
+        .list()
+        .into_iter()
+        .map(|spec| crate::ThemeRow {
+            id: spec.id.clone().into(),
+            name: spec.name.clone().into(),
+            author: if spec.author.is_empty() {
+                spec.id.clone()
+            } else {
+                spec.author.clone()
+            }
+            .into(),
+            description: spec.description.clone().into(),
+            selected: spec.id == selected,
+        })
+        .collect();
+    let count = rows.len();
+    app.set_theme_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    app.set_themes_status(
+        state
+            .text()
+            .msg_theme_count
+            .replace("{e}", &count.to_string())
+            .into(),
+    );
+}
+
+/// Theme pack page: list, install, switch, delete, and the mode toggle that
+/// both the settings page and the rail button use.
+fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_theme_packs(app, state);
+
+    app.on_use_theme({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let result = state.themes().select(&id);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                if let Err(e) = result {
+                    app.set_themes_status(
+                        state
+                            .text()
+                            .msg_theme_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                    return;
+                }
+                apply_theme(&app, &state);
+                sync_palette(&app, &state);
+                refresh_theme_packs(&app, &state);
+            });
+        }
+    });
+
+    app.on_import_theme_folder({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else {
+                    return;
+                };
+                let result = state.themes().import_dir(&dir);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(spec) => {
+                            apply_theme(&app, &state);
+                            refresh_theme_packs(&app, &state);
+                            app.set_themes_status(
+                                state
+                                    .text()
+                                    .msg_theme_imported
+                                    .replace("{e}", &spec.name)
+                                    .into(),
+                            );
+                        }
+                        Err(e) => app.set_themes_status(
+                            state
+                                .text()
+                                .msg_theme_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_remove_theme({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let id = id.to_string();
+            let result = state.themes().remove(&id);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                match result {
+                    Ok(()) => {
+                        apply_theme(&app, &state);
+                        refresh_theme_packs(&app, &state);
+                        app.set_themes_status(
+                            state.text().msg_theme_removed.replace("{e}", &id).into(),
+                        );
+                    }
+                    Err(e) => app.set_themes_status(
+                        state
+                            .text()
+                            .msg_theme_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    ),
+                }
+            });
+        }
+    });
+
+    app.on_toggle_theme({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let dark = !state.ui_settings().dark_theme();
+            let _ = state.ui_settings().set_dark_theme(dark);
+            app.set_dark_theme(dark);
+            app.set_theme_combo_index(i32::from(dark));
+            apply_theme(&app, &state);
+            sync_palette(&app, &state);
+        }
+    });
+}
+
+// ------------------------------------------------------- desktop pets (§3)
+
+/// Refreshes the installed pet packs on the settings page.
+fn refresh_pets(app: &AppWindow, state: &Arc<AppState>) {
+    let selected = state.pets().selected();
+    let rows: Vec<crate::PetRow> = state
+        .pets()
+        .list()
+        .into_iter()
+        .map(|pack| {
+            let frames = ah_domain::PetState::ALL
+                .iter()
+                .filter_map(|state| pack.frames(*state).map(|f| format!("{} {}", state.key(), f.frames)))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let preview = pack
+                .preview
+                .as_ref()
+                .and_then(|path| slint::Image::load_from_path(path).ok())
+                .unwrap_or_default();
+            crate::PetRow {
+                id: pack.manifest.id.clone().into(),
+                name: pack.manifest.name.clone().into(),
+                author: pack.manifest.author.clone().into(),
+                frames: frames.into(),
+                preview,
+                selected: selected.as_deref() == Some(pack.manifest.id.as_str()),
+            }
+        })
+        .collect();
+    let count = rows.len();
+    app.set_pet_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    app.set_pet_status(
+        state
+            .text()
+            .msg_pet_count
+            .replace("{e}", &count.to_string())
+            .into(),
+    );
+}
+
+/// Pet pack page: install from a folder, switch, delete.
+fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_pets(app, state);
+
+    app.on_import_pet_folder({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else {
+                    return;
+                };
+                let result = state.pets().import_dir(&dir);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(pack) => {
+                            refresh_pets(&app, &state);
+                            app.set_pet_status(
+                                state
+                                    .text()
+                                    .msg_pet_imported
+                                    .replace("{e}", &pack.manifest.name)
+                                    .into(),
+                            );
+                        }
+                        Err(e) => app.set_pet_status(
+                            state
+                                .text()
+                                .msg_pet_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_use_pet({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let id = id.to_string();
+            let result = state.pets().select(&id);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                if let Err(e) = result {
+                    app.set_pet_status(
+                        state
+                            .text()
+                            .msg_pet_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                    return;
+                }
+                refresh_pets(&app, &state);
+            });
+        }
+    });
+
+    app.on_remove_pet({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let id = id.to_string();
+            let result = state.pets().remove(&id);
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else { return };
+                match result {
+                    Ok(()) => {
+                        refresh_pets(&app, &state);
+                        app.set_pet_status(
+                            state.text().msg_pet_removed.replace("{e}", &id).into(),
+                        );
+                    }
+                    Err(e) => app.set_pet_status(
+                        state
+                            .text()
+                            .msg_pet_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    ),
+                }
+            });
+        }
+    });
+}
+
+/// Wires the realtime-voice settings form. Everything except the API key
+/// lives in `settings.toml`; the key goes to the OS keyring (never to disk),
+/// matching the provider-key rule in ADR-0003.
 fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
     let store = Arc::clone(state.ui_settings());
     app.set_voice_enabled(store.voice_enabled());
@@ -3286,7 +4095,28 @@ fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
     app.set_voice_model_value(store.voice_model().into());
     app.set_voice_timbre_value(store.voice_timbre().into());
     app.set_voice_protocol_value(store.voice_protocol().into());
-    app.set_voice_api_key_value(store.voice_api_key().into());
+
+    // Keyring access can block: load the masked key off the UI thread, and
+    // migrate a plaintext key left behind by older builds on the way.
+    {
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        std::thread::spawn(move || {
+            let legacy = state.ui_settings().voice_api_key();
+            if !legacy.trim().is_empty() {
+                let _ = state.set_voice_api_key(&legacy);
+                let _ = state.ui_settings().set_voice_api_key("");
+                tracing::info!("migrated the realtime-voice key from settings.toml to the keyring");
+            }
+            let key = state.voice_api_key().unwrap_or_default();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = weak.upgrade() {
+                    app.set_voice_api_key_value(key.into());
+                }
+            });
+        });
+    }
+
     app.on_save_voice({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3301,61 +4131,101 @@ fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
             let protocol = app.get_voice_protocol_value().to_string();
             let api_key = app.get_voice_api_key_value().to_string();
             let state = Arc::clone(&state);
+            let weak = weak.clone();
             std::thread::spawn(move || {
-                let store = state.ui_settings().clone();
-                let _ = store.set_voice_enabled(enabled);
-                let _ = store.set_voice_service(&service);
-                let _ = store.set_voice_account(&account);
-                let _ = store.set_voice_base_url(&base_url);
-                let _ = store.set_voice_model(&model);
-                let _ = store.set_voice_timbre(&timbre);
-                let _ = store.set_voice_protocol(&protocol);
-                let _ = store.set_voice_api_key(&api_key);
-                let _ = state.ui_settings().set_voice_enabled(enabled);
+                let store = Arc::clone(state.ui_settings());
+                let result = (|| -> Result<(), String> {
+                    store
+                        .set_voice_enabled(enabled)
+                        .map_err(|e| e.to_string())?;
+                    store
+                        .set_voice_service(&service)
+                        .map_err(|e| e.to_string())?;
+                    store
+                        .set_voice_account(&account)
+                        .map_err(|e| e.to_string())?;
+                    store
+                        .set_voice_base_url(&base_url)
+                        .map_err(|e| e.to_string())?;
+                    store.set_voice_model(&model).map_err(|e| e.to_string())?;
+                    store.set_voice_timbre(&timbre).map_err(|e| e.to_string())?;
+                    store
+                        .set_voice_protocol(&protocol)
+                        .map_err(|e| e.to_string())?;
+                    state.set_voice_api_key(&api_key)
+                })();
+                let status = match result {
+                    Ok(()) => format!("{} · {}", state.text().msg_saved, now_hhmmss()),
+                    Err(e) => state.text().msg_save_failed.replace("{e}", &e),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.set_voice_status(status.into());
+                    }
+                });
             });
-            app.set_voice_status(format!("已保存 · {}", now_hhmmss()).into());
         }
     });
 }
 
 /// Wires the global/project AGENTS.md instruction editor.
+///
+/// File IO runs on worker threads and writes are atomic (`FileStore`), so a
+/// crash mid-save can never truncate the instruction file.
 fn wire_instructions(app: &AppWindow, state: &Arc<AppState>) {
+    let instructions_path = |app: &AppWindow, state: &AppState| {
+        if app.get_instructions_global() {
+            state.config_dir.join("AGENTS.md")
+        } else {
+            state.project_dir().join("AGENTS.md")
+        }
+    };
+
     let load: std::rc::Rc<dyn Fn()> = std::rc::Rc::new({
         let state = Arc::clone(state);
         let weak = app.as_weak();
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let global = app.get_instructions_global();
-            let path = if global {
-                state.config_dir.join("AGENTS.md")
-            } else {
-                state.project_dir().join("AGENTS.md")
-            };
+            let path = instructions_path(&app, &state);
             app.set_instructions_path(path.display().to_string().into());
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            app.set_instructions_text(text.into());
             app.set_instructions_status("".into());
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let text = state.read_any_text(&path).unwrap_or_default();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.set_instructions_text(text.into());
+                    }
+                });
+            });
         }
     });
     let load2 = std::rc::Rc::clone(&load);
     app.on_load_instructions(move || load2());
     load();
+
     app.on_save_instructions({
         let state = Arc::clone(state);
         let weak = app.as_weak();
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let global = app.get_instructions_global();
+            let path = instructions_path(&app, &state);
             let text = app.get_instructions_text().to_string();
-            let path = if global {
-                state.config_dir.join("AGENTS.md")
-            } else {
-                state.project_dir().join("AGENTS.md")
-            };
-            match std::fs::write(&path, text) {
-                Ok(()) => app.set_instructions_status(format!("已保存 · {}", now_hhmmss()).into()),
-                Err(e) => app.set_instructions_status(format!("保存失败: {e}").into()),
-            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.write_any_text(&path, &text);
+                let status = match result {
+                    Ok(()) => format!("{} · {}", state.text().msg_saved, now_hhmmss()),
+                    Err(e) => state.text().msg_save_failed.replace("{e}", &e),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.set_instructions_status(status.into());
+                    }
+                });
+            });
         }
     });
     app.on_open_market({
@@ -3367,12 +4237,28 @@ fn wire_instructions(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// Opens `dir` in the platform file manager (`open` / `explorer` /
+/// `xdg-open`). Works on Windows, Linux and macOS, including arm builds.
+fn open_in_file_manager(dir: &std::path::Path) -> std::io::Result<()> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+}
+
 fn now_hhmmss() -> String {
     let now = now_epoch_secs();
     let secs = now % 60;
     let mins = (now / 60) % 60;
-    let hours = (now / 3600 + 8) % 24; // UTC+8 display
-    format!("{hours:02}:{mins:02}:{secs:02}")
+    let hours = (now / 3600) % 24;
+    format!("{hours:02}:{mins:02}:{secs:02} UTC")
 }
 
 fn now_epoch_secs() -> u64 {
@@ -3397,10 +4283,17 @@ fn wire_overview(app: &AppWindow, state: &Arc<AppState>) {
         let weak = app.as_weak();
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let _ = state.kernel().detect_all();
-            refresh_kernels(&app, &state);
-            refresh_providers(&app, &state);
-            sync_overview(&app, &state);
+            let state = Arc::clone(&state);
+            let weak = app.as_weak();
+            std::thread::spawn(move || {
+                state.refresh_detections();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    refresh_kernels(&app, &state);
+                    refresh_providers(&app, &state);
+                    sync_overview(&app, &state);
+                });
+            });
         }
     });
     app.on_open_config_dir({
@@ -3408,12 +4301,8 @@ fn wire_overview(app: &AppWindow, state: &Arc<AppState>) {
         move || {
             let dir = state.config_dir.clone();
             std::thread::spawn(move || {
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("open").arg(dir).spawn();
-                #[cfg(all(unix, not(target_os = "macos")))]
-                let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-                #[cfg(not(unix))]
-                let _ = dir;
+                // Same per-platform opener the log-dir button uses.
+                let _ = open_in_file_manager(&dir);
             });
         }
     });
@@ -3422,11 +4311,7 @@ fn wire_overview(app: &AppWindow, state: &Arc<AppState>) {
 /// Fills the settings overview facts from kernel detection and catalog state.
 fn sync_overview(app: &AppWindow, state: &AppState) {
     let kernel = state.current_kernel();
-    let detection = state
-        .kernel()
-        .detect_all()
-        .into_iter()
-        .find(|d| d.id == kernel);
+    let detection = state.detections().into_iter().find(|d| d.id == kernel);
     app.set_ov_cli_path_value(
         detection
             .and_then(|d| d.executable)
@@ -3436,7 +4321,10 @@ fn sync_overview(app: &AppWindow, state: &AppState) {
     let platform = format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH);
     app.set_ov_platform_value(platform.into());
     let providers = state.provider_rows(&kernel);
-    let configured = providers.iter().filter(|p| p.6 != "未配置密钥").count();
+    let configured = providers
+        .iter()
+        .filter(|p| p.6 != crate::state::KeySource::Missing)
+        .count();
     app.set_ov_providers(format!("{configured} / {}", providers.len()).into());
     let models = state.model_catalog();
     app.set_ov_models_count(format!("{} / {}", models.len(), models.len()).into());
@@ -3698,8 +4586,12 @@ fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
 
 /// Summarizes run costs for the 用量与额度 tab.
 fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
-    let records = state.runs().recent(50);
-    let total: f64 = records.iter().filter_map(|r| r.cost_usd).sum();
+    let records = state.console_facts().records;
+    let total: f64 = records
+        .iter()
+        .filter_map(|r| r.cost_usd)
+        .sum::<f64>()
+        .max(0.0);
     let budget = state.budget_usd();
     app.set_usage_summary(
         format!(
@@ -3708,12 +4600,12 @@ fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
         )
         .into(),
     );
+    let texts = state.text();
     let rows: Vec<RunRow> = records
         .iter()
-        .rev()
         .map(|r| RunRow {
             started: humantime_millis(r.started_at).into(),
-            status: r.status_label().into(),
+            status: status_text(&texts, r.status).into(),
             detail: format!(
                 "{} · ${:.4}",
                 r.cwd.rsplit('/').next().unwrap_or("-"),

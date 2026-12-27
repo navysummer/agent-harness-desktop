@@ -1,6 +1,9 @@
 # agent-harness-desktop
 
-跨平台跨架构的智能体驾驶舱桌面应用（Windows / Linux / macOS × x86 / x86_64 / arm64 / arm32），Rust + Slint 原生实现。
+跨平台跨架构的智能体驾驶舱桌面应用（Windows / Linux / macOS × x86 / x86_64 / arm32 / arm64，共 12 组合，其中 9 个可构建），Rust + Slint 原生实现。
+
+- **配置目录**：`~/.agent-harness-desktop/`（TOML：`settings.toml` / `prompts.toml` / `providers/<kernel>.toml` / `checkpoints/index.toml`；运行日志 `runs.jsonl`）
+- **界面与主题规范**：[docs/ui-spec.md](docs/ui-spec.md)（主题令牌、桌宠包格式、与 pi-harness 的交互一致性、平台矩阵）
 
 - **UI 与功能形态**：驾驶舱式布局——工作区、会话、文件、Git、运行历史、控制台
 - **供应商配置管理**参考 [cc-switch](https://github.com/farion1231/cc-switch)（预设模板、一键切换、写入内核原生配置文件）
@@ -8,6 +11,7 @@
 
 ## 文档
 
+- [UI / 主题 / 桌宠开发规范](docs/ui-spec.md)
 - [需求梳理与开发计划](docs/requirements-and-plan.md)
 - [架构规范与 ADR](docs/architecture.md)
 

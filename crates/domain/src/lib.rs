@@ -7,9 +7,11 @@ pub mod fs;
 pub mod git;
 pub mod kernel;
 pub mod mcp;
+pub mod pet;
 pub mod prompt;
 pub mod provider;
 pub mod run;
+pub mod theme;
 
 pub use agent_def::{AgentDef, parse_agent_markdown};
 pub use checkpoint::{Checkpoint, checkpoint_label};
@@ -19,7 +21,9 @@ pub use git::{CommitInfo, GitChange};
 pub use kernel::{
     FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, SessionSummary,
 };
-pub use mcp::McpServer;
+pub use mcp::{McpScope, McpServer, ScannedMcp};
+pub use pet::{PetFrames, PetManifest, PetPack, PetState, PetWindow, png_size, validate_manifest, validate_sheet};
 pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderProfile};
-pub use run::{RunRecord, RunStatus, ToolSpan};
+pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};
+pub use theme::{ThemeAccent, ThemeColors, ThemeFonts, ThemeMode, ThemeModes, ThemeRadius, ThemeSpec, is_hex_color, validate_theme};

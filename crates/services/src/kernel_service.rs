@@ -75,6 +75,21 @@ impl KernelService {
         })
     }
 
+    /// Runs reconstructed from the kernel's session logs for `cwd`.
+    #[must_use]
+    pub fn session_runs(
+        &self,
+        kernel: &KernelId,
+        cwd: &std::path::Path,
+    ) -> Vec<ah_domain::RunRecord> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .and_then(|adapter| adapter.session_runs(cwd).ok())
+            .unwrap_or_default()
+    }
+
     #[must_use]
     pub fn detect_all(&self) -> Vec<KernelDetection> {
         self.registry
@@ -318,6 +333,85 @@ impl KernelService {
             .get(kernel)
             .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
             .remove_mcp_server(name)
+    }
+
+    /// Whether the kernel exposes an app-managed MCP configuration.
+    #[must_use]
+    pub fn supports_mcp(&self, kernel: &KernelId) -> bool {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .is_some_and(|adapter| adapter.supports_mcp())
+    }
+
+    /// MCP servers in one scope: `None` = kernel global, `Some(dir)` =
+    /// that project's own config dir.
+    pub fn mcp_servers_scoped(
+        &self,
+        kernel: &KernelId,
+        project_dir: Option<&std::path::Path>,
+    ) -> Result<Vec<ah_domain::McpServer>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .mcp_servers_scoped(project_dir)
+    }
+
+    /// Adds or replaces one MCP server in the given scope.
+    pub fn add_mcp_server_scoped(
+        &self,
+        kernel: &KernelId,
+        project_dir: Option<&std::path::Path>,
+        server: &ah_domain::McpServer,
+    ) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .add_mcp_server_scoped(project_dir, server)
+    }
+
+    /// Removes one MCP server from the given scope.
+    pub fn remove_mcp_server_scoped(
+        &self,
+        kernel: &KernelId,
+        project_dir: Option<&std::path::Path>,
+        name: &str,
+    ) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .remove_mcp_server_scoped(project_dir, name)
+    }
+
+    /// File the given scope's MCP servers persist in.
+    pub fn mcp_config_path(
+        &self,
+        kernel: &KernelId,
+        project_dir: Option<&std::path::Path>,
+    ) -> Result<std::path::PathBuf> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .mcp_config_path(project_dir)
+    }
+
+    /// MCP servers other tools configured on this machine.
+    pub fn scan_external_mcp(&self, kernel: &KernelId) -> Result<Vec<ah_domain::ScannedMcp>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .scan_external_mcp()
     }
 
     /// Subagent definitions the kernel loads (P1.5 "Skills 管理").

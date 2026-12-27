@@ -15,8 +15,8 @@ use ah_infra::{
 };
 use ah_kernel_pi::PiKernelAdapter;
 use ah_services::{
-    CheckpointService, FileService, GitService, KernelRegistry, KernelService, PromptService,
-    ProviderService, RunService,
+    CheckpointService, FileService, GitService, KernelRegistry, KernelService, PetService,
+    PromptService, ProviderService, RunService,
 };
 use state::AppState;
 
@@ -50,10 +50,15 @@ fn main() {
         secrets.clone(),
     ));
     let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
-    let kernel_service = Arc::new(KernelService::new(registry, providers, secrets, probe));
+    let kernel_service = Arc::new(KernelService::new(
+        registry,
+        providers,
+        Arc::clone(&secrets),
+        probe,
+    ));
 
     let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
-        ah_infra::JsonSettingsStore::new(config_root().join("settings.json")),
+        ah_infra::TomlSettingsStore::new(config_root().join("settings.toml")),
     );
     // Remember the last opened project (plan §2.1 item 10); AH_PROJECT_DIR
     // still wins so tests and scripted runs stay deterministic.
@@ -72,11 +77,22 @@ fn main() {
     ));
     let git = Arc::new(GitService::new(Arc::new(GitCli::new())));
     let prompts = Arc::new(PromptService::new(Arc::new(
-        ah_infra::JsonPromptStore::new(config_root().join("prompts.json")),
+        ah_infra::TomlPromptStore::new(config_root().join("prompts.toml")),
     )));
     let checkpoints = Arc::new(CheckpointService::new(Arc::new(
-        ah_infra::JsonCheckpointStore::new(config_root().join("checkpoints")),
+        ah_infra::TomlCheckpointStore::new(config_root().join("checkpoints")),
     )));
+    let theme_store = Arc::new(ah_infra::FsThemeStore::new(config_root().join("themes")));
+    theme_store.ensure_builtins();
+    let themes = Arc::new(ah_services::ThemeService::new(
+        theme_store,
+        Arc::clone(&settings_store),
+        ah_infra::builtin_theme(),
+    ));
+    let pets = Arc::new(PetService::new(
+        Arc::new(ah_infra::FsPetStore::new(config_root().join("pets"))),
+        Arc::clone(&settings_store),
+    ));
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
@@ -89,7 +105,12 @@ fn main() {
             runs,
             prompts,
             checkpoints,
+            pets,
+            themes,
             settings: settings_store,
+            secrets: secrets.clone(),
+            text_files: Arc::new(LocalFileStore::new()),
+            log_dir: ah_infra::logging::log_dir(&config_root()),
             config_dir: config_root(),
         },
         default_kernel,
@@ -107,21 +128,67 @@ fn project_dir() -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("AH_PROJECT_DIR") {
         return std::path::PathBuf::from(dir);
     }
-    std::env::var_os("HOME").map_or_else(|| std::path::PathBuf::from("."), std::path::PathBuf::from)
+    ah_infra::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
-/// Default config root follows the XDG-ish convention per platform; refined
-/// in M2 together with project/workspace settings.
+/// Default config root: `~/.agent-harness-desktop` (TOML config files,
+/// checkpoints, logs, run journal). `AH_CONFIG_DIR` overrides it for tests
+/// and scripted runs.
 fn config_root() -> std::path::PathBuf {
     std::env::var_os("AH_CONFIG_DIR").map_or_else(
         || {
-            std::env::var_os("HOME").map_or_else(
-                || std::path::PathBuf::from(".agent-harness"),
-                |h| std::path::PathBuf::from(h).join(".agent-harness"),
-            )
+            let home = ah_infra::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+            let root = home.join(".agent-harness-desktop");
+            migrate_legacy_root(&home, &root);
+            root
         },
         std::path::PathBuf::from,
     )
+}
+
+/// Copies a pre-TOML `~/.agent-harness` config tree into the new
+/// `.agent-harness-desktop` root on first run, so settings, prompts and
+/// checkpoints survive the move. The old directory is left untouched.
+fn migrate_legacy_root(home: &std::path::Path, root: &std::path::Path) {
+    let legacy = home.join(".agent-harness");
+    if root.exists() || !legacy.is_dir() {
+        return;
+    }
+    if std::fs::create_dir_all(root).is_err() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&legacy) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let Some(name) = from.file_name() else {
+            continue;
+        };
+        let to = root.join(name);
+        if from.is_dir() {
+            let _ = copy_dir(&from, &to);
+        } else {
+            let _ = std::fs::copy(&from, &to);
+        }
+    }
+    tracing::info!(from = %legacy.display(), to = %root.display(), "migrated legacy config root");
+}
+
+/// Recursively copies a directory (best effort; failures are logged by the
+/// caller's return value being ignored).
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 // The memory secret store stays the test/dev seam (see infra docs); the

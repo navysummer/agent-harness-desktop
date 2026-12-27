@@ -1,11 +1,11 @@
-//! JSON-file-backed UI settings (settings.json under the config root).
+//! TOML-file-backed UI settings (`settings.toml` under the config root).
 
 use std::path::PathBuf;
 
 use ah_domain::Result;
 use ah_ports::UiSettingsStore;
 
-use crate::fs_util::{atomic_write_with_backup, read_optional};
+use crate::fs_util::{read_legacy_json, read_toml, write_toml_atomic};
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[allow(clippy::struct_excessive_bools)] // appearance toggles are flat by design
@@ -38,11 +38,11 @@ struct Settings {
     glow_app: bool,
     #[serde(default)]
     glow_screen: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     glow_input: bool,
     #[serde(default)]
     assistant_name: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     dark_theme: bool,
     #[serde(default)]
     voice_enabled: bool,
@@ -62,6 +62,10 @@ struct Settings {
     voice_api_key: String,
     #[serde(default)]
     shortcuts_config: String,
+    #[serde(default)]
+    pet_pack: String,
+    #[serde(default)]
+    theme_pack: String,
 }
 
 fn default_voice_service() -> String {
@@ -97,9 +101,9 @@ impl Default for Settings {
             app_icon: 0,
             glow_app: false,
             glow_screen: false,
-            glow_input: true,
+            glow_input: false,
             assistant_name: String::new(),
-            dark_theme: true,
+            dark_theme: false,
             voice_enabled: false,
             voice_service: default_voice_service(),
             voice_account: String::new(),
@@ -109,37 +113,37 @@ impl Default for Settings {
             voice_protocol: default_voice_protocol(),
             voice_api_key: String::new(),
             shortcuts_config: String::new(),
+            pet_pack: String::new(),
+            theme_pack: String::new(),
         }
     }
 }
 
-pub struct JsonSettingsStore {
+pub struct TomlSettingsStore {
     path: PathBuf,
 }
 
-impl JsonSettingsStore {
+impl TomlSettingsStore {
     #[must_use]
     pub fn new(path: PathBuf) -> Self {
         Self { path }
     }
 
+    /// Loads `settings.toml`, falling back to a legacy `settings.json`.
     fn read(&self) -> Settings {
-        read_optional(&self.path)
-            .ok()
-            .flatten()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        if let Ok(Some(settings)) = read_toml(&self.path) {
+            return settings;
+        }
+        read_legacy_json(&self.path).unwrap_or_default()
     }
 
     fn write(&self, settings: &Settings) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(settings)
-            .map_err(|e| ah_domain::Error::Storage(e.to_string()))?;
-        atomic_write_with_backup(&self.path, &bytes)
+        write_toml_atomic(&self.path, settings)
             .map_err(|e| ah_domain::Error::Storage(e.to_string()))
     }
 }
 
-impl UiSettingsStore for JsonSettingsStore {
+impl UiSettingsStore for TomlSettingsStore {
     fn language(&self) -> String {
         // Empty means "follow system"; consumers resolve it.
         self.read().language
@@ -404,6 +408,26 @@ impl UiSettingsStore for JsonSettingsStore {
         self.write(&settings)
     }
 
+    fn theme_pack(&self) -> String {
+        self.read().theme_pack
+    }
+
+    fn set_theme_pack(&self, id: &str) -> Result<()> {
+        let mut settings = self.read();
+        id.trim().to_owned().clone_into(&mut settings.theme_pack);
+        self.write(&settings)
+    }
+
+    fn pet_pack(&self) -> String {
+        self.read().pet_pack
+    }
+
+    fn set_pet_pack(&self, id: &str) -> Result<()> {
+        let mut settings = self.read();
+        id.trim().to_owned().clone_into(&mut settings.pet_pack);
+        self.write(&settings)
+    }
+
     fn shortcuts_config(&self) -> String {
         self.read().shortcuts_config
     }
@@ -419,14 +443,14 @@ impl UiSettingsStore for JsonSettingsStore {
 fn language_round_trips() {
     let dir = std::env::temp_dir().join(format!("ah-settings-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let store = JsonSettingsStore::new(dir.join("settings.json"));
+    let store = TomlSettingsStore::new(dir.join("settings.toml"));
     assert_eq!(store.language(), ""); // empty = follow system
     store.set_language("en").unwrap();
     assert_eq!(store.language(), "en");
     assert_eq!(store.tools_allowlist(), "");
     store.set_tools_allowlist("read,edit").unwrap();
     assert_eq!(store.tools_allowlist(), "read,edit");
-    assert!(store.dark_theme());
+    assert!(!store.dark_theme(), "light theme is the default");
     store.set_dark_theme(false).unwrap();
     assert!(!store.dark_theme());
     store.set_my_name("我").unwrap();

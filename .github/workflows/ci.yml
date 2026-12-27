@@ -22,11 +22,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # 平台 × 架构矩阵（docs/ui-spec.md §0.3）：
+        #   Linux   x86 / x86_64 / arm32 / arm64   全部可构建
+        #   Windows x86 / x86_64 / arm64           可构建（arm32 无稳定 target）
+        #   macOS           x86_64 / arm64         可构建（32 位 macOS 已无运行时）
         include:
           - { os: macos-latest, target: x86_64-apple-darwin, cross: false }
           - { os: macos-latest, target: aarch64-apple-darwin, cross: false }
+          - { os: windows-latest, target: i686-pc-windows-msvc, cross: false }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, cross: false }
           - { os: windows-latest, target: aarch64-pc-windows-msvc, cross: false }
+          - { os: ubuntu-latest, target: i686-unknown-linux-gnu, cross: true }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, cross: false }
           - { os: ubuntu-latest, target: aarch64-unknown-linux-gnu, cross: true }
           - { os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, cross: true }

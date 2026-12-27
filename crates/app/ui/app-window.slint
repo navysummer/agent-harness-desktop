@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 export { Theme }
-import { Button, ListView, LineEdit, ComboBox, Switch, Palette } from "std-widgets.slint";
+import { Button, ListView, LineEdit, TextEdit, ComboBox, Switch, Palette } from "std-widgets.slint";
 export { Palette }
 
 export global Texts {
@@ -20,6 +20,16 @@ export global Texts {
     in-out property <string> pet-packs: "宠物包";
     in-out property <string> pet-import-zip: "导入 ZIP…";
     in-out property <string> pet-import-folder: "导入文件夹…";
+    in-out property <string> pet-empty: "还没有安装桌宠资源包。资源包是一个包含 pet.toml 与 sheet.png 的文件夹。";
+    in-out property <string> pet-use: "使用";
+    in-out property <string> pet-remove: "删除";
+    in-out property <string> pet-hint: "资源包规范见 docs/ui-spec.md §3：只允许图片与清单，导入后立即生效。";
+    in-out property <string> pet-frames: "动画";
+    in-out property <string> theme-use: "使用";
+    in-out property <string> theme-remove: "删除";
+    in-out property <string> theme-import-folder: "导入主题文件夹…";
+    in-out property <string> theme-empty: "还没有安装主题包，内置主题仍在生效。";
+    in-out property <string> theme-hint: "主题包是纯数据的 theme.toml（见 docs/ui-spec.md §2），只允许改令牌，不允许写组件。";
     in-out property <string> market-sub: "从资源清单安装主题与桌面宠物";
     in-out property <string> market-tab-themes: "主题";
     in-out property <string> market-tab-installed: "已安装";
@@ -147,6 +157,7 @@ export global Texts {
     in-out property <string> btn-send: "发送";
     in-out property <string> btn-up: "上级";
     in-out property <string> btn-save: "保存";
+    in-out property <string> btn-cancel: "取消";
     in-out property <string> btn-refresh: "刷新";
     in-out property <string> btn-stage-all: "全部暂存";
     in-out property <string> btn-commit: "提交";
@@ -162,8 +173,10 @@ export global Texts {
     in-out property <string> kernel-hint: "默认 pi；点击“启用”切换当前内核";
     in-out property <string> ph-commit: "提交信息";
     in-out property <string> ph-name: "名称";
+    in-out property <string> ph-url: "API 基础地址（https://…）";
     in-out property <string> ph-model: "模型";
     in-out property <string> ph-key: "API Key（存入钥匙串）";
+    in-out property <string> msg-provider-editing: "正在编辑该提供商，保存将覆盖原有配置";
     in-out property <string> ph-prompt-idle: "输入消息，回车发送";
     in-out property <string> ph-prompt-running: "运行中…（点击中断停止）";
     in-out property <string> status-not-started: "未启动";
@@ -176,6 +189,23 @@ export global Texts {
     in-out property <string> ph-mcp-name: "名称";
     in-out property <string> ph-mcp-target: "命令或 URL";
     in-out property <string> btn-add: "添加";
+    in-out property <string> mcp-sub: "为智能体连接工具和数据来源。";
+    in-out property <string> mcp-tab-all: "全部";
+    in-out property <string> mcp-tab-global: "全局";
+    in-out property <string> mcp-tab-project: "项目";
+    in-out property <string> btn-mcp-scan: "从其他工具扫描";
+    in-out property <string> btn-mcp-market: "市场";
+    in-out property <string> btn-mcp-choose-project: "选择项目";
+    in-out property <string> ph-mcp-search: "搜索...";
+    in-out property <string> btn-mcp-add: "添加 MCP 服务器";
+    in-out property <string> btn-mcp-reload: "重新加载";
+    in-out property <string> mcp-empty: "此作用范围内还没有 MCP 服务器。";
+    in-out property <string> mcp-footer: "更改对新会话生效。请新建会话以使用更新后的工具和指令。";
+    in-out property <string> mcp-scan-hint: "扫描常用工具的配置文件，逐项预览并导入。";
+    in-out property <string> mcp-scan-empty: "未在其他工具中发现 MCP 服务器。";
+    in-out property <string> btn-close: "关闭";
+    in-out property <string> msg-mcp-imported: "已导入 {e}";
+    in-out property <string> msg-mcp-unsupported: "当前内核不支持 MCP 配置管理，请切换到 Pi 内核";
     in-out property <string> nav-prompts: "提示词";
     in-out property <string> page-prompts: "提示词";
     in-out property <string> ph-prompt-name: "模板名称";
@@ -305,7 +335,31 @@ export struct PromptRow {
     index: int,
 }
 
+export struct ThemeRow {
+    id: string,
+    name: string,
+    author: string,
+    description: string,
+    selected: bool,
+}
+
+export struct PetRow {
+    id: string,
+    name: string,
+    author: string,
+    frames: string,
+    preview: image,
+    selected: bool,
+}
+
 export struct McpRow {
+    name: string,
+    transport: string,
+    scope: string,
+}
+
+export struct ScannedRow {
+    source: string,
     name: string,
     transport: string,
 }
@@ -374,61 +428,49 @@ component SettingsNavItem inherits Rectangle {
     }
 }
 
+// Icon-only rail item, matching pi-harness: the label lives in a tooltip
+// (docs/ui-spec.md §1.1).
 component RailItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <bool> active;
     callback clicked;
 
-    width: 56px;
-    height: 50px;
-    border-radius: 12px;
+    width: 44px;
+    height: 40px;
+    border-radius: Theme.radius-lg;
     background: active ? Theme.nav-active : transparent;
     animate background { duration: 120ms; }
 
     VerticalLayout {
-        padding-top: 7px;
-        padding-bottom: 5px;
         alignment: center;
-        spacing: 1px;
-
-        Rectangle {
-            width: 20px;
-            height: 20px;
-            clip: false;
-            Path {
-                width: 20px;
-                height: 20px;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                stroke: root.active ? Theme.accent : Theme.text-dim;
-                stroke-width: 1.7px;
-                fill: transparent;
-                commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
-                    : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
-                    : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
-                    : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
-                    : root.icon == "models" ? "M7 7 h10 v10 h-10 z M9 4 v3 M15 4 v3 M9 17 v3 M15 17 v3 M4 9 h3 M4 15 h3 M17 9 h3 M17 15 h3"
-                    : root.icon == "console" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
-                    : root.icon == "prompts" ? "M6 4 h9 l3 3 v13 h-12 z M9 9 h6 M9 12.5 h6 M9 16 h4 M15 4 v3 h3"
-                    : root.icon == "agents" ? "M7 9 h10 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 h-10 a1 1 0 0 1 -1 -1 v-6 a1 1 0 0 1 1 -1 z M12 5 v3 M9.5 13 h0.01 M14.5 13 h0.01 M4 12 h2 M18 12 h2"
-                    : root.icon == "theme" ? (Theme.dark ? "M20 14.5 a8.5 8.5 0 1 1 -10.5 -10.5 a7 7 0 0 0 10.5 10.5 z" : "M12 6.5 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 3 v1.5 M12 18 v3 M4.5 6.5 l1.5 1.5 M18 18 l1.5 1.5 M3 12 h1.5 M19.5 12 h1.5 M4.5 17.5 l1.5 -1.5 M18 6 l1.5 -1.5")
-                    : "M5 8 h11 M19 8 h0.01 M5 16 h3 M11 16 h8 M14 5.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M8.5 16 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0";
-            }
-        }
-        Text {
-            text: root.label;
-            font-size: 10px;
-            color: root.active ? Theme.accent : Theme.text-dim;
-            horizontal-alignment: center;
-            overflow: elide;
-            width: 54px;
+        Path {
+            width: 22px;
+            height: 22px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: root.active ? Theme.accent : Theme.text-dim;
+            stroke-width: 1.7px;
+            fill: transparent;
+            commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
+                : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
+                : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
+                : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
+                : root.icon == "models" ? "M7 7 h10 v10 h-10 z M9 4 v3 M15 4 v3 M9 17 v3 M15 17 v3 M4 9 h3 M4 15 h3 M17 9 h3 M17 15 h3"
+                : root.icon == "console" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
+                : root.icon == "prompts" ? "M6 4 h9 l3 3 v13 h-12 z M9 9 h6 M9 12.5 h6 M9 16 h4 M15 4 v3 h3"
+                : root.icon == "agents" ? "M7 9 h10 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 h-10 a1 1 0 0 1 -1 -1 v-6 a1 1 0 0 1 1 -1 z M12 5 v3 M9.5 13 h0.01 M14.5 13 h0.01 M4 12 h2 M18 12 h2"
+                : root.icon == "theme" ? (Theme.dark ? "M20 14.5 a8.5 8.5 0 1 1 -10.5 -10.5 a7 7 0 0 0 10.5 10.5 z" : "M12 6.5 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 3 v1.5 M12 18 v3 M4.5 6.5 l1.5 1.5 M18 18 l1.5 1.5 M3 12 h1.5 M19.5 12 h1.5 M4.5 17.5 l1.5 -1.5 M18 6 l1.5 -1.5")
+                : "M5 8 h11 M19 8 h0.01 M5 16 h3 M11 16 h8 M14 5.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M8.5 16 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0";
         }
     }
 
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    Tooltip {
+        text: @markdown("\{" + root.label + "}");
     }
 }
 
@@ -562,6 +604,175 @@ component BudgetRing inherits Rectangle {
     }
 }
 
+component McpTab inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked;
+
+    height: 28px;
+    border-radius: 8px;
+    background: root.active ? Theme.accent : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        Text {
+            text: root.label;
+            color: root.active ? white : Theme.text-dim;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.count;
+            color: root.active ? white : Theme.text-dim;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component McpServerRow inherits Rectangle {
+    in property <string> name;
+    in property <string> transport;
+    in property <string> scope;
+    in property <bool> show-scope;
+    callback removed;
+
+    height: 42px;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.name;
+                font-size: Theme.font-small;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.transport;
+                font-size: Theme.font-small;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+        }
+        Rectangle {
+            visible: root.show-scope;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: root.scope == "global" ? Texts.mcp_tab_global : Texts.mcp_tab_project;
+                    font-size: 11px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            text: "🗑";
+            font-size: 12px;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.removed(); }
+            }
+        }
+    }
+}
+
+component McpScopeBlock inherits Rectangle {
+    in property <string> title;
+    in property <string> path;
+    in property <int> count;
+    in property <[McpRow]> rows;
+    in property <bool> show-scope;
+    callback remove-row(string, string);
+
+    height: 24px + 10px + (root.count == 0 ? 120px : root.count * 42px + 16px);
+    VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: root.title;
+                font-size: Theme.font-body;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.path;
+                font-family: Theme.mono-font;
+                font-size: Theme.font-small;
+                color: Theme.text-dim;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: Theme.panel-raised;
+                Text {
+                    text: root.count;
+                    font-size: 11px;
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            if root.count == 0: VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Text {
+                    text: "🖥";
+                    font-size: 22px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Texts.mcp_empty;
+                    font-size: Theme.font-small;
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                }
+            }
+            if root.count > 0: VerticalLayout {
+                padding: 8px;
+                for mcp in root.rows: McpServerRow {
+                    name: mcp.name;
+                    transport: mcp.transport;
+                    scope: mcp.scope;
+                    show-scope: root.show-scope;
+                    removed => { root.remove-row(mcp.name, mcp.scope); }
+                }
+            }
+        }
+    }
+}
+
 component RowButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
@@ -662,6 +873,7 @@ export component AppWindow inherits Window {
     callback add-provider();
     callback edit-provider(string);
     callback adopt-native-provider(string);
+    callback reset-provider-form();
 
     // ---- Chat workspace ----
     in-out property <[ChatBlock]> chat-blocks;
@@ -784,13 +996,45 @@ export component AppWindow inherits Window {
     callback switch-project(string);
 
     // MCP
-    in-out property <[McpRow]> mcp-rows;
+    in-out property <[McpRow]> mcp-global-rows;
+    in-out property <[McpRow]> mcp-project-rows;
     in-out property <string> mcp-name;
     in-out property <string> mcp-target;
     in-out property <string> mcp-status;
+    in-out property <string> mcp-filter: "all";
+    in-out property <string> mcp-search: "";
+    in-out property <int> mcp-global-count: 0;
+    in-out property <int> mcp-project-count: 0;
+    in-out property <string> mcp-global-path: "";
+    in-out property <string> mcp-project-path: "";
+    in-out property <string> mcp-project-label: "";
+    in-out property <bool> mcp-form-open: false;
+    in-out property <bool> mcp-scan-open: false;
+    in-out property <[ScannedRow]> mcp-scan-rows;
+    in-out property <string> mcp-scan-status: "";
+    in-out property <bool> mcp-supported: true;
     callback refresh-mcp();
     callback add-mcp();
-    callback remove-mcp(string);
+    callback remove-mcp(string, string);
+    callback choose-mcp-project();
+    callback scan-external();
+    callback import-scanned(string, string);
+
+    // Theme packs (docs/ui-spec.md §2)
+    in-out property <[ThemeRow]> theme-rows;
+    in-out property <string> themes-status: "";
+    callback use-theme(string);
+    callback import-theme-folder();
+    callback remove-theme(string);
+    /// Rail button: flip light/dark and re-apply the active pack.
+    callback toggle-theme();
+
+    // Desktop pet packs (docs/ui-spec.md §3)
+    in-out property <[PetRow]> pet-rows;
+    in-out property <string> pet-status: "";
+    callback import-pet-folder();
+    callback use-pet(string);
+    callback remove-pet(string);
 
     // Prompts
     in-out property <[PromptRow]> prompt-rows;
@@ -865,7 +1109,7 @@ export component AppWindow inherits Window {
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
     in-out property <[string]> console-tabs;
-    in-out property <int> console-tab-index: 1;
+    in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
     in-out property <string> console-stats;
     in-out property <[SessionTreeRow]> run-tree;
@@ -905,15 +1149,14 @@ export component AppWindow inherits Window {
     HorizontalLayout {
         // ---- Icon rail (cockpit style) ----
         Rectangle {
-            width: 64px;
+            width: 56px;
             background: Theme.panel;
 
             VerticalLayout {
                 padding-top: 12px;
                 padding-bottom: 12px;
-                padding-left: 4px;
-                padding-right: 4px;
                 spacing: 4px;
+                alignment: start;
 
                 RailItem { icon: "chat"; label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
                 RailItem { icon: "files"; label: Texts.nav-files; active: root.current-page == "files"; clicked => { root.current-page = "files"; } }
@@ -1245,19 +1488,8 @@ export component AppWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Theme.border; }
 
-                            // Plugins (placeholder)
-                            if root.console-tab-index == 0: VerticalLayout {
-                                padding: 12px;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-small;
-                                    vertical-alignment: center;
-                                }
-                            }
-
                             // Overview
-                            if root.console-tab-index == 1: Flickable {
+                            if root.console-tab-index == 0: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1294,7 +1526,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Runs
-                            if root.console-tab-index == 2: ListView {
+                            if root.console-tab-index == 1: ListView {
                                 vertical-stretch: 1;
                                 for run in root.run-rows: Rectangle {
                                     height: 34px;
@@ -1331,14 +1563,14 @@ export component AppWindow inherits Window {
                                         mouse-cursor: pointer;
                                         clicked => {
                                             root.show-run-detail(run.index);
-                                            root.console-tab-index = 2;
+                                            root.console-tab-index = 1;
                                         }
                                     }
                                 }
                             }
 
                             // Run detail
-                            if root.console-tab-index == 3: VerticalLayout {
+                            if root.console-tab-index == 2: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
                                 HorizontalLayout {
@@ -1365,7 +1597,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Run tree (runs grouped by project)
-                            if root.console-tab-index == 4: ListView {
+                            if root.console-tab-index == 3: ListView {
                                 vertical-stretch: 1;
                                 for entry in root.run-tree: Rectangle {
                                     height: 30px;
@@ -1385,7 +1617,7 @@ export component AppWindow inherits Window {
                                                 clicked => {
                                                     if (!entry.is-project) {
                                                         root.show-run-detail(entry.index);
-                                                        root.console-tab-index = 2;
+                                                        root.console-tab-index = 1;
                                                     }
                                                 }
                                             }
@@ -1395,7 +1627,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Run compare
-                            if root.console-tab-index == 5: VerticalLayout {
+                            if root.console-tab-index == 4: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
 
@@ -1464,7 +1696,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Waterfall
-                            if root.console-tab-index == 7: VerticalLayout {
+                            if root.console-tab-index == 6: VerticalLayout {
                                 padding: 12px;
                                 spacing: 8px;
 
@@ -1519,7 +1751,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Timeline
-                            if root.console-tab-index == 6: ListView {
+                            if root.console-tab-index == 5: ListView {
                                 vertical-stretch: 1;
                                 for item in root.timeline-rows: Rectangle {
                                     height: 30px;
@@ -1557,7 +1789,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Checkpoints
-                            if root.console-tab-index == 10: ListView {
+                            if root.console-tab-index == 9: ListView {
                                 vertical-stretch: 1;
                                 for checkpoint in root.checkpoint-rows: Rectangle {
                                     height: 34px;
@@ -1582,19 +1814,23 @@ export component AppWindow inherits Window {
                                 }
                             }
 
-                            // Context
-                            // Evals (placeholder)
-                            if root.console-tab-index == 12: VerticalLayout {
-                                padding: 12px;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-small;
-                                    vertical-alignment: center;
+                            // Evals
+                            if root.console-tab-index == 11: Flickable {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.eval-overview;
+                                        color: Theme.text;
+                                        font-size: Theme.font-body;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: top;
+                                    }
                                 }
                             }
 
-                            if root.console-tab-index == 15: Flickable {
+                            if root.console-tab-index == 14: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1610,7 +1846,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Diagnostics
-                            if root.console-tab-index == 13: Flickable {
+                            if root.console-tab-index == 12: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1626,7 +1862,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Project
-                            if root.console-tab-index == 14: Flickable {
+                            if root.console-tab-index == 13: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1642,7 +1878,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Artifacts
-                            if root.console-tab-index == 8: ListView {
+                            if root.console-tab-index == 7: ListView {
                                 vertical-stretch: 1;
                                 for artifact in root.artifact-rows: Rectangle {
                                     height: 32px;
@@ -1675,7 +1911,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Policy
-                            if root.console-tab-index == 9: Flickable {
+                            if root.console-tab-index == 8: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1691,7 +1927,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Restore (checkpoint restore view)
-                            if root.console-tab-index == 11: ListView {
+                            if root.console-tab-index == 10: ListView {
                                 vertical-stretch: 1;
                                 for checkpoint in root.checkpoint-rows: Rectangle {
                                     height: 34px;
@@ -1717,7 +1953,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Sessions
-                            if root.console-tab-index == 17: ListView {
+                            if root.console-tab-index == 16: ListView {
                                 vertical-stretch: 1;
                                 for entry in root.session-tree: Rectangle {
                                     height: 28px;
@@ -1738,7 +1974,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Tools allowlist (read-only view)
-                            if root.console-tab-index == 16: Flickable {
+                            if root.console-tab-index == 15: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1754,7 +1990,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Stats
-                            if root.console-tab-index == 18: Flickable {
+                            if root.console-tab-index == 17: Flickable {
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     padding: 12px;
@@ -1766,18 +2002,6 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         vertical-alignment: top;
                                     }
-                                }
-                            }
-
-                            // Not implemented tabs
-                            if root.console-tab-index == 7 || root.console-tab-index == 8: Rectangle {
-                                vertical-stretch: 1;
-                                Text {
-                                    text: Texts.msg-console-todo;
-                                    color: Theme.text-dim;
-                                    font-size: Theme.font-body;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
                                 }
                             }
                         }
@@ -1902,14 +2126,17 @@ export component AppWindow inherits Window {
                                     }
                                 }
 
-                                // Composer card (floating, cockpit style)
+                                // Composer card (floating, cockpit style).
+                                // `alignment: end` keeps the card and its hint
+                                // glued to the bottom of the transcript area.
                                 VerticalLayout {
                                     padding: 10px;
                                     padding-top: 4px;
                                     spacing: 4px;
+                                    alignment: end;
 
                                     Rectangle {
-                                        border-radius: 24px;
+                                        border-radius: 28px;
                                         background: Theme.panel;
                                         border-width: root.glow-input ? 2px : 1px;
                                         border-color: root.glow-input ? Theme.accent : Theme.border;
@@ -1924,11 +2151,26 @@ export component AppWindow inherits Window {
                                             padding-bottom: 10px;
                                             spacing: 8px;
 
-                                            LineEdit {
+                                            composer := TextEdit {
                                                 text <=> root.prompt-input;
                                                 placeholder-text: root.chat-running ? Texts.ph-prompt-running : Texts.ph-prompt-idle;
-                                                accepted => { root.send-prompt(); }
+                                                wrap: word-wrap;
                                                 horizontal-stretch: 1;
+                                                min-height: 46px;
+                                                key-pressed(e) => {
+                                                    if (e.text == "\n") {
+                                                        if (e.modifiers.control || e.modifiers.meta) {
+                                                            // Queues when a turn is running.
+                                                            root.send-prompt();
+                                                            return EventResult.accept;
+                                                        }
+                                                        if (!e.modifiers.shift) {
+                                                            root.send-prompt();
+                                                            return EventResult.accept;
+                                                        }
+                                                    }
+                                                    return EventResult.reject;
+                                                }
                                             }
 
                                             HorizontalLayout {
@@ -2026,11 +2268,30 @@ export component AppWindow inherits Window {
                                         }
                                     }
 
-                                    Text {
-                                        text: Texts.hint-keys;
-                                        font-size: Theme.font-small;
-                                        color: Theme.text-dim;
-                                        horizontal-alignment: center;
+                                    // Hint on the left, session tokens on the right
+                                    // (docs/ui-spec.md §1.1, aligned with pi-harness).
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: Texts.hint-keys;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: root.tokens-in;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: root.tokens-out;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
                                     }
                                 }
 
@@ -2068,18 +2329,6 @@ export component AppWindow inherits Window {
                                             mouse-cursor: pointer;
                                             clicked => { root.abort-session(); }
                                         }
-                                    }
-                                    Text {
-                                        text: root.tokens-in;
-                                        color: Theme.text-dim;
-                                        font-size: Theme.font-small;
-                                        vertical-alignment: center;
-                                    }
-                                    Text {
-                                        text: root.tokens-out;
-                                        color: Theme.text-dim;
-                                        font-size: Theme.font-small;
-                                        vertical-alignment: center;
                                     }
                                 }
                             }
@@ -2970,9 +3219,9 @@ export component AppWindow inherits Window {
                         spacing: 16px;
                         vertical-stretch: 1;
 
-                        // Settings sub navigation
+                        // Settings sub navigation (pi-harness: 184px)
                         Rectangle {
-                            width: 220px;
+                            width: 184px;
                             background: Theme.panel;
                             border-radius: Theme.radius;
                             border-width: 1px;
@@ -3086,24 +3335,42 @@ export component AppWindow inherits Window {
 
                                     // Environment info
                                     Text { text: Texts.ov-environment; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
-                                    VerticalLayout {
-                                        spacing: 0;
-                                        HorizontalLayout {
-                                            padding-top: 10px; padding-bottom: 10px;
-                                            Text { text: Texts.ov-cli-path; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
-                                            Text { text: root.ov-cli-path-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                        }
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        HorizontalLayout {
-                                            padding-top: 10px; padding-bottom: 10px;
-                                            Text { text: Texts.ov-config-dir; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
-                                            Text { text: root.ov-config-dir-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                        }
-                                        Rectangle { height: 1px; background: Theme.border; }
-                                        HorizontalLayout {
-                                            padding-top: 10px; padding-bottom: 10px;
-                                            Text { text: Texts.ov-platform; font-size: Theme.font-body; color: Theme.text-dim; width: 180px; vertical-alignment: center; }
-                                            Text { text: root.ov-platform-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+
+                                    // Field grid, same metrics as pi-harness
+                                    // (`grid minmax(245px,1fr)`, gap 12/24,
+                                    // label inline 8px) — docs/ui-spec.md §5.
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: Theme.radius-lg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        GridLayout {
+                                            padding-left: 16px;
+                                            padding-right: 16px;
+                                            padding-top: 14px;
+                                            padding-bottom: 16px;
+                                            spacing-horizontal: 24px;
+                                            spacing-vertical: 12px;
+
+                                            Row {
+                                                Text { text: Texts.ov-cli-path; font-size: Theme.font-small; color: Theme.text-dim; width: 96px; vertical-alignment: center; }
+                                                Text { text: root.ov-cli-path-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                                Text { text: Texts.ov-platform; font-size: Theme.font-small; color: Theme.text-dim; width: 96px; vertical-alignment: center; }
+                                                Text { text: root.ov-platform-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            }
+                                            Row {
+                                                Text { text: Texts.ov-config-dir; font-size: Theme.font-small; color: Theme.text-dim; width: 96px; vertical-alignment: center; }
+                                                Text { text: root.ov-config-dir-value; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                                Text { text: Texts.ov-providers-label; font-size: Theme.font-small; color: Theme.text-dim; width: 96px; vertical-alignment: center; }
+                                                Text { text: root.ov-providers; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            }
+                                            Row {
+                                                Text { text: Texts.ov-models-label; font-size: Theme.font-small; color: Theme.text-dim; width: 96px; vertical-alignment: center; }
+                                                Text { text: root.ov-models-count; font-family: Theme.mono-font; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                                Text { text: ""; }
+                                                Text { text: ""; }
+                                            }
                                         }
                                     }
 
@@ -3518,9 +3785,67 @@ export component AppWindow inherits Window {
                                     Text { text: Texts.nav-themes; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.themes-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
+                                    // Mode: 柔和浅色 / 墨色深色 (docs/ui-spec.md §2.1)
                                     Rectangle {
                                         background: Theme.panel-raised;
-                                        border-radius: 12px;
+                                        border-radius: Theme.radius-lg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 12px;
+
+                                            Text { text: Texts.label-theme; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                            HorizontalLayout {
+                                                spacing: 12px;
+                                                for mode in [
+                                                    { label: Texts.theme-soft-light, dark: false },
+                                                    { label: Texts.theme-dark, dark: true },
+                                                ]: Rectangle {
+                                                    height: 64px;
+                                                    horizontal-stretch: 1;
+                                                    border-radius: Theme.radius-lg;
+                                                    background: mode.dark == Theme.dark ? Theme.accent-soft : Theme.panel;
+                                                    border-width: mode.dark == Theme.dark ? 2px : 1px;
+                                                    border-color: mode.dark == Theme.dark ? Theme.accent : Theme.border;
+                                                    HorizontalLayout {
+                                                        padding-left: 14px;
+                                                        padding-right: 14px;
+                                                        spacing: 10px;
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            Rectangle {
+                                                                width: 30px; height: 30px;
+                                                                border-radius: 15px;
+                                                                background: mode.dark ? #2e2a22 : #f3ede1;
+                                                                border-width: 1px;
+                                                                border-color: Theme.border;
+                                                            }
+                                                        }
+                                                        Text {
+                                                            text: mode.label;
+                                                            font-size: Theme.font-body;
+                                                            color: Theme.text;
+                                                            vertical-alignment: center;
+                                                            horizontal-stretch: 1;
+                                                        }
+                                                    }
+                                                    TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.set-dark-theme(mode.dark); }
+                                                    }
+                                                }
+                                            }
+                                            Text { text: Texts.themes-hint; font-size: Theme.font-small; color: Theme.text-dim; }
+                                        }
+                                    }
+
+                                    // Accent palette: swatches come from the theme
+                                    // tokens, never hardcoded (docs/ui-spec.md §2.2).
+                                    Rectangle {
+                                        background: Theme.panel-raised;
+                                        border-radius: Theme.radius-lg;
                                         border-width: 1px;
                                         border-color: Theme.border;
 
@@ -3531,17 +3856,11 @@ export component AppWindow inherits Window {
                                             Text { text: Texts.label-accent; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
                                             HorizontalLayout {
                                                 spacing: 12px;
-                                                for swatch[i] in [
-                                                    { color: #7a5570, soft: #f0e5ee },
-                                                    { color: #3b6ea5, soft: #e2ecf7 },
-                                                    { color: #3f7d5a, soft: #e2f1e8 },
-                                                    { color: #b06a3b, soft: #f6ebe0 },
-                                                    { color: #a54a6e, soft: #f6e2ea },
-                                                ]: Rectangle {
+                                                for swatch[i] in Theme.accents: Rectangle {
                                                     width: 64px;
                                                     height: 64px;
-                                                    border-radius: 12px;
-                                                    background: swatch.soft;
+                                                    border-radius: Theme.radius-lg;
+                                                    background: Theme.accents-soft[i];
                                                     border-width: Theme.accent-index == i ? 3px : 1px;
                                                     border-color: Theme.accent-index == i ? Theme.accent : Theme.border;
                                                     VerticalLayout {
@@ -3549,7 +3868,7 @@ export component AppWindow inherits Window {
                                                         Rectangle {
                                                             width: 28px; height: 28px;
                                                             border-radius: 14px;
-                                                            background: swatch.color;
+                                                            background: swatch;
                                                         }
                                                     }
                                                     TouchArea {
@@ -3746,27 +4065,72 @@ export component AppWindow inherits Window {
                                             padding: 16px;
                                             spacing: 12px;
 
+                                            if root.pet-rows.length == 0: Rectangle {
+                                                background: Theme.panel;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                VerticalLayout {
+                                                    padding: 12px;
+                                                    spacing: 6px;
+                                                    Text { text: "🐾"; font-size: 22px; }
+                                                    Text { text: Texts.pet-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                }
+                                            }
+
                                             HorizontalLayout {
-                                                spacing: 6px;
-                                                Rectangle {
-                                                    background: Theme.panel;
-                                                    border-radius: 8px;
-                                                    border-width: 1px;
-                                                    border-color: Theme.border;
-                                                    horizontal-stretch: 1;
+                                                spacing: 10px;
+                                                Text { text: Texts.pet-packs; font-size: Theme.font-body; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                                Rectangle { horizontal-stretch: 1; }
+                                                Text { text: root.pet-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            }
+
+                                            for pack in root.pet-rows: Rectangle {
+                                                height: 92px;
+                                                border-radius: Theme.radius-lg;
+                                                border-width: pack.selected ? 2px : 1px;
+                                                border-color: pack.selected ? Theme.accent : Theme.border;
+                                                background: pack.selected ? Theme.accent-soft : Theme.panel;
+
+                                                HorizontalLayout {
+                                                    padding: 10px;
+                                                    spacing: 12px;
+                                                    Rectangle {
+                                                        width: 72px;
+                                                        height: 72px;
+                                                        border-radius: 8px;
+                                                        background: Theme.background;
+                                                        clip: true;
+                                                        Image {
+                                                            source: pack.preview;
+                                                            image-fit: contain;
+                                                            width: 72px;
+                                                            height: 72px;
+                                                        }
+                                                    }
                                                     VerticalLayout {
-                                                        padding: 10px;
-                                                        Text { text: Texts.pet-banner; font-size: Theme.font-small; color: Theme.text; wrap: word-wrap; }
+                                                        alignment: center;
+                                                        spacing: 2px;
+                                                        horizontal-stretch: 1;
+                                                        Text { text: pack.name; font-size: Theme.font-body; font-weight: 600; color: Theme.text; overflow: elide; }
+                                                        Text { text: pack.author == "" ? pack.id : pack.author; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                        Text { text: pack.frames; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 6px;
+                                                        RowButton { label: Texts.pet-use; primary: !pack.selected; enabled: !pack.selected; clicked => { root.use-pet(pack.id); } }
+                                                        RowButton { label: Texts.pet-remove; primary: false; clicked => { root.remove-pet(pack.id); } }
                                                     }
                                                 }
                                             }
-                                            Text { text: Texts.pet-packs; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+
                                             HorizontalLayout {
                                                 spacing: 10px;
-                                                RowButton { label: Texts.pet-import-zip; primary: false; clicked => { root.open-market(); } }
-                                                RowButton { label: Texts.pet-import-folder; primary: false; clicked => { root.open-market(); } }
+                                                RowButton { label: Texts.pet-import-folder; primary: true; clicked => { root.import-pet-folder(); } }
                                                 Rectangle { horizontal-stretch: 1; }
                                             }
+                                            Text { text: Texts.pet-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                         }
                                     }
                                 }
@@ -3966,72 +4330,247 @@ export component AppWindow inherits Window {
                         }
 
                         // Providers column
-                        }
+                        Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            horizontal-stretch: 1;
 
-                        // ---- Prompts pointer ----
-                        if root.settings-section == "mcp": Rectangle {
-            Rectangle {
-                background: Theme.panel-raised;
-                border-radius: Theme.radius;
-                border-width: 1px;
-                border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
 
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 8px;
-
-                    Text {
-                        text: "MCP";
-                        font-size: Theme.font-body;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    ListView {
-                        vertical-stretch: 1;
-                        for mcp in root.mcp-rows: Rectangle {
-                            height: 34px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 1px;
-                                    horizontal-stretch: 1;
+                                HorizontalLayout {
+                                    spacing: 8px;
                                     Text {
-                                        text: mcp.name;
-                                        font-size: Theme.font-small;
+                                        text: Texts.nav-settings-providers;
+                                        font-size: Theme.font-body;
                                         font-weight: 600;
                                         color: Theme.text;
-                                        overflow: elide;
+                                        vertical-alignment: center;
                                     }
-                                    Text {
-                                        text: mcp.transport;
-                                        font-size: Theme.font-small;
-                                        color: Theme.text-dim;
-                                        overflow: elide;
+                                    Rectangle { horizontal-stretch: 1; }
+                                    RowButton {
+                                        label: Texts.btn_new_provider;
+                                        primary: false;
+                                        clicked => { root.reset-provider-form(); }
                                     }
                                 }
                                 Text {
-                                    text: "🗑";
-                                    font-size: 12px;
+                                    text: root.probe-status;
+                                    font-size: Theme.font-small;
                                     color: Theme.text-dim;
-                                    vertical-alignment: center;
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.remove-mcp(mcp.name); }
+                                    overflow: elide;
+                                    visible: root.probe-status != "";
+                                }
+
+                                // Add / edit form (editing-id non-empty = update)
+                                Rectangle {
+                                    background: Theme.panel-raised;
+                                    border-radius: 12px;
+                                    border-width: root.editing-id != "" ? 2px : 1px;
+                                    border-color: root.editing-id != "" ? Theme.accent : Theme.border;
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.editing-id != "" ? Texts.msg_provider_editing : Texts.btn_new_provider;
+                                            font-size: Theme.font-small;
+                                            color: root.editing-id != "" ? Theme.accent : Theme.text-dim;
+                                        }
+                                        LineEdit { text <=> root.new-name; placeholder-text: Texts.ph_name; }
+                                        LineEdit { text <=> root.new-url; placeholder-text: Texts.ph_url; }
+                                        LineEdit { text <=> root.new-model; placeholder-text: Texts.ph_model; }
+                                        LineEdit { text <=> root.new-key; placeholder-text: Texts.ph_key; input-type: password; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            RowButton { label: Texts.btn_save; primary: true; clicked => { root.add-provider(); } }
+                                            RowButton { label: Texts.btn_cancel; primary: false; clicked => { root.reset-provider-form(); } }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                    }
+                                }
+
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for provider in root.providers: Rectangle {
+                                        height: 52px;
+                                        background: provider.id == root.editing-id ? Theme.accent-soft : (provider.active ? Theme.accent-soft : transparent);
+                                        border-radius: 8px;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                spacing: 1px;
+                                                horizontal-stretch: 1;
+                                                Text {
+                                                    text: provider.name + (provider.native ? "  (原生)" : "");
+                                                    font-size: Theme.font-small;
+                                                    font-weight: 600;
+                                                    color: Theme.text;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: provider.base-url + (provider.model == "" ? "" : "  ·  " + provider.model);
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text-dim;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                            Rectangle {
+                                                height: 20px;
+                                                border-radius: 6px;
+                                                background: Theme.accent-soft;
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 8px;
+                                                    Text { text: provider.account; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
+                                                }
+                                            }
+                                            GoldSwitch {
+                                                checked: provider.active;
+                                                enabled: !provider.native;
+                                                toggled => { root.activate-provider(provider.id); }
+                                            }
+                                            Text { text: "⚡"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
+                                            Text { text: "✎"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.edit-provider(provider.id); } } }
+                                            Text { text: "🗑"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.remove-provider(provider.id); } } }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    LineEdit { text <=> root.mcp-name; placeholder-text: Texts.ph-mcp-name; }
-                    LineEdit { text <=> root.mcp-target; placeholder-text: Texts.ph-mcp-target; }
-                    RowButton {
-                        label: Texts.btn-add;
-                        primary: false;
-                        clicked => { root.add-mcp(); }
-                    }
-                }
                         }
+
+                        // ---- Prompts pointer ----
+                        if root.settings-section == "mcp": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                padding-top: 20px;
+                                padding-bottom: 20px;
+                                spacing: 14px;
+                                alignment: start;
+
+                                Text { text: "MCP"; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                Text { text: Texts.mcp_sub; font-size: Theme.font-small; color: Theme.text-dim; }
+
+                                if !root.mcp-supported: Rectangle {
+                                    background: Theme.panel-raised;
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: 16px;
+                                        spacing: 6px;
+                                        Text { text: "🧩"; font-size: 22px; }
+                                        Text { text: Texts.msg_mcp_unsupported; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                    }
+                                }
+
+                                if root.mcp-supported: VerticalLayout {
+                                    spacing: 14px;
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        alignment: start;
+                                        Rectangle {
+                                            border-radius: 10px;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            HorizontalLayout {
+                                                padding: 2px;
+                                                spacing: 2px;
+                                                McpTab { label: Texts.mcp_tab_all; count: root.mcp-global-count + root.mcp-project-count; active: root.mcp-filter == "all"; clicked => { root.mcp-filter = "all"; root.refresh-mcp(); } }
+                                                McpTab { label: Texts.mcp_tab_global; count: root.mcp-global-count; active: root.mcp-filter == "global"; clicked => { root.mcp-filter = "global"; root.refresh-mcp(); } }
+                                                McpTab { label: Texts.mcp_tab_project; count: root.mcp-project-count; active: root.mcp-filter == "project"; clicked => { root.mcp-filter = "project"; root.refresh-mcp(); } }
+                                            }
+                                        }
+                                        Rectangle {
+                                            width: 240px;
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            background: Theme.panel-raised;
+                                            HorizontalLayout {
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                Text {
+                                                    text: root.mcp-project-label;
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text;
+                                                    overflow: elide;
+                                                    vertical-alignment: center;
+                                                    horizontal-stretch: 1;
+                                                }
+                                            }
+                                        }
+                                        RowButton { label: Texts.btn_mcp_choose_project; primary: false; clicked => { root.choose-mcp-project(); } }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        alignment: start;
+                                        RowButton { label: Texts.btn_mcp_scan; primary: false; clicked => { root.scan-external(); } }
+                                        RowButton { label: Texts.btn_mcp_market; primary: false; clicked => { root.settings-section = "market"; } }
+                                        LineEdit {
+                                            text <=> root.mcp-search;
+                                            placeholder-text: Texts.ph_mcp_search;
+                                            horizontal-stretch: 1;
+                                            edited => { root.mcp-search = self.text; root.refresh-mcp(); }
+                                        }
+                                        RowButton { label: Texts.btn_mcp_add; primary: true; clicked => { root.mcp-form-open = !root.mcp-form-open; } }
+                                        RowButton { label: Texts.btn_mcp_reload; primary: false; clicked => { root.refresh-mcp(); } }
+                                    }
+
+                                    if root.mcp-filter != "project": McpScopeBlock {
+                                        title: Texts.mcp_tab_global;
+                                        path: root.mcp-global-path;
+                                        count: root.mcp-global-count;
+                                        rows: root.mcp-global-rows;
+                                        show-scope: false;
+                                        remove-row(name, scope) => { root.remove-mcp(name, scope); }
+                                    }
+                                    if root.mcp-filter != "global": McpScopeBlock {
+                                        title: Texts.mcp_tab_project;
+                                        path: root.mcp-project-path;
+                                        count: root.mcp-project-count;
+                                        rows: root.mcp-project-rows;
+                                        show-scope: false;
+                                        remove-row(name, scope) => { root.remove-mcp(name, scope); }
+                                    }
+
+                                    if root.mcp-form-open: Rectangle {
+                                        border-radius: 12px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        background: Theme.panel-raised;
+                                        VerticalLayout {
+                                            padding: 16px;
+                                            spacing: 10px;
+                                            Text { text: Texts.btn_mcp_add; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
+                                            LineEdit { text <=> root.mcp-name; placeholder-text: Texts.ph_mcp_name; }
+                                            LineEdit { text <=> root.mcp-target; placeholder-text: Texts.ph_mcp_target; }
+                                            HorizontalLayout {
+                                                spacing: 10px;
+                                                RowButton { label: Texts.btn_add; primary: true; clicked => { root.add-mcp(); } }
+                                                Text { text: root.mcp-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            }
+                                        }
+                                    }
+
+                                    Text { text: Texts.mcp_footer; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                }
+                            }
                         }
 
                         if root.settings-section == "prompts": Rectangle {
@@ -4142,6 +4681,94 @@ export component AppWindow inherits Window {
                         color: Theme.text-dim;
                         font-size: Theme.font-small;
                         vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ---- MCP scan dialog ----
+            if root.mcp-scan-open: Rectangle {
+                background: #00000066;
+                TouchArea { clicked => { } }  // swallow clicks behind the dialog
+                Rectangle {
+                    width: 560px;
+                    border-radius: 14px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 20px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            Text {
+                                text: Texts.btn_mcp_scan;
+                                font-family: Theme.title-font;
+                                font-size: Theme.font-body;
+                                font-weight: 700;
+                                color: Theme.text;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: "✕";
+                                color: Theme.text-dim;
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.mcp-scan-open = false; }
+                                }
+                            }
+                        }
+                        Text {
+                            text: Texts.mcp_scan_hint;
+                            font-size: Theme.font-small;
+                            color: Theme.text-dim;
+                            wrap: word-wrap;
+                        }
+                        if root.mcp-scan-rows.length == 0 && root.mcp-scan-status == "": VerticalLayout {
+                            spacing: 6px;
+                            Text { text: Texts.mcp_scan_empty; font-size: Theme.font-small; color: Theme.text-dim; horizontal-alignment: center; }
+                        }
+                        if root.mcp-scan-rows.length > 0: Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            clip: true;
+                            height: min(root.mcp-scan-rows.length * 42px + 12px, 260px);
+                            VerticalLayout {
+                                padding: 6px;
+                                for scan in root.mcp-scan-rows: Rectangle {
+                                    height: 42px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 1px;
+                                            horizontal-stretch: 1;
+                                            Text { text: scan.name; font-size: Theme.font-small; font-weight: 600; color: Theme.text; overflow: elide; }
+                                            Text { text: scan.transport; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                        }
+                                        Text {
+                                            text: scan.source;
+                                            font-size: 11px;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
+                                        RowButton { label: Texts.btn_import; primary: false; clicked => { root.import-scanned(scan.name, scan.source); } }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.mcp-scan-status;
+                            font-size: Theme.font-small;
+                            color: root.mcp-scan-status == Texts.mcp_scan_empty ? Theme.text-dim : Theme.accent;
+                            wrap: word-wrap;
+                            visible: root.mcp-scan-status != "";
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            RowButton { label: Texts.btn_retry; primary: false; clicked => { root.scan-external(); } }
+                            RowButton { label: Texts.btn_close; primary: false; clicked => { root.mcp-scan-open = false; } }
+                        }
                     }
                 }
             }

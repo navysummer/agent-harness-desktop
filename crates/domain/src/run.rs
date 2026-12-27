@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::kernel::FileChangeKind;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatus {
@@ -9,6 +11,35 @@ pub enum RunStatus {
     Ok,
     Failed,
     Interrupted,
+}
+
+/// One file the agent touched during a run (artifacts view).
+///
+/// Journal entries written before kinds were recorded are plain paths; the
+/// untagged representation keeps both readable.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Artifact {
+    Path(String),
+    Entry { path: String, kind: FileChangeKind },
+}
+
+impl Artifact {
+    #[must_use]
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Path(path) | Self::Entry { path, .. } => path,
+        }
+    }
+
+    /// Change kind; legacy path-only entries default to `Modified`.
+    #[must_use]
+    pub fn kind(&self) -> FileChangeKind {
+        match self {
+            Self::Path(_) => FileChangeKind::Modified,
+            Self::Entry { kind, .. } => *kind,
+        }
+    }
 }
 
 /// One tool invocation observed during a run (waterfall source data).
@@ -49,7 +80,7 @@ pub struct RunRecord {
     pub tool_spans: Vec<ToolSpan>,
     /// Files created/modified/deleted during the run (artifacts view).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub artifacts: Vec<String>,
+    pub artifacts: Vec<Artifact>,
 }
 
 impl RunRecord {

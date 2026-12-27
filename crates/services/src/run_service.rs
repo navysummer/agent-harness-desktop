@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ah_domain::{Result, RunRecord, RunStatus, ToolSpan};
+use ah_domain::{Artifact, Result, RunRecord, RunStatus, ToolSpan};
 use ah_ports::RunJournal;
 use tracing::instrument;
 
@@ -61,7 +61,7 @@ impl RunService {
         reply: Option<String>,
         cost_usd: f64,
         tool_spans: &[ToolSpan],
-        artifacts: &[String],
+        artifacts: &[Artifact],
     ) -> Result<()> {
         // Load the existing record so the finish preserves start metadata.
         let records = self.journal.load(usize::MAX)?;

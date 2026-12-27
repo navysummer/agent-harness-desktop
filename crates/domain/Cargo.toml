@@ -10,5 +10,8 @@ description = "Domain layer: kernel events, provider profiles and pure rules"
 serde.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+toml.workspace = true
+
 [lints]
 workspace = true

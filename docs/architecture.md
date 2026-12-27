@@ -63,3 +63,15 @@ libgit2 的 C 依赖会显著恶化 arm32 交叉编译；git CLI 在所有目标
 
 ### ADR-0005 运行历史以 JSONL 文件存储，暂不引入 SQLite
 追加写零依赖、可 diff、可直接作 Trace 回放源；待 P2 出现查询/对比需求再评估。
+
+### ADR-0006 配置统一为 TOML，目录 `.agent-harness-desktop`
+界面偏好、提示词、供应商列表、检查点索引统一落在 `~/.agent-harness-desktop/`（Windows 为 `%USERPROFILE%\`）的 TOML 文件中；运行日志保持 JSONL（追加写、可 diff、Trace 回放源）。首次启动从旧 `~/.agent-harness` 复制迁移，旧 JSON 仍可回退读取。理由：TOML 可读可 diff、与内核自身配置（codex/grok/kimi 均为 TOML）一致；避免"一个应用三种格式"。
+
+### ADR-0007 主题以令牌为核心，界面文案禁止硬编码
+所有颜色/圆角/字号来自 `crates/app/ui/theme.slint` 的 `Theme` 全局；新增主题 = 新增令牌表项，不是新增组件。界面层禁止硬编码颜色与中文文案（文案走 `UiTexts`）。规范见 [ui-spec.md](ui-spec.md) §2。
+
+### ADR-0008 运行记录来自内核会话日志（与 pi-harness 同构）
+运行历史不只看应用自己的 journal：`PiKernelAdapter::session_runs` 按 pi-harness 的 `runs-from-session` 规则从 `~/.pi/agent/sessions/*/*.jsonl` 重建运行（每个 user 消息一个 run、usage/cost 累加、toolCall→span、toolResult→耗时与成败、写入类工具→产物），并用 mtime 缓存避免重复解析。这样在本应用之外启动的 pi 会话也能在控制台看到。
+
+### ADR-0009 内核探测必须带超时且不在 UI 线程执行
+`--version` 探测可能挂起（等 stdin / 网络 / 钥匙串），因此：`ah_infra::probe_version` 统一 1.5s 超时并杀进程；`AppState` 缓存探测结果，只在工作线程刷新。违反此约束会导致窗口创建前卡死。

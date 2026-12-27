@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use ah_domain::{
-    AgentDef, KernelDetection, KernelId, McpServer, ModelInfo, ProviderProfile, Result,
+    AgentDef, KernelDetection, KernelId, McpServer, ModelInfo, ProviderProfile, Result, ScannedMcp,
     SessionSummary,
 };
 
@@ -68,22 +68,87 @@ pub trait KernelAdapter: Send + Sync {
     /// Lists this kernel's persisted sessions for `cwd`, newest first.
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>>;
 
+    /// Runs reconstructed from this kernel's own session logs for `cwd`,
+    /// newest first. Kernels that cannot read their history return an empty
+    /// list, in which case the cockpit only shows runs it recorded itself.
+    fn session_runs(&self, cwd: &std::path::Path) -> Result<Vec<ah_domain::RunRecord>> {
+        let _ = cwd;
+        Ok(Vec::new())
+    }
+
     /// MCP servers configured in this kernel's global config (P1.5).
     fn mcp_servers(&self) -> Result<Vec<McpServer>> {
         Ok(Vec::new())
+    }
+
+    /// Whether this kernel exposes an MCP configuration the app can manage.
+    /// Kernels that answer `false` make the MCP page read-only instead of
+    /// silently pretending a write succeeded.
+    fn supports_mcp(&self) -> bool {
+        false
     }
 
     /// Adds or replaces one MCP server in the kernel's global config
     /// (atomic + backup; unrelated keys preserved).
     fn add_mcp_server(&self, server: &McpServer) -> Result<()> {
         let _ = server;
-        Ok(())
+        Err(ah_domain::Error::Storage(
+            "this kernel has no MCP config".into(),
+        ))
     }
 
     /// Removes one MCP server from the kernel's global config.
     fn remove_mcp_server(&self, name: &str) -> Result<()> {
         let _ = name;
-        Ok(())
+        Err(ah_domain::Error::Storage(
+            "this kernel has no MCP config".into(),
+        ))
+    }
+
+    /// MCP servers in one scope: `None` = kernel global config, `Some(dir)`
+    /// = the project's own config dir.
+    fn mcp_servers_scoped(&self, project_dir: Option<&std::path::Path>) -> Result<Vec<McpServer>> {
+        let _ = project_dir;
+        Ok(Vec::new())
+    }
+
+    /// Adds or replaces one MCP server in the given scope (atomic + backup).
+    fn add_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        server: &McpServer,
+    ) -> Result<()> {
+        let _ = (project_dir, server);
+        Err(ah_domain::Error::Storage(
+            "this kernel has no MCP config".into(),
+        ))
+    }
+
+    /// Removes one MCP server from the given scope; unknown names are a no-op.
+    fn remove_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        name: &str,
+    ) -> Result<()> {
+        let _ = (project_dir, name);
+        Err(ah_domain::Error::Storage(
+            "this kernel has no MCP config".into(),
+        ))
+    }
+
+    /// File the given scope's MCP servers persist in; empty when the kernel
+    /// has no MCP config.
+    fn mcp_config_path(&self, project_dir: Option<&std::path::Path>) -> Result<std::path::PathBuf> {
+        let _ = project_dir;
+        Ok(std::path::PathBuf::new())
+    }
+
+    /// Reads MCP servers other tools configured on this machine, each with
+    /// the source tool's label.
+    fn scan_external_mcp(&self) -> Result<Vec<ScannedMcp>> {
+        Err(ah_domain::Error::Storage(
+            "this kernel cannot import MCP configs".into(),
+        ))
     }
 
     /// Subagent definitions the kernel loads (P1.5 "Skills 管理").

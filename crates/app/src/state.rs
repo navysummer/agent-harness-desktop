@@ -23,9 +23,18 @@ pub struct AppServices {
     pub runs: std::sync::Arc<ah_services::RunService>,
     pub prompts: std::sync::Arc<ah_services::PromptService>,
     pub checkpoints: std::sync::Arc<ah_services::CheckpointService>,
+    pub pets: std::sync::Arc<ah_services::PetService>,
+    pub themes: std::sync::Arc<ah_services::ThemeService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+    /// Keyring-backed secrets (provider keys, realtime voice key).
+    pub secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
+    /// Raw file store for files outside the project root (`AGENTS.md`).
+    pub text_files: std::sync::Arc<dyn ah_ports::FileStore>,
     /// The app config root (logs and settings.json live here).
     pub config_dir: std::path::PathBuf,
+    /// Where `tracing` writes its daily log files (resolved by the
+    /// composition root, so this layer never reaches into infra).
+    pub log_dir: std::path::PathBuf,
 }
 
 /// One row of the providers table: (id, name, url, model, active, native,
@@ -37,9 +46,30 @@ pub type ProviderRowData = (
     String,
     bool,
     bool,
-    String,
+    KeySource,
     Option<u64>,
 );
+
+/// Where a profile's secret comes from (drives the masked badge).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySource {
+    Keyring,
+    Expression,
+    Missing,
+}
+
+/// Disk-backed facts the console panes render. Refreshed off the UI thread
+/// (see [`AppState::refresh_console_facts`]) so the 60 ms chat poll never
+/// reads the run journal from the event loop.
+#[derive(Debug, Default, Clone)]
+pub struct ConsoleFacts {
+    /// Newest-last run records, as loaded from the journal.
+    pub records: Vec<ah_domain::RunRecord>,
+    /// Checkpoints, oldest first.
+    pub checkpoints: Vec<ah_domain::Checkpoint>,
+    /// Number of prompt templates.
+    pub prompts: usize,
+}
 
 pub struct AppState {
     kernel: std::sync::Arc<KernelService>,
@@ -48,21 +78,32 @@ pub struct AppState {
     runs: std::sync::Arc<ah_services::RunService>,
     prompts: std::sync::Arc<ah_services::PromptService>,
     checkpoints: std::sync::Arc<ah_services::CheckpointService>,
+    pets: std::sync::Arc<ah_services::PetService>,
+    themes: std::sync::Arc<ah_services::ThemeService>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
+    secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
+    text_files: std::sync::Arc<dyn ah_ports::FileStore>,
     texts: std::sync::RwLock<crate::text::UiTexts>,
     tools_allowlist: std::sync::RwLock<String>,
     active_run: std::sync::Mutex<Option<u64>>,
     open_file: std::sync::Mutex<Option<OpenFileWatch>>,
-    runs_cache: std::sync::Mutex<Vec<ah_domain::RunRecord>>,
+    facts: std::sync::Mutex<ConsoleFacts>,
     /// Last model catalog returned by the kernel, for provider table stats.
     catalog_cache: std::sync::Mutex<Vec<ah_domain::ModelInfo>>,
     current_kernel: std::sync::RwLock<KernelId>,
+    /// Cached kernel detections (probing spawns processes; never on the UI
+    /// thread more than once).
+    detections: std::sync::RwLock<Vec<KernelDetection>>,
     /// One live chat session (controller + event stream + view model).
     pub chat: std::sync::Mutex<ChatHub>,
     /// Working directory sessions run in (a project picker arrives in M3).
     project_dir: std::sync::RwLock<std::path::PathBuf>,
     /// App config root (logs, settings.json).
     pub config_dir: std::path::PathBuf,
+    /// Directory of the daily log files (settings page "open logs").
+    log_dir: std::path::PathBuf,
+    /// Project whose MCP config the settings page edits.
+    mcp_project: std::sync::RwLock<std::path::PathBuf>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -86,27 +127,39 @@ impl AppState {
             runs,
             prompts,
             checkpoints,
+            pets,
+            themes,
             settings,
+            secrets,
+            text_files,
             config_dir,
+            log_dir,
         } = services;
         Self {
             config_dir,
+            log_dir,
             kernel,
             files,
             git,
             runs,
             prompts,
             checkpoints,
+            pets,
+            themes,
             tools_allowlist: std::sync::RwLock::new(settings.tools_allowlist()),
             settings,
+            secrets,
+            text_files,
             texts: std::sync::RwLock::new(texts),
             active_run: std::sync::Mutex::new(None),
             open_file: std::sync::Mutex::new(None),
-            runs_cache: std::sync::Mutex::new(Vec::new()),
+            facts: std::sync::Mutex::new(ConsoleFacts::default()),
             catalog_cache: std::sync::Mutex::new(Vec::new()),
             current_kernel: std::sync::RwLock::new(default_kernel),
+            detections: std::sync::RwLock::new(Vec::new()),
             chat: std::sync::Mutex::new(ChatHub::new()),
-            project_dir: std::sync::RwLock::new(project_dir),
+            project_dir: std::sync::RwLock::new(project_dir.clone()),
+            mcp_project: std::sync::RwLock::new(project_dir),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
     }
@@ -185,6 +238,22 @@ impl AppState {
         &self.checkpoints
     }
 
+    #[must_use]
+    pub fn pets(&self) -> &std::sync::Arc<ah_services::PetService> {
+        &self.pets
+    }
+
+    #[must_use]
+    pub fn themes(&self) -> &std::sync::Arc<ah_services::ThemeService> {
+        &self.themes
+    }
+
+    /// Directory the daily log files live in (settings page "open logs").
+    #[must_use]
+    pub fn log_dir(&self) -> &std::path::Path {
+        &self.log_dir
+    }
+
     /// Snapshot of the current project directory.
     #[must_use]
     pub fn project_dir(&self) -> std::path::PathBuf {
@@ -192,6 +261,25 @@ impl AppState {
             .read()
             .expect("poisoned project_dir")
             .clone()
+    }
+
+    /// Snapshot of the project whose MCP config the settings page edits.
+    #[must_use]
+    pub fn mcp_project(&self) -> std::path::PathBuf {
+        self.mcp_project
+            .read()
+            .expect("poisoned mcp_project")
+            .clone()
+    }
+
+    /// Switches the project the MCP settings page edits; fails on
+    /// non-directories.
+    pub fn set_mcp_project(&self, dir: &std::path::Path) -> Result<(), String> {
+        if !dir.is_dir() {
+            return Err(format!("不是目录：{}", dir.display()));
+        }
+        *self.mcp_project.write().expect("poisoned mcp_project") = dir.to_path_buf();
+        Ok(())
     }
 
     /// Switches the project directory; fails on non-directories.
@@ -251,10 +339,56 @@ impl AppState {
     }
 
     /// Stores the recent-run listing for the detail view.
-    pub fn set_runs_cache(&self, records: Vec<ah_domain::RunRecord>) {
-        if let Ok(mut cache) = self.runs_cache.lock() {
-            *cache = records;
+    pub fn set_cached_runs(&self, records: Vec<ah_domain::RunRecord>) {
+        if let Ok(mut facts) = self.facts.lock() {
+            facts.records = records;
         }
+    }
+
+    /// Reloads every disk-backed console fact. Blocking: call it from a
+    /// worker thread, never from the UI thread.
+    ///
+    /// Runs come from two sources, exactly like pi-harness: the app's own
+    /// journal plus the runs reconstructed from the kernel's session logs
+    /// (which covers history created outside this app). A journal run wins
+    /// when both describe the same turn.
+    pub fn refresh_console_facts(&self) {
+        let cwd = self.project_dir();
+        let kernel = self.current_kernel();
+        let mut records = self.runs.recent(50);
+        let derived = self.kernel.session_runs(&kernel, &cwd);
+        for run in derived {
+            let duplicate = records.iter().any(|existing| {
+                existing.session_file == run.session_file
+                    && existing.started_at.abs_diff(run.started_at) < 5_000
+            });
+            if !duplicate {
+                records.push(run);
+            }
+        }
+        records.sort_by_key(|run| std::cmp::Reverse(run.started_at));
+        records.truncate(50);
+        let checkpoints = self.checkpoints.list();
+        let prompts = self.prompts.list().len();
+        if let Ok(mut facts) = self.facts.lock() {
+            facts.records = records;
+            facts.checkpoints = checkpoints;
+            facts.prompts = prompts;
+        }
+    }
+
+    /// Snapshot of the cached console facts.
+    #[must_use]
+    pub fn console_facts(&self) -> ConsoleFacts {
+        self.facts
+            .lock()
+            .map_or_else(|_| ConsoleFacts::default(), |facts| facts.clone())
+    }
+
+    /// Cached checkpoint list (oldest first), for the checkpoints strip.
+    #[must_use]
+    pub fn cached_checkpoints(&self) -> Vec<ah_domain::Checkpoint> {
+        self.console_facts().checkpoints
     }
 
     /// Stores the last model catalog and returns its snapshot.
@@ -273,11 +407,9 @@ impl AppState {
         }
     }
 
-    /// Run record by UI row index (rows are newest-first).
+    /// Run record by UI row index (the cache is stored newest-first).
     pub fn run_at(&self, index: usize) -> Option<ah_domain::RunRecord> {
-        let cache = self.runs_cache.lock().ok()?;
-        let len = cache.len();
-        (index < len).then(|| cache[len - 1 - index].clone())
+        self.console_facts().records.get(index).cloned()
     }
 
     #[must_use]
@@ -316,6 +448,40 @@ impl AppState {
             .map(|s| s.file.clone())
     }
 
+    /// Reads any text file (not restricted to the project root).
+    pub fn read_any_text(&self, path: &std::path::Path) -> Result<String, String> {
+        self.text_files.read_text(path).map_err(|e| e.to_string())
+    }
+
+    /// Writes any text file atomically (temp + fsync + rename, `.bak` kept).
+    pub fn write_any_text(&self, path: &std::path::Path, text: &str) -> Result<(), String> {
+        self.text_files
+            .write_text(path, text)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Keyring ref of the realtime-voice API key.
+    pub const VOICE_KEY_REF: &'static str = "ah/voice/api-key";
+
+    /// Reads the voice API key from the keyring (never from settings).
+    pub fn voice_api_key(&self) -> Option<String> {
+        self.secrets.get(Self::VOICE_KEY_REF).ok().flatten()
+    }
+
+    /// Stores/clears the voice API key in the keyring.
+    pub fn set_voice_api_key(&self, key: &str) -> Result<(), String> {
+        let key = key.trim();
+        if key.is_empty() {
+            self.secrets
+                .delete(Self::VOICE_KEY_REF)
+                .map_err(|e| e.to_string())
+        } else {
+            self.secrets
+                .set(Self::VOICE_KEY_REF, key)
+                .map_err(|e| e.to_string())
+        }
+    }
+
     /// The UI settings store (language, appearance, allowlist, budget).
     #[must_use]
     pub fn settings(&self) -> &std::sync::Arc<dyn ah_ports::UiSettingsStore> {
@@ -336,11 +502,22 @@ impl AppState {
         *self.current_kernel.write().expect("poisoned") = id;
     }
 
+    /// Re-probes every kernel (spawns processes: worker threads only).
+    pub fn refresh_detections(&self) {
+        let detected = self.kernel.detect_all();
+        *self.detections.write().expect("poisoned detections") = detected;
+    }
+
+    /// Cached detections; empty until [`Self::refresh_detections`] ran.
+    #[must_use]
+    pub fn detections(&self) -> Vec<KernelDetection> {
+        self.detections.read().expect("poisoned detections").clone()
+    }
+
     /// `(id, display_name, status_text, is_active)` per detected kernel.
     #[must_use]
     pub fn kernel_rows(&self) -> Vec<(String, String, String, bool)> {
-        self.kernel
-            .detect_all()
+        self.detections()
             .iter()
             .map(|d: &KernelDetection| {
                 let status = if d.installed {
@@ -374,7 +551,7 @@ impl AppState {
                     p.model.clone(),
                     p.active,
                     p.id.starts_with("native:"),
-                    Self::masked_account(p),
+                    Self::key_source(p),
                     p.updated_at,
                 )
             })
@@ -382,37 +559,28 @@ impl AppState {
     }
 
     /// Masked description of where a provider's key lives; never the secret.
-    fn masked_account(profile: &ProviderProfile) -> String {
+    fn key_source(profile: &ProviderProfile) -> KeySource {
         if !profile.api_key_expr.is_empty() {
-            "已配置（命令表达式）".to_owned()
+            KeySource::Expression
         } else if !profile.api_key_ref.is_empty() {
-            "已配置（钥匙串）".to_owned()
+            KeySource::Keyring
         } else {
-            "未配置密钥".to_owned()
+            KeySource::Missing
         }
     }
 
-    /// One-line summary for the status bar.
+    /// One-line summary for the status bar: current kernel plus its
+    /// detection mark (the full kernel list lives in the settings page).
     #[must_use]
     pub fn status_line(&self) -> String {
+        let texts = self.text();
         let current = self.current_kernel();
-        let installed: Vec<String> = self
-            .kernel
-            .detect_all()
+        let installed = self
+            .detections()
             .iter()
-            .map(|d| {
-                if d.installed {
-                    format!("{} ✓", d.id)
-                } else {
-                    format!("{} ✗", d.id)
-                }
-            })
-            .collect();
-        if installed.is_empty() {
-            format!("内核: {current} · 未检测到任何内核")
-        } else {
-            format!("内核: {current} · {}", installed.join(", "))
-        }
+            .any(|d| d.id == current && d.installed);
+        let mark = if installed { "✓" } else { "✗" };
+        format!("{}: {current} {mark}", texts.lbl_kernel)
     }
 }
 

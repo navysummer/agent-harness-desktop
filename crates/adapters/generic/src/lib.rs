@@ -39,6 +39,16 @@ pub struct KernelSpec {
     pub env_base_url: Option<&'static str>,
     /// Env var carrying the model id, when the CLI supports one.
     pub env_model: Option<&'static str>,
+    /// Flag that must precede the prompt when the CLI takes it as a value
+    /// (`kimi -p <msg>`, `hermes -z <msg>`). `None` = plain positional
+    /// prompt after `headless_args`.
+    pub prompt_flag: Option<&'static str>,
+    /// Config files this kernel reads (home-relative, `~/…`), shown in the
+    /// settings overview and used by provider writing.
+    pub config_files: &'static [&'static str],
+    /// Whether the CLI has a one-shot headless mode the app can drive.
+    /// Launcher-style CLIs (dsh profiles) set this to `false`.
+    pub one_shot: bool,
 }
 
 /// The switchable kernel catalogue (order = settings list order).
@@ -52,6 +62,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         env_api_key: "ANTHROPIC_AUTH_TOKEN",
         env_base_url: Some("ANTHROPIC_BASE_URL"),
         env_model: Some("ANTHROPIC_MODEL"),
+        prompt_flag: None,
+        config_files: &["~/.claude/settings.json", "~/.claude.json"],
+        one_shot: true,
     },
     KernelSpec {
         id: "codex",
@@ -62,6 +75,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.codex/config.toml"],
+        one_shot: true,
     },
     KernelSpec {
         id: "gemini-cli",
@@ -72,16 +88,22 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         env_api_key: "GEMINI_API_KEY",
         env_base_url: None,
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.gemini/settings.json"],
+        one_shot: true,
     },
     KernelSpec {
         id: "grok-build",
         display: "Grok Build",
-        exec_candidates: &["grok"],
-        headless_args: &["build"],
+        exec_candidates: &["grok", "gork"],
+        headless_args: &["agent"],
         version_args: &["--version"],
         env_api_key: "XAI_API_KEY",
         env_base_url: Some("XAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.grok/config.toml", "~/.grok/auth.json"],
+        one_shot: true,
     },
     KernelSpec {
         id: "opencode",
@@ -92,88 +114,126 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.config/opencode/opencode.jsonc"],
+        one_shot: true,
     },
     KernelSpec {
         id: "openclaw",
         display: "OpenClaw",
         exec_candidates: &["openclaw"],
-        headless_args: &["run"],
+        headless_args: &["agent", "--local"],
         version_args: &["--version"],
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: Some("-m"),
+        config_files: &["~/.openclaw"],
+        one_shot: true,
     },
     KernelSpec {
         id: "hermes",
         display: "Hermes",
         exec_candidates: &["hermes"],
-        headless_args: &["run"],
+        headless_args: &[],
         version_args: &["--version"],
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: Some("-z"),
+        config_files: &["~/.hermes/config.yaml"],
+        one_shot: true,
     },
     KernelSpec {
         id: "minimax-code",
         display: "MiniMax Code",
-        exec_candidates: &["minimax-code", "minimax"],
-        headless_args: &["run"],
+        exec_candidates: &["mcode", "minimax-code"],
+        headless_args: &["exec"],
         version_args: &["--version"],
         env_api_key: "MINIMAX_API_KEY",
         env_base_url: None,
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.minimax-code/install.json"],
+        one_shot: true,
     },
     KernelSpec {
         id: "kimi-code",
         display: "Kimi Code",
-        exec_candidates: &["kimi-code", "kimi"],
-        headless_args: &["run"],
+        exec_candidates: &["kimi", "kimi-code"],
+        headless_args: &[],
         version_args: &["--version"],
         env_api_key: "MOONSHOT_API_KEY",
         env_base_url: Some("MOONSHOT_BASE_URL"),
         env_model: None,
+        prompt_flag: Some("-p"),
+        config_files: &["~/.kimi-code/config.toml"],
+        one_shot: true,
     },
     KernelSpec {
         id: "deepseek-harness",
         display: "DeepSeek Harness",
-        exec_candidates: &["deepseek-harness", "deepseek"],
-        headless_args: &["run"],
+        exec_candidates: &["dsh", "deepseek-harness"],
+        headless_args: &[],
         version_args: &["--version"],
         env_api_key: "DEEPSEEK_API_KEY",
         env_base_url: Some("DEEPSEEK_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.dsh/.credentials.yaml", "~/.dsh/profiles"],
+        one_shot: false,
     },
     KernelSpec {
         id: "antigravity",
         display: "Antigravity",
-        exec_candidates: &["antigravity"],
-        headless_args: &["run"],
+        exec_candidates: &["agy", "antigravity"],
+        headless_args: &["-p"],
         version_args: &["--version"],
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.gemini/settings.json"],
+        one_shot: true,
     },
     KernelSpec {
         id: "oh-my-pi",
         display: "Oh My Pi",
-        exec_candidates: &["oh-my-pi", "omp"],
-        headless_args: &["run"],
+        exec_candidates: &["omp", "oh-my-pi"],
+        headless_args: &["-p"],
         version_args: &["--version"],
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &["~/.omp/agent/config.yml", "~/.omp/agent/models.yml"],
+        one_shot: true,
     },
     KernelSpec {
         id: "zcode",
         display: "ZCode",
         exec_candidates: &["zcode"],
-        headless_args: &["run"],
+        headless_args: &[],
         version_args: &["--version"],
         env_api_key: "OPENAI_API_KEY",
         env_base_url: Some("OPENAI_BASE_URL"),
         env_model: None,
+        prompt_flag: None,
+        config_files: &[
+            "~/.zcode/v2/setting.json",
+            "~/.zcode/v2/provider_config.json",
+        ],
+        one_shot: false,
     },
 ];
+
+/// Expands a leading `~/` against `home`.
+fn expand_home(home: &Path, raw: &str) -> PathBuf {
+    match raw.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(raw),
+    }
+}
 
 /// Adapter for one generic CLI kernel.
 pub struct GenericCliAdapter {
@@ -212,12 +272,12 @@ impl KernelAdapter for GenericCliAdapter {
         let Some(executable) = self.resolve_executable() else {
             return KernelDetection::not_installed(self.id.clone());
         };
-        let version = std::process::Command::new(&executable)
-            .args(self.spec.version_args)
-            .output()
-            .ok()
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-            .filter(|v| !v.is_empty());
+        // Never block the caller: some CLIs hang on `--version`.
+        let version = ah_infra::probe_version(
+            &executable,
+            self.spec.version_args,
+            std::time::Duration::from_millis(1_500),
+        );
         KernelDetection {
             id: self.id.clone(),
             installed: true,
@@ -228,10 +288,23 @@ impl KernelAdapter for GenericCliAdapter {
     }
 
     fn config_paths(&self) -> Vec<PathBuf> {
-        Vec::new()
+        let Some(home) = ah_infra::home_dir() else {
+            return Vec::new();
+        };
+        self.spec
+            .config_files
+            .iter()
+            .map(|raw| expand_home(&home, raw))
+            .collect()
     }
 
     fn start_session(&self, options: &SessionOptions) -> Result<Box<dyn KernelSession>> {
+        if !self.spec.one_shot {
+            return Err(ah_domain::Error::Storage(format!(
+                "{} 没有一次性无头模式（启动器型 CLI），仅支持检测与配置查看",
+                self.spec.display
+            )));
+        }
         let executable = self.resolve_executable().ok_or_else(|| {
             ah_domain::Error::UnknownKernel(format!("{} (not found)", self.spec.id))
         })?;
@@ -239,6 +312,7 @@ impl KernelAdapter for GenericCliAdapter {
             inner: Arc::new(Inner {
                 executable,
                 headless_args: self.spec.headless_args,
+                prompt_flag: self.spec.prompt_flag,
                 extra_env: options.extra_env.clone(),
                 cwd: options.cwd.clone(),
                 running: AtomicBool::new(false),
@@ -308,6 +382,8 @@ impl KernelAdapter for GenericCliAdapter {
 struct Inner {
     executable: PathBuf,
     headless_args: &'static [&'static str],
+    /// Flag taking the prompt as its value (`-p`, `-z`, `-m`), if any.
+    prompt_flag: Option<&'static str>,
     extra_env: Vec<(String, String)>,
     cwd: PathBuf,
     running: AtomicBool,
@@ -326,8 +402,12 @@ impl Inner {
 
     fn run_prompt(&self, message: &str) {
         self.running.store(true, Ordering::SeqCst);
-        let spawn = std::process::Command::new(&self.executable)
-            .args(self.headless_args)
+        let mut command = std::process::Command::new(&self.executable);
+        command.args(self.headless_args);
+        if let Some(flag) = self.prompt_flag {
+            command.arg(flag);
+        }
+        let spawn = command
             .arg(message)
             .current_dir(&self.cwd)
             .envs(self.extra_env.iter().map(|(k, v)| (k.clone(), v.clone())))
@@ -509,6 +589,40 @@ mod tests {
         let adapter = GenericCliAdapter::new(spec());
         assert_eq!(adapter.id().0, "claude-code");
         assert_eq!(adapter.display_name(), "Claude Code");
+    }
+
+    /// Real-machine probe: prints what is installed and where. Run with
+    /// `cargo test -p ah-kernel-generic -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "probes the local machine's installed CLIs"]
+    fn detect_installed_kernels_on_this_machine() {
+        for spec in KERNEL_SPECS {
+            let adapter = GenericCliAdapter::new(spec);
+            let detection = adapter.detect();
+            let paths = adapter
+                .config_paths()
+                .iter()
+                .map(|p| {
+                    format!(
+                        "{} {}",
+                        p.display(),
+                        if p.exists() { "[ok]" } else { "[missing]" }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!(
+                "{:<17} {:<10} {:<40} one_shot={:<5} config: {paths}",
+                spec.id,
+                if detection.installed {
+                    "installed"
+                } else {
+                    "NOT FOUND"
+                },
+                detection.executable.as_deref().unwrap_or("-"),
+                spec.one_shot,
+            );
+        }
     }
 
     #[test]

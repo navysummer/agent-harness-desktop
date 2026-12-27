@@ -136,7 +136,7 @@ pub struct ChatViewModel {
     /// Wall-clock epoch (ms) of the current run for span offsets.
     run_epoch_ms: u64,
     /// Files changed during the current run (artifacts source data).
-    artifacts: Vec<String>,
+    artifacts: Vec<ah_domain::Artifact>,
 }
 
 impl ChatViewModel {
@@ -231,9 +231,12 @@ impl ChatViewModel {
                     },
                 });
             }
-            KernelEvent::FileChange { path, .. } => {
-                if !self.artifacts.iter().any(|a| a == path) {
-                    self.artifacts.push(path.clone());
+            KernelEvent::FileChange { path, kind } => {
+                if !self.artifacts.iter().any(|a| a.path() == path) {
+                    self.artifacts.push(ah_domain::Artifact::Entry {
+                        path: path.clone(),
+                        kind: *kind,
+                    });
                 }
             }
             KernelEvent::UsageReported { .. } | KernelEvent::SessionStarted(_) => {}
@@ -311,7 +314,7 @@ impl ChatViewModel {
     }
 
     /// Consumes the tool spans and artifacts collected for the last run.
-    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<String>) {
+    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<ah_domain::Artifact>) {
         (
             std::mem::take(&mut self.tool_spans),
             std::mem::take(&mut self.artifacts),
@@ -505,7 +508,7 @@ impl ChatHub {
     }
 
     /// Consumes the tool spans and artifacts collected for the last run.
-    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<String>) {
+    pub fn take_run_data(&mut self) -> (Vec<ToolSpan>, Vec<ah_domain::Artifact>) {
         self.vm.take_run_data()
     }
 

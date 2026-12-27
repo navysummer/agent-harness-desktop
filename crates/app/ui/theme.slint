@@ -1,48 +1,59 @@
-// App-wide theme: 水墨金玉 (ink-wash & gold) palette, dark default.
-// Layout stays aligned with the reference cockpit; only color/typography here.
+// App-wide theme tokens (docs/ui-spec.md §2).
+//
+// Every token here is written by the theme-pack loader (`wiring::apply_theme`)
+// from the active `themes/<id>/theme.toml`; the defaults below are the built-in
+// "plum" pack so the UI renders correctly even before the first apply.
+//
+// Rules for every component:
+//   * only consume `Theme.*` tokens — never hardcode a color, radius or size;
+//   * a new theme = a new token file, not a new component;
+//   * both modes must keep text/background contrast >= 4.5:1 for body text.
 
 export global Theme {
-    in-out property <bool> dark: true;
-    /// Accent palette index (0 金 1 青 2 竹绿 3 绛 4 玫).
+    /// `true` = dark mode of the active theme pack.
+    in-out property <bool> dark: false;
+    /// Accent palette index into `accents` / `accents-soft`.
     in-out property <int> accent-index: 0;
     /// Serif family for headings, resolved per-OS at startup.
     in-out property <string> title-font: "Songti SC";
     /// Monospace family for code blocks, resolved per-OS at startup.
     in-out property <string> mono-font: "Menlo";
 
-    // Surfaces — dark: 墨色底 #0f0d0a，卡片为暖墨层次
-    out property <color> background: dark ? #0f0d0a : #f3ede1;
-    out property <color> panel: dark ? #17130e : #faf6ec;
-    out property <color> panel-raised: dark ? #201a12 : #f2ead8;
-    out property <color> border: dark ? #3a3123 : #ddd0b8;
+    // ---- surfaces ----
+    in-out property <color> background: #f4f3f6;
+    in-out property <color> panel: #ffffff;
+    in-out property <color> panel-raised: #f7f6f9;
+    in-out property <color> border: #e6e4ea;
+    /// Full-window modal scrim (alpha overlay, the only non-pack colour).
+    in-out property <color> overlay: #26242a40;
 
-    // Text — 正文保持现代无衬线，颜色随底色
-    out property <color> text: dark ? #ece4d4 : #2e2a22;
-    out property <color> text-dim: dark ? #9a8f7a : #86795f;
+    // ---- text ----
+    in-out property <color> text: #26242a;
+    in-out property <color> text-dim: #86838f;
 
-    // Accent — 金 #c9a25f 为默认；其余为青/竹绿/绛/玫
-    out property <color> accent: dark ? [
-            #c9a25f, #7fa8b8, #8fae7a, #c07a6a, #b8869e,
-        ][root.accent-index] : [
-            #8f6f35, #3d7285, #567d43, #a34f3f, #96547a,
-        ][root.accent-index];
-    out property <color> accent-soft: dark ? [
-            #33291a, #1f2c33, #26331f, #33231f, #32212b,
-        ][root.accent-index] : [
-            #f0e4c8, #dde9ee, #e2eedb, #f2ddd8, #eedde8,
-        ][root.accent-index];
+    // ---- accents (same hue family in both modes) ----
+    in-out property <[color]> accents: [#6f5d78, #3b6ea5, #3f7d5a, #a86a3c, #9c5570];
+    in-out property <[color]> accents-soft: [#ede6ef, #e3ebf5, #e3f0e7, #f6ebe1, #f4e6ec];
+    out property <color> accent: root.accents[clamp(accent-index, 0, 4)];
+    out property <color> accent-soft: root.accents-soft[clamp(accent-index, 0, 4)];
 
-    // Semantic
-    out property <color> success: #8fbc7a;
-    out property <color> warning: #d4a24a;
-    out property <color> danger: #c65b4e;
+    // ---- semantic ----
+    in-out property <color> success: #3d7a4e;
+    in-out property <color> warning: #8f6614;
+    in-out property <color> danger: #a33a30;
 
-    // Nav
-    out property <color> nav-active: dark ? #2a2318 : #ece3cf;
+    // ---- navigation ----
+    in-out property <color> nav-active: #efe9f1;
 
-    // Type scale
+    // ---- code ----
+    in-out property <color> code-bg: #f6f4f8;
+    in-out property <color> code-fg: #3a373f;
+
+    // ---- type scale & radii ----
     out property <length> font-title: 20px;
     out property <length> font-body: 14px;
     out property <length> font-small: 12px;
-    out property <length> radius: 8px;
+    in-out property <length> radius: 8px;
+    in-out property <length> radius-lg: 12px;
+    in-out property <length> radius-card: 16px;
 }

@@ -3,6 +3,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Configuration scope for MCP servers: kernel-wide or per-project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpScope {
+    /// Kernel-wide `mcp.json` in the agent dir.
+    Global,
+    /// `mcp.json` under the project's own config dir.
+    Project,
+}
+
+/// One MCP server found in another tool's config, ready to import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScannedMcp {
+    /// Human label of the source tool the server was found in.
+    pub source: String,
+    pub server: McpServer,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServer {
     pub name: String,

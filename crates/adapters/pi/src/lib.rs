@@ -8,6 +8,7 @@
 
 mod config_writer;
 mod protocol;
+mod runs;
 mod session;
 mod sessions;
 
@@ -18,6 +19,7 @@ use ah_ports::{KernelAdapter, KernelSession, SessionOptions};
 use tracing::instrument;
 
 pub use config_writer::provider_env_name;
+pub use runs::{RunsCache, cached_runs_for_cwd, runs_from_session};
 
 use crate::session::RpcSession;
 
@@ -25,6 +27,8 @@ pub struct PiKernelAdapter {
     search_paths: Vec<PathBuf>,
     agent_dir: PathBuf,
     runtime: tokio::runtime::Handle,
+    /// Session-log parse cache (mtime → runs) for the console refresher.
+    runs_cache: runs::RunsCache,
 }
 
 impl PiKernelAdapter {
@@ -49,6 +53,7 @@ impl PiKernelAdapter {
             search_paths,
             agent_dir,
             runtime,
+            runs_cache: runs::RunsCache::default(),
         }
     }
 
@@ -177,6 +182,50 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::remove_mcp_server(&self.agent_dir, name)
     }
 
+    fn supports_mcp(&self) -> bool {
+        true
+    }
+
+    fn mcp_servers_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+    ) -> Result<Vec<ah_domain::McpServer>> {
+        config_writer::read_mcp_servers_at(&config_writer::mcp_file_for(
+            &self.agent_dir,
+            project_dir,
+        ))
+    }
+
+    fn add_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        server: &ah_domain::McpServer,
+    ) -> Result<()> {
+        config_writer::write_mcp_server_at(
+            &config_writer::mcp_file_for(&self.agent_dir, project_dir),
+            server,
+        )
+    }
+
+    fn remove_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        name: &str,
+    ) -> Result<()> {
+        config_writer::remove_mcp_server_at(
+            &config_writer::mcp_file_for(&self.agent_dir, project_dir),
+            name,
+        )
+    }
+
+    fn mcp_config_path(&self, project_dir: Option<&std::path::Path>) -> Result<std::path::PathBuf> {
+        Ok(config_writer::mcp_file_for(&self.agent_dir, project_dir))
+    }
+
+    fn scan_external_mcp(&self) -> Result<Vec<ah_domain::ScannedMcp>> {
+        Ok(config_writer::scan_external_mcp_servers())
+    }
+
     fn agent_defs(&self) -> Result<Vec<ah_domain::AgentDef>> {
         Ok(config_writer::read_agent_defs(&self.agent_dir))
     }
@@ -222,6 +271,16 @@ impl KernelAdapter for PiKernelAdapter {
 
     fn list_sessions(&self, cwd: &std::path::Path) -> Result<Vec<SessionSummary>> {
         Ok(sessions::list_sessions(&self.agent_dir, cwd))
+    }
+
+    /// Runs derived from pi's own session logs (see `runs.rs`), so history
+    /// created outside this app still shows up in the cockpit.
+    fn session_runs(&self, cwd: &std::path::Path) -> Result<Vec<ah_domain::RunRecord>> {
+        Ok(runs::cached_runs_for_cwd(
+            &self.agent_dir,
+            cwd,
+            &self.runs_cache,
+        ))
     }
 }
 
