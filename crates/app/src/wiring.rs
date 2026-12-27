@@ -4443,6 +4443,12 @@ fn pet_labels(state: &AppState) -> crate::pet_window::PetLabels {
     }
 }
 
+/// Parses `"x,y"` (physical pixels); `None` for empty or malformed values.
+fn parse_position(text: &str) -> Option<(i32, i32)> {
+    let (x, y) = text.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
 /// Shows the pet window for the active pack when the user has it enabled.
 /// Closing the window flips the persisted switch instead of deselecting the
 /// pack, so the pet comes back on the next launch only if asked to.
@@ -4456,15 +4462,36 @@ fn show_active_pet(app: &AppWindow, state: &Arc<AppState>) {
     };
     let weak = app.as_weak();
     let state = Arc::clone(state);
+    let moved_state = Arc::clone(&state);
     crate::pet_window::show(
         pack,
         pet_labels(&state),
+        parse_position(&state.ui_settings().pet_position()),
         Box::new(move || {
             let _ = state.ui_settings().set_pet_visible(false);
             if let Some(app) = weak.upgrade() {
                 app.set_pet_visible(false);
             }
         }),
+        {
+            // Persist where the user left the pet (throttled: at most one
+            // write per 400 ms while dragging) so it reopens there.
+            let last = std::rc::Rc::new(std::cell::Cell::new(
+                std::time::Instant::now()
+                    .checked_sub(std::time::Duration::from_secs(1))
+                    .unwrap_or_else(std::time::Instant::now),
+            ));
+            std::rc::Rc::new(move |x: i32, y: i32| {
+                let now = std::time::Instant::now();
+                if now.duration_since(last.get()) < std::time::Duration::from_millis(400) {
+                    return;
+                }
+                last.set(now);
+                let _ = moved_state
+                    .ui_settings()
+                    .set_pet_position(&format!("{x},{y}"));
+            })
+        },
     );
 }
 
@@ -5183,4 +5210,18 @@ fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
         })
         .collect();
     app.set_run_cost_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pet_position_parses_only_pairs() {
+        assert_eq!(parse_position("120,340"), Some((120, 340)));
+        assert_eq!(parse_position(" 10 , -5 "), Some((10, -5)));
+        assert_eq!(parse_position(""), None);
+        assert_eq!(parse_position("120"), None);
+        assert_eq!(parse_position("a,b"), None);
+    }
 }

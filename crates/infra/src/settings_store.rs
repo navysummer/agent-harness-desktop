@@ -67,6 +67,8 @@ struct Settings {
     #[serde(default = "default_true")]
     pet_visible: bool,
     #[serde(default)]
+    pet_position: String,
+    #[serde(default)]
     theme_pack: String,
 }
 
@@ -117,6 +119,7 @@ impl Default for Settings {
             shortcuts_config: String::new(),
             pet_pack: String::new(),
             pet_visible: true,
+            pet_position: String::new(),
             theme_pack: String::new(),
         }
     }
@@ -428,6 +431,16 @@ impl UiSettingsStore for TomlSettingsStore {
     fn set_pet_pack(&self, id: &str) -> Result<()> {
         let mut settings = self.read();
         id.trim().to_owned().clone_into(&mut settings.pet_pack);
+        self.write(&settings)
+    }
+
+    fn pet_position(&self) -> String {
+        self.read().pet_position
+    }
+
+    fn set_pet_position(&self, position: &str) -> Result<()> {
+        let mut settings = self.read();
+        position.clone_into(&mut settings.pet_position);
         self.write(&settings)
     }
 

@@ -16,6 +16,9 @@ use std::time::Duration;
 use ah_domain::{PetPack, PetState};
 use slint::ComponentHandle;
 
+/// Called with the window's new physical position after a drag.
+type MovedCallback = std::rc::Rc<dyn Fn(i32, i32)>;
+
 /// Text shown in the bubble for each state (localised by the caller).
 #[derive(Clone, Copy)]
 pub struct PetLabels {
@@ -55,6 +58,8 @@ fn anim() -> &'static Mutex<Option<Anim>> {
 thread_local! {
     /// Called when the user closes the pet window (wiring persists the choice).
     static ON_CLOSE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    /// Called when a drag ends with the window's new physical position.
+    static ON_MOVED: RefCell<Option<MovedCallback>> = const { RefCell::new(None) };
     /// The live window; `None` when the pet is hidden.
     static WINDOW: RefCell<Option<crate::PetWindow>> = const { RefCell::new(None) };
     static LABELS: RefCell<PetLabels> = const {
@@ -76,9 +81,16 @@ fn round_i32(value: f32) -> i32 {
 }
 
 /// Shows (or re-shows) the pet window for `pack`. Must run on the UI thread.
-pub fn show(pack: PetPack, labels: PetLabels, on_close: Box<dyn Fn()>) {
+pub fn show(
+    pack: PetPack,
+    labels: PetLabels,
+    position: Option<(i32, i32)>,
+    on_close: Box<dyn Fn()>,
+    on_moved: MovedCallback,
+) {
     LABELS.with(|cell| *cell.borrow_mut() = labels);
     ON_CLOSE.with(|cell| *cell.borrow_mut() = Some(on_close));
+    ON_MOVED.with(|cell| *cell.borrow_mut() = Some(on_moved));
     WINDOW.with(|slot| {
         let mut slot = slot.borrow_mut();
         let window = slot.get_or_insert_with(|| {
@@ -102,12 +114,21 @@ pub fn show(pack: PetPack, labels: PetLabels, on_close: Box<dyn Fn()>) {
                     position.y + round_i32(dy),
                 );
                 window.window().set_position(next);
+                let callback = ON_MOVED.with(|cell| cell.borrow().clone());
+                if let Some(callback) = callback {
+                    callback(next.x, next.y);
+                }
             });
             window
         });
         let frame_size = f32::from(u16::try_from(pack.manifest.frame_width).unwrap_or(128));
         window.set_frame_size(frame_size);
         window.set_sheet(slint::Image::load_from_path(&pack.sheet).unwrap_or_default());
+        if let Some((x, y)) = position {
+            window
+                .window()
+                .set_position(slint::PhysicalPosition::new(x, y));
+        }
         window.set_status(labels.for_state(PetState::Idle).into());
         window.set_clip_x(0);
         window.set_clip_y(0);

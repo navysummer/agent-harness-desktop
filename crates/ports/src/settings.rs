@@ -198,6 +198,15 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Last position of the pet window as `"x,y"` (physical pixels); empty
+    /// means "let the window manager place it".
+    fn pet_position(&self) -> String {
+        String::new()
+    }
+    fn set_pet_position(&self, _position: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// JSON map of action -> key combo for the shortcuts page; empty means defaults.
     fn shortcuts_config(&self) -> String {
         String::new()
