@@ -4111,6 +4111,14 @@ fn palette_commands(state: &AppState) -> Vec<(String, String, String, String)> {
             icon.to_owned(),
         )
     };
+    let section = |id: &str, label: &str, icon: &str| {
+        (
+            id.to_owned(),
+            label.to_owned(),
+            t.palette_hint_page.to_owned(),
+            icon.to_owned(),
+        )
+    };
     vec![
         page("page:sessions", t.nav_sessions, "chat"),
         page("page:files", t.nav_files, "files"),
@@ -4125,6 +4133,13 @@ fn palette_commands(state: &AppState) -> Vec<(String, String, String, String)> {
         action("action:theme", t.nav_themes, "palette"),
         action("action:market", t.nav_market, "bag"),
         action("action:pet", t.nav_pet, "paw"),
+        section("section:backup", t.nav_backup, "archive"),
+        section("section:config-files", t.nav_config_files, "file"),
+        section("section:diagnostics", t.nav_diagnostics, "monitor"),
+        section("section:about", t.nav_about, "settings"),
+        section("section:developer", t.nav_developer, "monitor"),
+        section("section:manual-paths", t.nav_manual_paths, "files"),
+        section("section:updates", t.nav_updates, "refresh"),
     ]
 }
 
@@ -4171,6 +4186,9 @@ fn run_palette_command(app: &AppWindow, id: &str) {
         other => {
             if let Some(page) = other.strip_prefix("page:") {
                 app.set_current_page(page.to_owned().into());
+            } else if let Some(section) = other.strip_prefix("section:") {
+                app.set_current_page("settings".into());
+                app.set_settings_section(section.to_owned().into());
             }
         }
     }
