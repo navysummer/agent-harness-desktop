@@ -109,6 +109,11 @@ mod tests {
             nav_active: "#efe9f1".into(),
             code_bg: "#f6f4f8".into(),
             code_fg: "#3a373f".into(),
+            icon: String::new(),
+            icon_active: String::new(),
+            scrim: String::new(),
+            shadow: String::new(),
+            glow_screen: String::new(),
         }
     }
 

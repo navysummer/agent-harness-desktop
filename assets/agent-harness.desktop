@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Agent Harness
+GenericName=Agent Cockpit
+Comment=Cross-platform agent cockpit (Pi and other CLI kernels)
+Exec=agent-harness
+Icon=agent-harness
+Terminal=false
+Categories=Development;Utility;
+Keywords=agent;ai;coding;harness;
+StartupWMClass=agent-harness

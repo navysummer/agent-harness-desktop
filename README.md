@@ -12,6 +12,7 @@
 ## 文档
 
 - [UI / 主题 / 桌宠开发规范](docs/ui-spec.md)
+- [跨平台 / 跨架构支持矩阵](docs/platform-support.md)
 - [需求梳理与开发计划](docs/requirements-and-plan.md)
 - [架构规范与 ADR](docs/architecture.md)
 
@@ -42,6 +43,9 @@ crates/
 - **修复：HEAD 引用了缺失模块导致整个 workspace 无法编译**——`ah-domain::{theme,pet}`、`ah-ports::{theme,pet}`、`ah-infra::{theme_store,pet_store}`、`ah-services::{theme_service,pet_service}` 与 `ah-kernel-pi::runs` 均已补齐（本轮），`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test --workspace` 全绿。
 - **主题包与桌宠包落地**（docs/ui-spec.md §2/§3）：主题包为纯数据 `theme.toml`（双模式 12 个颜色令牌 + 5 色强调色板 + 圆角 + 可选字体），校验 id 防路径逃逸、颜色必须是 hex、圆角 0..=48 且 base ≤ lg ≤ card；内置“藕紫”“墨金”首次启动写入 `<配置目录>/themes/<id>/`，为保留 id（不可删除/覆盖）。设置页主题包列表支持导入文件夹、使用、删除（删除当前项自动回退内置），导入即激活并立即重绘。桌宠包为 `pet.toml` + 精灵表 PNG（校验清单、IHDR 帧尺寸整数倍、行列数覆盖所有动画），支持导入文件夹、切换、删除，删除当前项自动清空选择；`preview.png` 可选。导航栏主题按钮改为真实切换（持久化 `dark_theme` 并重新投影令牌），此前只改内存状态。规范见 [docs/ui-spec.md](docs/ui-spec.md)。
 - **控制台运行历史接入 pi 会话日志**（ADR-0008 落地）：`ah-kernel-pi::runs` 按 runs-from-session 规则从 `~/.pi/agent/sessions/*/*.jsonl` 重建运行——每个 user 消息一个 run、assistant usage/cost 累加、`toolCall` 内容块→工具 span、`toolResult`→耗时与成败、`write`/`edit` 工具→产物，`stopReason` 决定完成/失败/中断，并按文件 mtime 缓存避免重复解析。控制台与运行页因此能看到在本应用之外启动的 pi 会话（附 `--ignored` 真机测试）。
+- **资源市场落地（本地目录，离线优先）**：`ah-domain::market` + `ah_ports::MarketStore` + `ah_infra::FsMarketStore` + `ah_services::MarketService`。市场是 `<配置目录>/market/{themes,pets}/<id>/` 本地目录，扫描复用主题/桌宠的同一套校验（清单、id 与文件夹一致、精灵表 IHDR 行列数），因此"列出来的包一定能装"。设置 → 资源市场支持 主题/桌宠/已安装 三个 Tab、搜索、刷新、一键安装（安装即启用），并可"打开市场目录"。无网络依赖。
+- **图标体系统一（主题驱动）**：新增 `NavIcon` 共享组件，24×24 线性图标、1.7px 描边，导航栏与设置子导航共用；移除设置子导航里的 emoji（🎤⚡📋🎨🐾🛒🧩），所有条目都有图标。图标颜色只取两个令牌 `Theme.icon` / `Theme.icon-active`，由主题包新增的可选键 `icon` / `icon_active` 决定（缺省回退 `text_dim` / 当前强调色，旧主题包无需改动）。导航栏图标改为在药丸内居中、药丸在 56px 轨道内左右各留 6px，修正"图标贴左"。
+- **图标与托盘资产落地**：`scripts/gen_icons.py`（纯标准库，可复现）生成 `assets/icons/`——`icon.svg` 设计源、`app-{16..512}.png`、`app.ico`、`app.icns`、`tray-{16,22,32}.png`、macOS 模板图 `tray-template-*` 与可直接嵌入的 `tray-22.rgba`。发布链路按平台接线：macOS `.app` 带 `AppIcon.icns` + `CFBundleIconFile`，Windows NSIS 用 `app.ico`（安装器与快捷方式），Linux deb 安装 `.desktop` + hicolor PNG。托盘宿主（macOS `NSStatusItem` / Windows `Shell_NotifyIcon`）受 Slint 未暴露事件循环限制暂未接线，Linux 需 GTK/libappindicator，降级路径与逐功能平台矩阵见 [docs/platform-support.md](docs/platform-support.md)（ADR-0011）。
 - **M0 已完成**：分层骨架、主界面、CI 矩阵。
 - **M0/M1 已完成**：分层骨架、主界面、CI 矩阵；内核 RPC 会话、供应商切换写入器、keyring 密钥、设置页。
 - **M2 已完成**：对话工作区——会话启动/中断/恢复、流式渲染（文本增量/思考/工具卡片）、会话历史列表、模型与思考等级选择、可测试视图模型。修复：恢复会话此前未真正传给内核（始终 --no-session），现在以 `--session <文件>` 续写原会话；新增"副本"（pi --fork 分叉会话）与"重试"（重发上一条提问）。

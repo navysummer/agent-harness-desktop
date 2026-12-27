@@ -268,6 +268,45 @@ impl KernelService {
         Ok(set)
     }
 
+    /// Writes one app-level provider into the native config of every selected
+    /// kernel ("授权"). Returns one result per requested kernel so the UI can
+    /// report partial success; the secret is read once from the keyring.
+    pub fn authorize_provider(
+        &self,
+        profile_id: &str,
+        kernels: &[KernelId],
+    ) -> Vec<(String, ah_domain::Result<()>)> {
+        let profile = self
+            .providers
+            .book()
+            .ok()
+            .and_then(|book| book.find(profile_id).cloned());
+        let Some(profile) = profile else {
+            let error = || {
+                Err(ah_domain::Error::UnknownProvider(
+                    profile_id.to_owned(),
+                    "app".to_owned(),
+                ))
+            };
+            return kernels.iter().map(|k| (k.0.clone(), error())).collect();
+        };
+        let api_key = self.providers.api_key(&profile).ok().flatten();
+        let registry = self.registry.read().expect("poisoned registry");
+        kernels
+            .iter()
+            .map(|kernel| {
+                let result = match registry.get(kernel) {
+                    Some(adapter) => adapter.activate_provider(&profile, api_key.as_deref()),
+                    None => Err(ah_domain::Error::UnknownKernel(kernel.0.clone())),
+                };
+                if result.is_ok() {
+                    tracing::info!(kernel = %kernel, provider = %profile_id, "provider authorized");
+                }
+                (kernel.0.clone(), result)
+            })
+            .collect()
+    }
+
     /// Connectivity probe; call from a non-UI thread (`ports::ProviderProbe`).
     #[instrument(skip(self), name = "kernel.probe_provider")]
     pub fn probe_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<ProbeOutcome> {

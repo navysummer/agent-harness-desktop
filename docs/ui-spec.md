@@ -42,6 +42,10 @@ arm32 Linux 上应用本体可运行，但 Node 系内核属于"尽力而为"（
 
 - 左侧 56px 图标导航栏（会话 / 文件 / Git / 运行 / 模型 / 控制台 / 提示词 / Agents + 底部主题与设置）。
   导航入口可按"更多菜单顺序"页隐藏（控制台 / 模型 / 提示词 / 子智能体）。
+- 图标统一由 `NavIcon` 组件绘制（24×24 viewBox 线性图标，1.7px 描边），
+  导航栏与设置子导航共用同一套：**不使用 emoji**（emoji 不受主题控制且各平台字形不同），
+  颜色只取 `Theme.icon` / `Theme.icon-active` 两个令牌。图标在 44px 药丸内水平垂直居中，
+  药丸在 56px 轨道内左右各留 6px，因此视觉上居中而非贴左。
 - 主区顶部为页面标题（会话页与控制台页无标题，直接进入工作区），内容区留白 24px（会话/控制台 12px）。
 - 会话页：左侧项目与会话列表（新建 / 恢复 / 分叉），右侧聊天区；消息气泡最大宽度 760px。
 - 输入区为悬浮圆角卡片：附件、提示词、工具白名单、检查点、预算环、模型与思考级别选择器、发送按钮。
@@ -83,6 +87,7 @@ arm32 Linux 上应用本体可运行，但 Node 系内核属于"尽力而为"（
 | 导航 | `nav-active` | 导航选中底色 |
 | 代码 | `code-bg` `code-fg` | 代码块与等宽文本 |
 | 强调 | `accents[]` `accents-soft[]` | 强调色板与其柔光底色（5 色） |
+| 图标 | `icon` `icon-active` | 线性图标色 / 激活色（可选；缺省 `icon`=`text-dim`，`icon-active`=当前强调色） |
 | 几何 | `radius` `radius-lg` `radius-card` | 8 / 12 / 16 px |
 
 强调色索引持久化在 `settings.toml` 的 `accent_index`，越界时钳制到色板范围。
@@ -126,6 +131,11 @@ base = 8
 lg = 12
 card = 16
 
+# 可选：图标令牌（缺省时 icon 取 text_dim、icon_active 取当前强调色，
+# 旧主题包不写这两项仍可加载）
+# icon = "#86838f"
+# icon_active = "#6f5d78"
+
 [fonts]                    # 可选；空字符串表示沿用平台默认
 title = "Songti SC, STSong, PingFang SC, serif"
 mono = "Menlo, SF Mono, monospace"
@@ -134,7 +144,7 @@ mono = "Menlo, SF Mono, monospace"
 校验规则（`ah_domain::validate_theme`）：
 
 1. `id` 合法（见上）、`name` 非空；
-2. 两种模式的 12 个颜色键均为 `#rgb` / `#rrggbb` / `#rrggbbaa`；
+2. 两种模式的 12 个颜色键均为 `#rgb` / `#rrggbb` / `#rrggbbaa`；`icon` / `icon_active` 可选，写了就必须是合法颜色；
 3. 至少一个强调色，每个强调色的 4 个字段均为合法颜色；
 4. 圆角 0..=48 px 且满足 `base <= lg <= card`；
 5. 字体族不能换行。

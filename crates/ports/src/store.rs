@@ -1,6 +1,6 @@
 //! Ports: persistence of provider profiles and secret storage.
 
-use ah_domain::{KernelId, KernelProviders, Result};
+use ah_domain::{KernelId, KernelProviders, ProviderBook, Result};
 
 /// Loads and saves the provider profile sets, one file per kernel.
 ///
@@ -10,6 +10,17 @@ pub trait ConfigStore: Send + Sync {
     fn load_kernel_providers(&self, kernel: &KernelId) -> Result<KernelProviders>;
 
     fn save_kernel_providers(&self, kernel: &KernelId, providers: &KernelProviders) -> Result<()>;
+}
+
+/// The application's own provider list (`providers.toml`).
+///
+/// Providers belong to the app, not to a kernel: one book is shared by every
+/// kernel and "authorizing" a provider writes it into the selected kernels'
+/// native config (see `KernelAdapter::activate_provider`).
+pub trait ProviderBookStore: Send + Sync {
+    fn load_book(&self) -> Result<ProviderBook>;
+
+    fn save_book(&self, book: &ProviderBook) -> Result<()>;
 }
 
 /// Stores API secrets in the OS keyring (Keychain / Credential Manager /

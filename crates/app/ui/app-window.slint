@@ -35,6 +35,20 @@ export global Texts {
     in-out property <string> market-tab-installed: "已安装";
     in-out property <string> market-search-ph: "搜索资源包";
     in-out property <string> market-loading: "资源包列表暂不可用，稍后刷新重试。";
+    in-out property <string> market-root: "市场目录";
+    in-out property <string> market-empty: "市场目录里还没有资源包。";
+    in-out property <string> market-hint: "把主题包（含 theme.toml）或桌宠包（含 pet.toml 与精灵表）文件夹放进市场目录的 themes/ 或 pets/ 下，然后刷新。安装即启用。";
+    in-out property <string> market-install: "安装";
+    in-out property <string> market-installed: "已安装";
+    in-out property <string> market-open-folder: "打开市场目录";
+    in-out property <string> market-official: "官方市场";
+    in-out property <string> market-kernel-label: "当前内核";
+    in-out property <string> market-capabilities-title: "该内核支持的能力";
+    in-out property <string> market-official-missing: "该内核暂无官方市场入口";
+    in-out property <string> cap-mcp: "MCP 配置管理";
+    in-out property <string> cap-agents: "子智能体定义";
+    in-out property <string> cap-models: "模型目录";
+    in-out property <string> cap-native-config: "写入内核原生配置";
     in-out property <string> prompts-sub: "设置助手在所有任务或指定项目中遵循的指令。";
     in-out property <string> instructions-global-tab: "全局";
     in-out property <string> instructions-project-tab: "选择项目";
@@ -353,6 +367,16 @@ export struct PetRow {
     selected: bool,
 }
 
+export struct MarketRow {
+    id: string,
+    name: string,
+    author: string,
+    description: string,
+    /// "theme" or "pet"; drives the badge and the install target.
+    kind: string,
+    installed: bool,
+}
+
 export struct McpRow {
     name: string,
     transport: string,
@@ -408,20 +432,104 @@ export struct ChatBlock {
 }
 
 // M0 skeleton page container; real panels land in M1+ (workspace pages).
+// Shared line icons. Every icon (rail and settings alike) draws with the same
+// two theme tokens, so a theme pack tints the whole icon set at once
+// (docs/ui-spec.md §2.2). Emoji are deliberately not used: they ignore the
+// theme and each platform renders them differently.
+component NavIcon inherits Rectangle {
+    in property <string> icon;
+    in property <bool> active: false;
+    in property <length> size: 22px;
+    /// Colour of the glyph; callers pass a theme token (never a literal).
+    in property <color> tint: Theme.icon;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Path {
+                width: root.size;
+                height: root.size;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: root.tint;
+                stroke-width: 1.7px;
+                fill: transparent;
+                commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
+                    : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
+                    : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
+                    : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
+                    : root.icon == "models" ? "M7 7 h10 v10 h-10 z M9 4 v3 M15 4 v3 M9 17 v3 M15 17 v3 M4 9 h3 M4 15 h3 M17 9 h3 M17 15 h3"
+                    : root.icon == "console" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
+                    : root.icon == "prompts" ? "M6 4 h9 l3 3 v13 h-12 z M9 9 h6 M9 12.5 h6 M9 16 h4 M15 4 v3 h3"
+                    : root.icon == "agents" ? "M7 9 h10 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 h-10 a1 1 0 0 1 -1 -1 v-6 a1 1 0 0 1 1 -1 z M12 5 v3 M9.5 13 h0.01 M14.5 13 h0.01 M4 12 h2 M18 12 h2"
+                    : root.icon == "moon" ? "M20 14.5 a8.5 8.5 0 1 1 -10.5 -10.5 a7 7 0 0 0 10.5 10.5 z"
+                    : root.icon == "theme" ? "M12 6.5 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 3 v1.5 M12 18 v3 M4.5 6.5 l1.5 1.5 M18 18 l1.5 1.5 M3 12 h1.5 M19.5 12 h1.5 M4.5 17.5 l1.5 -1.5 M18 6 l1.5 -1.5"
+                    : root.icon == "settings" ? "M12 9 m-3 0 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M12 3 l1 2 M12 21 l-1 -2 M3 12 l2 1 M21 12 l-2 -1 M5.6 5.6 l2.1 0.9 M18.4 18.4 l-2.1 -0.9 M18.4 5.6 l-0.9 2.1 M5.6 18.4 l0.9 -2.1"
+                    : root.icon == "overview" ? "M4 4 h7 v7 h-7 z M13 4 h7 v4 h-7 z M13 10 h7 v10 h-7 z M4 13 h7 v7 h-7 z"
+                    : root.icon == "sliders" ? "M4 7 h4 M12 7 h8 M4 12 h10 M18 12 h2 M4 17 h2 M10 17 h10 M8 5 v4 M16 10 v4 M8 15 v4"
+                    : root.icon == "ai" ? "M12 4 l1.6 4.9 4.9 1.6 -4.9 1.6 -1.6 4.9 -1.6 -4.9 -4.9 -1.6 4.9 -1.6 z M18 16 l0.7 2 2 0.7 -2 0.7 -0.7 2 -0.7 -2 -2 -0.7 2 -0.7 z"
+                    : root.icon == "providers" ? "M7 18 a4 4 0 0 1 -0.6 -7.9 a5 5 0 0 1 9.6 -0.9 a3.6 3.6 0 0 1 0.9 8.8 z M9 21 h6"
+                    : root.icon == "voice" ? "M12 4 a2.5 2.5 0 0 1 2.5 2.5 v5 a2.5 2.5 0 0 1 -5 0 v-5 a2.5 2.5 0 0 1 2.5 -2.5 z M7 11 a5 5 0 0 0 10 0 M12 16 v4 M9 20 h6"
+                    : root.icon == "shortcuts" ? "M3 7 h18 v10 h-18 z M6.5 10.5 h0.01 M10 10.5 h0.01 M13.5 10.5 h0.01 M17 10.5 h0.01 M7 14 h10"
+                    : root.icon == "menu" ? "M4 6 h16 M4 12 h16 M4 18 h10"
+                    : root.icon == "palette" ? "M12 4 a8 8 0 1 0 0 16 h1.5 a2 2 0 0 0 0 -4 h-1 a1.5 1.5 0 0 1 0 -3 h3 a4.5 4.5 0 0 0 -3.5 -9 z M8 9 h0.01 M11 7 h0.01 M7 13 h0.01"
+                    : root.icon == "paw" ? "M8 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M16 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M5 15 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M19 15 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 21 a4 4 0 0 0 0 -8 a4 4 0 0 0 0 8"
+                    : root.icon == "bag" ? "M6 8 h12 l1 12 h-14 z M9 8 v-2 a3 3 0 0 1 6 0 v2"
+                    : root.icon == "mcp" ? "M9 3 v5 M15 3 v5 M6 8 h12 v3 a6 6 0 0 1 -12 0 z"
+                    : root.icon == "trash" ? "M6 7 h12 M9 7 v-2 h6 v2 M8 7 l1 13 h6 l1 -13 M10 11 v6 M14 11 v6"
+                    : root.icon == "monitor" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
+                    : root.icon == "pencil" ? "M4 20 l4 -1 10 -10 -3 -3 -10 10 z M14 6 l3 3"
+                    : root.icon == "refresh" ? "M20 12 a8 8 0 1 1 -2.3 -5.7 M20 4 v5 h-5"
+                    : root.icon == "archive" ? "M3 6 h18 v4 h-18 z M5 10 v9 h14 v-9 M10 14 h4"
+                    : root.icon == "shield" ? "M12 3 l8 3 v6 a9 9 0 0 1 -8 9 a9 9 0 0 1 -8 -9 v-6 z"
+                    : root.icon == "file" ? "M6 3 h8 l4 4 v14 h-12 z M14 3 v4 h4"
+                    : root.icon == "clipboard" ? "M9 4 h6 v3 h-6 z M7 5 h-2 v16 h14 v-16 h-2 M9 12 h6 M9 16 h4"
+                    : root.icon == "copy" ? "M8 8 h10 v12 h-10 z M6 16 h-2 v-12 h10 v2"
+                    : root.icon == "box" ? "M12 3 l8 4 v10 l-8 4 -8 -4 v-10 z M4 7 l8 4 8 -4 M12 11 v10"
+                    : root.icon == "chart" ? "M4 20 v-6 M10 20 v-10 M16 20 v-4 M3 20 h18"
+                    : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component SettingsNavItem inherits Rectangle {
+    in-out property <string> icon;
     in-out property <string> label;
     in-out property <bool> active;
     callback clicked();
-    height: 32px;
-    border-radius: 6px;
-    background: active ? Theme.nav-active : transparent;
+    height: 40px;
+    border-radius: 8px;
+    background: active ? Theme.accent-soft : transparent;
     HorizontalLayout {
         padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            NavIcon {
+                icon: root.icon;
+                size: 16px;
+                tint: root.active ? Theme.icon-active : Theme.icon;
+            }
+        }
         Text {
             text: root.label;
-            font-size: Theme.font-body;
-            color: root.active ? Theme.text : Theme.text-dim;
+            font-size: 12.5px;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.accent : Theme.text-dim;
             vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
         }
     }
     TouchArea {
@@ -429,40 +537,29 @@ component SettingsNavItem inherits Rectangle {
     }
 }
 
-// Icon-only rail item, matching pi-harness: the label lives in a tooltip
-// (docs/ui-spec.md §1.1).
+// Icon-only rail item, matching pi-harness: the label lives in a tooltip and
+// the glyph is centred in the pill and in the 56px rail (docs/ui-spec.md §1.1).
 component RailItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <bool> active;
     callback clicked;
 
-    width: 44px;
-    height: 40px;
-    border-radius: Theme.radius-lg;
-    background: active ? Theme.nav-active : transparent;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: active ? Theme.panel-raised : transparent;
     animate background { duration: 120ms; }
 
     VerticalLayout {
         alignment: center;
-        Path {
-            width: 22px;
-            height: 22px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            stroke: root.active ? Theme.accent : Theme.text-dim;
-            stroke-width: 1.7px;
-            fill: transparent;
-            commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
-                : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
-                : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
-                : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
-                : root.icon == "models" ? "M7 7 h10 v10 h-10 z M9 4 v3 M15 4 v3 M9 17 v3 M15 17 v3 M4 9 h3 M4 15 h3 M17 9 h3 M17 15 h3"
-                : root.icon == "console" ? "M4 5 h16 v10 h-16 z M9 19 h6 M12 15 v4"
-                : root.icon == "prompts" ? "M6 4 h9 l3 3 v13 h-12 z M9 9 h6 M9 12.5 h6 M9 16 h4 M15 4 v3 h3"
-                : root.icon == "agents" ? "M7 9 h10 a1 1 0 0 1 1 1 v6 a1 1 0 0 1 -1 1 h-10 a1 1 0 0 1 -1 -1 v-6 a1 1 0 0 1 1 -1 z M12 5 v3 M9.5 13 h0.01 M14.5 13 h0.01 M4 12 h2 M18 12 h2"
-                : root.icon == "theme" ? (Theme.dark ? "M20 14.5 a8.5 8.5 0 1 1 -10.5 -10.5 a7 7 0 0 0 10.5 10.5 z" : "M12 6.5 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M12 3 v1.5 M12 18 v3 M4.5 6.5 l1.5 1.5 M18 18 l1.5 1.5 M3 12 h1.5 M19.5 12 h1.5 M4.5 17.5 l1.5 -1.5 M18 6 l1.5 -1.5")
-                : "M5 8 h11 M19 8 h0.01 M5 16 h3 M11 16 h8 M14 5.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M8.5 16 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0";
+        HorizontalLayout {
+            alignment: center;
+            NavIcon {
+                icon: root.icon;
+                size: 20px;
+                tint: root.active ? Theme.text : Theme.icon;
+            }
         }
     }
 
@@ -523,7 +620,7 @@ component GoldSwitch inherits Rectangle {
         width: 18px;
         height: 18px;
         border-radius: 9px;
-        background: #f3ede1;
+        background: Theme.panel;
         animate x { duration: 120ms; }
     }
 
@@ -684,15 +781,11 @@ component McpServerRow inherits Rectangle {
                 }
             }
         }
-        Text {
-            text: "🗑";
-            font-size: 12px;
-            color: Theme.text-dim;
-            vertical-alignment: center;
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.removed(); }
-            }
+        NavIcon {
+            icon: "trash";
+            size: 14px;
+            tint: Theme.text-dim;
+            clicked => { root.removed(); }
         }
     }
 }
@@ -748,10 +841,9 @@ component McpScopeBlock inherits Rectangle {
             if root.count == 0: VerticalLayout {
                 alignment: center;
                 spacing: 8px;
-                Text {
-                    text: "🖥";
-                    font-size: 22px;
-                    horizontal-alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    NavIcon { icon: "monitor"; size: 24px; }
                 }
                 Text {
                     text: Texts.mcp_empty;
@@ -847,8 +939,17 @@ export component AppWindow inherits Window {
     callback load-instructions();
     callback open-market();
     in-out property <string> market-tab: "themes";
+    in-out property <[MarketRow]> market-rows;
+    in-out property <string> market-status: "";
+    in-out property <string> market-root-path: "";
+    in-out property <string> market-search: "";
+    callback refresh-market();
+    callback install-market(string, string);
+    callback market-search-changed(string);
+    callback market-tab-picked(string);
+    callback open-market-folder();
     title: "Agent Harness";
-    background: root.glow-screen ? #f3e8ee : Theme.background;
+    background: root.glow-screen ? Theme.glow-screen : Theme.background;
     min-width: 960px;
     min-height: 600px;
     preferred-width: 1200px;
@@ -1082,6 +1183,13 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-vis-agents: true;
     in-out property <bool> nav-vis-workspace: true;
     in-out property <bool> nav-vis-stubs: true;
+    in-out property <bool> nav-vis-mcp: true;
+    in-out property <string> settings-search-text: "";
+    // Capability center (kernel-driven, docs/ui-spec.md §5)
+    in-out property <string> market-kernel: "";
+    in-out property <string> market-capabilities: "";
+    in-out property <bool> market-official-available: false;
+    callback open-market-official();
     in-out property <int> app-icon-index: 0;
     in-out property <bool> nav-show-console: true;
     in-out property <bool> nav-show-models: true;
@@ -1148,15 +1256,19 @@ export component AppWindow inherits Window {
     in-out property <int> thinking-index: 2;
 
     HorizontalLayout {
-        // ---- Icon rail (cockpit style) ----
+        // ---- Icon rail (pi-harness: 52px, items centred) ----
         Rectangle {
-            width: 56px;
+            width: 52px;
             background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.border;
 
             VerticalLayout {
                 padding-top: 12px;
                 padding-bottom: 12px;
-                spacing: 4px;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 8px;
                 alignment: start;
 
                 RailItem { icon: "chat"; label: Texts.nav-sessions; active: root.current-page == "sessions"; clicked => { root.current-page = "sessions"; } }
@@ -1170,7 +1282,7 @@ export component AppWindow inherits Window {
 
                 Rectangle { vertical-stretch: 1; }
 
-                RailItem { icon: "theme"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { root.toggle-theme(); } }
+                RailItem { icon: Theme.dark ? "moon" : "theme"; label: Theme.dark ? Texts.theme-dark : Texts.theme-light; clicked => { root.toggle-theme(); } }
                 RailItem { icon: "settings"; label: Texts.nav-settings; active: root.current-page == "settings"; clicked => { root.current-page = "settings"; } }
             }
         }
@@ -1228,12 +1340,7 @@ export component AppWindow inherits Window {
                                             padding-left: 12px;
                                             padding-right: 12px;
                                             spacing: 6px;
-                                            Text {
-                                                text: "📝";
-                                                font-size: 13px;
-                                                vertical-alignment: center;
-                                                color: Theme.text;
-                                            }
+                                            NavIcon { icon: "pencil"; size: 14px; tint: Theme.text; }
                                             Text {
                                                 text: Texts.btn-new-session;
                                                 font-size: Theme.font-small;
@@ -1248,21 +1355,19 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     Rectangle { horizontal-stretch: 1; }
-                                    Text {
-                                        text: "🔄";
-                                        font-size: 16px;
-                                        color: Theme.text-dim;
-                                        vertical-alignment: center;
+                                    NavIcon {
+                                        icon: "refresh";
+                                        size: 16px;
+                                        tint: Theme.text-dim;
                                         TouchArea {
                                             mouse-cursor: pointer;
                                             clicked => { root.resume-session(); }
                                         }
                                     }
-                                    Text {
-                                        text: "🗂️";
-                                        font-size: 15px;
-                                        color: Theme.text-dim;
-                                        vertical-alignment: center;
+                                    NavIcon {
+                                        icon: "archive";
+                                        size: 16px;
+                                        tint: Theme.text-dim;
                                         TouchArea {
                                             mouse-cursor: pointer;
                                             clicked => { root.fork-session(); }
@@ -1284,11 +1389,7 @@ export component AppWindow inherits Window {
                                             padding-left: 12px;
                                             padding-right: 12px;
                                             spacing: 6px;
-                                            Text {
-                                                text: "🗀";
-                                                font-size: 13px;
-                                                vertical-alignment: center;
-                                            }
+                                            NavIcon { icon: "files"; size: 14px; }
                                             Text {
                                                 text: Texts.side-workspace;
                                                 font-size: Theme.font-small;
@@ -1309,11 +1410,7 @@ export component AppWindow inherits Window {
                                             padding-left: 12px;
                                             padding-right: 12px;
                                             spacing: 6px;
-                                            Text {
-                                                text: "🛡️";
-                                                font-size: 13px;
-                                                vertical-alignment: center;
-                                            }
+                                            NavIcon { icon: "shield"; size: 14px; }
                                             Text {
                                                 text: Texts.side-tools;
                                                 font-size: Theme.font-small;
@@ -1348,10 +1445,9 @@ export component AppWindow inherits Window {
                                         spacing: 6px;
                                         padding-top: 24px;
                                         alignment: center;
-                                        Text {
-                                            text: "💬";
-                                            font-size: 26px;
-                                            horizontal-alignment: center;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            NavIcon { icon: "chat"; size: 26px; }
                                         }
                                         Text {
                                             text: Texts.msg-no-sessions;
@@ -2110,14 +2206,11 @@ export component AppWindow inherits Window {
                                                     }
                                                     if block.kind == "assistant": HorizontalLayout {
                                                         alignment: LayoutAlignment.end;
-                                                        Text {
-                                                            text: "📄";
-                                                            font-size: 12px;
-                                                            color: Theme.text-dim;
-                                                            TouchArea {
-                                                                mouse-cursor: pointer;
-                                                                clicked => { root.copy-to-clipboard(block.text); }
-                                                            }
+                                                        NavIcon {
+                                                            icon: "copy";
+                                                            size: 13px;
+                                                            tint: Theme.text-dim;
+                                                            clicked => { root.copy-to-clipboard(block.text); }
                                                         }
                                                     }
                                                 }
@@ -2142,7 +2235,7 @@ export component AppWindow inherits Window {
                                         border-width: root.glow-input ? 2px : 1px;
                                         border-color: root.glow-input ? Theme.accent : Theme.border;
                                         drop-shadow-blur: 14px;
-                                        drop-shadow-color: #00000018;
+                                        drop-shadow-color: Theme.shadow;
                                         height: 118px;
 
                                         VerticalLayout {
@@ -2188,25 +2281,17 @@ export component AppWindow inherits Window {
                                                         clicked => { root.attach-file(); }
                                                     }
                                                 }
-                                                Text {
-                                                    text: "📋";
-                                                    font-size: 15px;
-                                                    color: Theme.text-dim;
-                                                    vertical-alignment: center;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.current-page = "prompts"; }
-                                                    }
+                                                NavIcon {
+                                                    icon: "clipboard";
+                                                    size: 15px;
+                                                    tint: Theme.text-dim;
+                                                    clicked => { root.current-page = "prompts"; }
                                                 }
-                                                Text {
-                                                    text: "🛡️";
-                                                    font-size: 14px;
-                                                    color: Theme.text-dim;
-                                                    vertical-alignment: center;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.session-side = "tools"; }
-                                                    }
+                                                NavIcon {
+                                                    icon: "shield";
+                                                    size: 15px;
+                                                    tint: Theme.text-dim;
+                                                    clicked => { root.session-side = "tools"; }
                                                 }
                                                 Text {
                                                     text: "⏱️";
@@ -2240,12 +2325,11 @@ export component AppWindow inherits Window {
                                                     enabled: root.chat-running;
                                                     selected => { root.thinking-selected(); }
                                                 }
-                                                Text {
-                                                    text: "🎙";
-                                                    font-size: 15px;
-                                                    color: Theme.text-dim;
+                                                NavIcon {
+                                                    icon: "voice";
+                                                    size: 15px;
+                                                    tint: Theme.text-dim;
                                                     opacity: 0.4;
-                                                    vertical-alignment: center;
                                                 }
                                                 Rectangle {
                                                     width: 38px;
@@ -2311,15 +2395,11 @@ export component AppWindow inherits Window {
                                         overflow: elide;
                                         horizontal-stretch: 1;
                                     }
-                                    Text {
-                                        text: "🔄";
-                                        font-size: 14px;
-                                        color: Theme.text-dim;
-                                        vertical-alignment: center;
-                                        TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => { root.retry-prompt(); }
-                                        }
+                                    NavIcon {
+                                        icon: "refresh";
+                                        size: 15px;
+                                        tint: Theme.text-dim;
+                                        clicked => { root.retry-prompt(); }
                                     }
                                     Text {
                                         text: "⏹️";
@@ -2372,8 +2452,13 @@ export component AppWindow inherits Window {
                                         HorizontalLayout {
                                             padding-left: 10px;
                                             spacing: 6px;
+                                            NavIcon {
+                                                icon: entry.is-dir ? "files" : "file";
+                                                size: 14px;
+                                                tint: entry.is-dir ? Theme.accent : Theme.icon;
+                                            }
                                             Text {
-                                                text: entry.is-dir ? "📁 " + entry.name : "📄 " + entry.name;
+                                                text: entry.name;
                                                 color: entry.is-dir ? Theme.accent : Theme.text;
                                                 font-size: Theme.font-body;
                                                 vertical-alignment: center;
@@ -2704,7 +2789,7 @@ export component AppWindow inherits Window {
                                     edited => { root.filter-providers(self.text); }
                                 }
                                 RowButton {
-                                    label: (root.mask-accounts ? "👁 " : "🙈 ") + Texts.btn-mask-accounts;
+                                    label: Texts.btn-mask-accounts;
                                     primary: false;
                                     clicked => { root.mask-accounts = !root.mask-accounts; }
                                 }
@@ -2717,9 +2802,9 @@ export component AppWindow inherits Window {
 
                             HorizontalLayout {
                                 spacing: 8px;
-                                RowButton { label: "📦 " + Texts.models-tab-providers; width: 170px; primary: root.models-tab == "providers"; clicked => { root.models-tab = "providers"; } }
-                                RowButton { label: "⚙️ " + Texts.models-tab-models; width: 130px; primary: root.models-tab == "models"; clicked => { root.models-tab = "models"; } }
-                                RowButton { label: "📈 " + Texts.models-tab-usage; width: 170px; primary: root.models-tab == "usage"; clicked => { root.models-tab = "usage"; } }
+                                RowButton { label: Texts.models-tab-providers; width: 170px; primary: root.models-tab == "providers"; clicked => { root.models-tab = "providers"; } }
+                                RowButton { label: Texts.models-tab-models; width: 130px; primary: root.models-tab == "models"; clicked => { root.models-tab = "models"; } }
+                                RowButton { label: Texts.models-tab-usage; width: 170px; primary: root.models-tab == "usage"; clicked => { root.models-tab = "usage"; } }
                             }
 
                             if root.models-tab == "providers": HorizontalLayout {
@@ -2744,10 +2829,10 @@ export component AppWindow inherits Window {
                                             padding-bottom: 10px;
                                             spacing: 12px;
                                             for preset in [
-                                                { icon: "🟢", name: "ChatGPT", url: "https://api.openai.com/v1" },
-                                                { icon: "✳️", name: "Claude", url: "https://api.anthropic.com" },
-                                                { icon: "🔵", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
-                                                { icon: "🖧", name: Texts.label-local-gateway, url: "http://127.0.0.1:18900/v1" },
+                                                { icon: "C", name: "ChatGPT", url: "https://api.openai.com/v1" },
+                                                { icon: "A", name: "Claude", url: "https://api.anthropic.com" },
+                                                { icon: "G", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai" },
+                                                { icon: "L", name: Texts.label-local-gateway, url: "http://127.0.0.1:18900/v1" },
                                             ]: Rectangle {
                                                 height: 56px;
                                                 border-radius: 12px;
@@ -2768,6 +2853,8 @@ export component AppWindow inherits Window {
                                                             Text {
                                                                 text: preset.icon;
                                                                 font-size: 15px;
+                                                                font-weight: 700;
+                                                                color: Theme.accent;
                                                                 horizontal-alignment: center;
                                                                 vertical-alignment: center;
                                                             }
@@ -2903,7 +2990,7 @@ export component AppWindow inherits Window {
                                                         horizontal-stretch: 1;
                                                         alignment: center;
                                                         spacing: 10px;
-                                                        Text { text: "⚡ " + Texts.btn-test; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
+                                                        Text { text: Texts.btn-test; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
                                                         Text { text: Texts.btn-edit; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.edit-provider(provider.id); } } }
                                                         Text { text: Texts.btn-duplicate; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.duplicate-provider(provider.id); } } }
                                                         Text { text: Texts.btn-delete; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.remove-provider(provider.id); } } }
@@ -3240,6 +3327,7 @@ export component AppWindow inherits Window {
                                     color: Theme.text;
                                 }
                                 LineEdit {
+                                    text <=> root.settings-search-text;
                                     placeholder-text: Texts.ph-search-settings;
                                     edited => { root.search-settings(self.text); }
                                 }
@@ -3249,32 +3337,32 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
-                                if root.nav-vis-general: SettingsNavItem { label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
-                                if root.nav-vis-ai: SettingsNavItem { label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
-                                if root.nav-vis-providers: SettingsNavItem { label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🎤 " + Texts.nav-voice; active: root.settings-section == "voice"; clicked => { root.settings-section = "voice"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "⚡ " + Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "📋 " + Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🎨 " + Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🐾 " + Texts.nav-pet; active: root.settings-section == "pet"; clicked => { root.settings-section = "pet"; } }
-                                if root.nav-vis-stubs: SettingsNavItem { label: "🛒 " + Texts.nav-market; active: root.settings-section == "market"; clicked => { root.settings-section = "market"; } }
+                                if root.nav-vis-general: SettingsNavItem { icon: "overview"; label: Texts.nav-settings-overview; active: root.settings-section == "overview"; clicked => { root.settings-section = "overview"; } }
+                                if root.nav-vis-general: SettingsNavItem { icon: "sliders"; label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
+                                if root.nav-vis-ai: SettingsNavItem { icon: "ai"; label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
+                                if root.nav-vis-providers: SettingsNavItem { icon: "providers"; label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "voice"; label: Texts.nav-voice; active: root.settings-section == "voice"; clicked => { root.settings-section = "voice"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "shortcuts"; label: Texts.nav-shortcuts; active: root.settings-section == "shortcuts"; clicked => { root.settings-section = "shortcuts"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "menu"; label: Texts.nav-menu-order; active: root.settings-section == "menu-order"; clicked => { root.settings-section = "menu-order"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "palette"; label: Texts.nav-themes; active: root.settings-section == "themes"; clicked => { root.settings-section = "themes"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "paw"; label: Texts.nav-pet; active: root.settings-section == "pet"; clicked => { root.settings-section = "pet"; } }
+                                if root.nav-vis-stubs: SettingsNavItem { icon: "bag"; label: Texts.nav-market; active: root.settings-section == "market"; clicked => { root.settings-section = "market"; } }
                                 Text {
                                     text: Texts.settings-agents;
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                if root.nav-vis-prompts: SettingsNavItem { label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
-                                if root.nav-vis-prompts: SettingsNavItem { label: "🧩 MCP"; active: root.settings-section == "mcp"; clicked => { root.settings-section = "mcp"; } }
-                                if root.nav-vis-agents: SettingsNavItem { label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
+                                if root.nav-vis-prompts: SettingsNavItem { icon: "prompts"; label: Texts.nav-settings-prompts; active: root.settings-section == "prompts"; clicked => { root.settings-section = "prompts"; } }
+                                if root.nav-vis-mcp: SettingsNavItem { icon: "mcp"; label: "MCP"; active: root.settings-section == "mcp"; clicked => { root.settings-section = "mcp"; } }
+                                if root.nav-vis-agents: SettingsNavItem { icon: "agents"; label: Texts.nav-settings-agents; active: root.settings-section == "agents"; clicked => { root.settings-section = "agents"; } }
                                 Text {
                                     text: Texts.settings-workspace;
                                     font-size: Theme.font-small;
                                     font-weight: 600;
                                     color: Theme.text-dim;
                                 }
-                                if root.nav-vis-workspace: SettingsNavItem { label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
+                                if root.nav-vis-workspace: SettingsNavItem { icon: "workspace"; label: Texts.nav-settings-workspace; active: root.settings-section == "workspace"; clicked => { root.settings-section = "workspace"; } }
                                 Rectangle { vertical-stretch: 1; }
                                 Text {
                                     text: "Agent Harness";
@@ -3525,7 +3613,7 @@ export component AppWindow inherits Window {
                                                     VerticalLayout {
                                                         alignment: center;
                                                         spacing: 6px;
-                                                        Text { text: "🔶"; font-size: 26px; horizontal-alignment: center; }
+                                                        Text { text: "◈"; font-size: 26px; color: Theme.accent; horizontal-alignment: center; }
                                                         Text { text: Texts.icon-daming; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
                                                     }
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 1; root.icon-picked(1); } }
@@ -3540,7 +3628,7 @@ export component AppWindow inherits Window {
                                                     VerticalLayout {
                                                         alignment: center;
                                                         spacing: 6px;
-                                                        Text { text: "🌌"; font-size: 26px; horizontal-alignment: center; }
+                                                        Text { text: "✳"; font-size: 26px; color: Theme.accent; horizontal-alignment: center; }
                                                         Text { text: Texts.icon-quantum; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
                                                     }
                                                     TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 2; root.icon-picked(2); } }
@@ -3819,7 +3907,7 @@ export component AppWindow inherits Window {
                                                             Rectangle {
                                                                 width: 30px; height: 30px;
                                                                 border-radius: 15px;
-                                                                background: mode.dark ? #2e2a22 : #f3ede1;
+                                                                background: mode.dark ? Theme.nav-active : Theme.background;
                                                                 border-width: 1px;
                                                                 border-color: Theme.border;
                                                             }
@@ -3909,7 +3997,7 @@ export component AppWindow inherits Window {
                                                 VerticalLayout {
                                                     padding: 12px;
                                                     spacing: 6px;
-                                                    Text { text: "🎨"; font-size: 22px; }
+                                                    HorizontalLayout { alignment: center; NavIcon { icon: "palette"; size: 24px; } }
                                                     Text { text: Texts.theme-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
                                             }
@@ -4151,7 +4239,7 @@ export component AppWindow inherits Window {
                                                 VerticalLayout {
                                                     padding: 12px;
                                                     spacing: 6px;
-                                                    Text { text: "🐾"; font-size: 22px; }
+                                                    HorizontalLayout { alignment: center; NavIcon { icon: "paw"; size: 24px; } }
                                                     Text { text: Texts.pet-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
                                             }
@@ -4233,6 +4321,47 @@ export component AppWindow inherits Window {
                                     Text { text: Texts.nav-market; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
                                     Text { text: Texts.market-sub; font-size: Theme.font-small; color: Theme.text-dim; }
 
+                                    // Capability center: everything here follows the active kernel.
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Rectangle {
+                                            border-radius: 10px;
+                                            background: Theme.accent-soft;
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                padding-top: 4px;
+                                                padding-bottom: 4px;
+                                                Text { text: Texts.market-kernel-label + ": " + root.market-kernel; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        RowButton {
+                                            label: Texts.market-official;
+                                            primary: true;
+                                            enabled: root.market-official-available;
+                                            clicked => { root.open-market-official(); }
+                                        }
+                                        if !root.market-official-available: Text {
+                                            text: Texts.market-official-missing;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: Texts.market-capabilities-title;
+                                        font-size: Theme.font-small;
+                                        font-weight: 600;
+                                        color: Theme.text-dim;
+                                    }
+                                    Text {
+                                        text: root.market-capabilities;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-dim;
+                                        wrap: word-wrap;
+                                    }
+
                                     Rectangle {
                                         background: Theme.panel-raised;
                                         border-radius: 12px;
@@ -4251,25 +4380,106 @@ export component AppWindow inherits Window {
                                                         border-radius: 14px;
                                                         background: root.market-tab == "themes" ? Theme.accent-soft : transparent;
                                                         HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.market-tab-themes; font-size: Theme.font-small; color: root.market-tab == "themes" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
-                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "themes"; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "themes"; root.market-tab-picked("themes"); } }
                                                     }
                                                     Rectangle {
                                                         border-radius: 14px;
                                                         background: root.market-tab == "pet" ? Theme.accent-soft : transparent;
                                                         HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.nav-pet; font-size: Theme.font-small; color: root.market-tab == "pet" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
-                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "pet"; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "pet"; root.market-tab-picked("pet"); } }
                                                     }
                                                     Rectangle {
                                                         border-radius: 14px;
                                                         background: root.market-tab == "installed" ? Theme.accent-soft : transparent;
                                                         HorizontalLayout { padding: 8px; padding-left: 14px; padding-right: 14px; Text { text: Texts.market-tab-installed; font-size: Theme.font-small; color: root.market-tab == "installed" ? Theme.accent : Theme.text-dim; vertical-alignment: center; } }
-                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "installed"; } }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.market-tab = "installed"; root.market-tab-picked("installed"); } }
                                                     }
                                                 }
-                                                LineEdit { placeholder-text: Texts.market-search-ph; horizontal-stretch: 1; }
-                                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { } }
+                                                LineEdit {
+                                                    text <=> root.market-search;
+                                                    placeholder-text: Texts.market-search-ph;
+                                                    horizontal-stretch: 1;
+                                                    edited => { root.market-search-changed(self.text); }
+                                                }
+                                                RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-market(); } }
                                             }
-                                            Text { text: Texts.market-loading; font-size: Theme.font-body; color: Theme.text-dim; }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Text { text: Texts.market-root; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                                Text { text: root.market-root-path; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                                RowButton { label: Texts.market-open-folder; primary: false; clicked => { root.open-market-folder(); } }
+                                            }
+
+                                            if root.market-rows.length == 0: Rectangle {
+                                                background: Theme.panel;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                VerticalLayout {
+                                                    padding: 12px;
+                                                    spacing: 6px;
+                                                    HorizontalLayout { alignment: center; NavIcon { icon: "bag"; size: 24px; } }
+                                                    Text { text: Texts.market-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                                }
+                                            }
+
+                                            for entry in root.market-rows: Rectangle {
+                                                height: 84px;
+                                                border-radius: Theme.radius-lg;
+                                                border-width: 1px;
+                                                border-color: entry.installed ? Theme.accent : Theme.border;
+                                                background: entry.installed ? Theme.accent-soft : Theme.panel;
+
+                                                HorizontalLayout {
+                                                    padding: 12px;
+                                                    spacing: 12px;
+                                                    Rectangle {
+                                                        width: 44px;
+                                                        height: 44px;
+                                                        border-radius: 22px;
+                                                        background: Theme.panel-raised;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border;
+                                                        HorizontalLayout {
+                                                            alignment: center;
+                                                            VerticalLayout {
+                                                                alignment: center;
+                                                                NavIcon { icon: entry.kind == "theme" ? "palette" : "paw"; size: 18px; }
+                                                            }
+                                                        }
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 2px;
+                                                        horizontal-stretch: 1;
+                                                        HorizontalLayout {
+                                                            spacing: 8px;
+                                                            Text { text: entry.name; font-size: Theme.font-body; font-weight: 600; color: Theme.text; overflow: elide; }
+                                                            Rectangle {
+                                                                height: 18px;
+                                                                border-radius: 6px;
+                                                                background: Theme.panel-raised;
+                                                                HorizontalLayout {
+                                                                    padding-left: 8px;
+                                                                    padding-right: 8px;
+                                                                    Text { text: entry.kind == "theme" ? Texts.market-tab-themes : Texts.nav-pet; font-size: 10px; color: Theme.text-dim; vertical-alignment: center; }
+                                                                }
+                                                            }
+                                                        }
+                                                        Text { text: entry.author; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                        Text { text: entry.description; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                                    }
+                                                    HorizontalLayout {
+                                                        alignment: center;
+                                                        if entry.installed: Text { text: Texts.market-installed; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; }
+                                                        if !entry.installed: RowButton { label: Texts.market-install; primary: true; clicked => { root.install-market(entry.kind, entry.id); } }
+                                                    }
+                                                }
+                                            }
+
+                                            Text { text: root.market-status; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                            Text { text: Texts.market-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                         }
                                     }
                                 }
@@ -4514,9 +4724,9 @@ export component AppWindow inherits Window {
                                                 enabled: !provider.native;
                                                 toggled => { root.activate-provider(provider.id); }
                                             }
-                                            Text { text: "⚡"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
-                                            Text { text: "✎"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.edit-provider(provider.id); } } }
-                                            Text { text: "🗑"; font-size: 12px; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.remove-provider(provider.id); } } }
+                                            NavIcon { icon: "ai"; size: 14px; tint: Theme.text-dim; clicked => { root.probe-provider(provider.id); } }
+                                            NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.edit-provider(provider.id); } }
+                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.remove-provider(provider.id); } }
                                         }
                                     }
                                 }
@@ -4550,7 +4760,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 16px;
                                         spacing: 6px;
-                                        Text { text: "🧩"; font-size: 22px; }
+                                        HorizontalLayout { alignment: center; NavIcon { icon: "mcp"; size: 24px; } }
                                         Text { text: Texts.msg_mcp_unsupported; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                     }
                                 }
@@ -4765,7 +4975,7 @@ export component AppWindow inherits Window {
 
             // ---- MCP scan dialog ----
             if root.mcp-scan-open: Rectangle {
-                background: #00000066;
+                background: Theme.scrim;
                 TouchArea { clicked => { } }  // swallow clicks behind the dialog
                 Rectangle {
                     width: 560px;

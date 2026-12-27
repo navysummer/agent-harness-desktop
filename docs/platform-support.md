@@ -1,0 +1,51 @@
+# 跨平台 / 跨架构支持矩阵
+
+> 目标矩阵见 [ui-spec.md](ui-spec.md) §0.3（12 组合中 9 个可构建）。
+> 本文列出**每个功能**在各平台的实现方式与降级行为，新增功能必须在这里登记。
+
+## 1. 平台底座
+
+| 能力 | Windows | macOS | Linux |
+|---|---|---|---|
+| 窗口/渲染 | winit + FemtoVG | winit + FemtoVG | winit + FemtoVG |
+| 应用图标 | 安装器 + 快捷方式（`app.ico`） | `.app` 包（`AppIcon.icns`） | `.desktop` + hicolor PNG |
+| 托盘图标 | 资产已就绪（`tray-*.png`），宿主后置（见 §3） | 同左（模板图 `tray-template-*`） | 不提供（需 GTK/libappindicator） |
+| 密钥存储 | Credential Manager | Keychain | Secret Service |
+| 打开文件夹 | `explorer` | `open` | `xdg-open` |
+| 打开链接 | `cmd /C start` | `open` | `xdg-open` |
+| 进程探测 | 1.5s 超时 + 杀进程（ADR-0009） | 同左 | 同左 |
+| 配置文件 | `%USERPROFILE%\.agent-harness-desktop` | `~/.agent-harness-desktop` | 同左 |
+
+## 2. 功能
+
+| 功能 | Win x86/x64/arm64 | macOS x64/arm64 | Linux x64/x86/arm64/armv7 | 说明 |
+|---|---|---|---|---|
+| 会话 / 流式渲染 / 工具卡片 | ✅ | ✅ | ✅ | 依赖内核 CLI 自身 |
+| 文件浏览 / 编辑器 / 语法高亮 | ✅ | ✅ | ✅ | syntect 纯 Rust |
+| Git 面板 | ✅ | ✅ | ✅ | git CLI 子进程（ADR-0004） |
+| 运行历史 / 控制台 / 瀑布图 | ✅ | ✅ | ✅ | JSONL，无数据库 |
+| 供应商 / 授权写入内核配置 | ✅ | ✅ | ✅ | 原子写 + `.bak`；密钥进钥匙串 |
+| 主题包 / 桌宠包 / 资源市场 | ✅ | ✅ | ✅ | 纯数据 + 本地目录，离线可用 |
+| 能力中心（按内核） | ✅ | ✅ | ✅ | 元数据表 + 官方入口链接 |
+| 实时语音 | ✅ | ✅ | ✅ | 仅保存配置（音频管线后置） |
+| 桌宠窗口 | ✅ | ✅ | ✅ | 需要窗口置顶 API，后置 |
+| 系统托盘 | ⏳ | ⏳ | ❌ | 见 §3 |
+| 内核安装检测 | ✅ | ✅ | ✅ | arm32 上 Node 系内核"尽力而为" |
+
+图例：✅ 可用 / ⏳ 资产与设计就绪、宿主待接 / ❌ 平台限制（有降级路径）。
+
+## 3. 已知限制与降级
+
+1. **托盘**：图标资产已设计并随包分发；宿主需要主线程事件循环（macOS `NSStatusItem`、
+   Windows `Shell_NotifyIcon`），Slint 目前未暴露该钩子，Linux 另需 GTK + libappindicator。
+   降级：关闭窗口即退出，窗口可从任务栏/Dock 重新打开；不阻塞任何其它功能。
+2. **实时语音**：只做配置与密钥管理，音频采集/回放依赖系统能力，未接入。
+3. **桌宠窗口**：包管理与预览已可用；透明置顶窗口需要平台特定的窗口属性，暂以列表预览呈现。
+4. **armv7 Linux**：应用本体可构建运行；Node 系内核在该架构支持很弱（requirements §2.4）。
+
+## 4. 新增功能的检查项
+
+- 是否引入了 C 依赖？（禁止：armv7/arm64 交叉编译会失败）
+- 是否调用了平台外部命令？（必须走 `open_in_file_manager` / `open_external` 这类集中封装）
+- 是否有降级路径？（无法实现时必须给出可用替代，并在本表登记）
+- 是否更新了 `.github/workflows/ci.yml` 的 `cargo check` 矩阵？

@@ -112,6 +112,75 @@ impl KernelProviders {
     }
 }
 
+/// The app's own provider list (one book for every kernel).
+///
+/// Providers belong to the application, not to a kernel: the user maintains
+/// one table and *authorizes* a provider into the kernels that should use it
+/// (each authorization writes that kernel's native config).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ProviderBook {
+    #[serde(default)]
+    pub profiles: Vec<ProviderProfile>,
+}
+
+impl ProviderBook {
+    /// Validates every profile and rejects duplicate ids.
+    pub fn validate(&self) -> Result<()> {
+        let mut ids = std::collections::HashSet::new();
+        for profile in &self.profiles {
+            profile.validate()?;
+            if !ids.insert(profile.id.as_str()) {
+                return Err(Error::InvalidProfile(format!(
+                    "duplicate profile id `{}`",
+                    profile.id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn active(&self) -> Option<&ProviderProfile> {
+        self.profiles.iter().find(|p| p.active)
+    }
+
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<&ProviderProfile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    /// Marks `id` as the only active profile.
+    pub fn activate(&mut self, id: &str) -> Result<()> {
+        let target = self
+            .find(id)
+            .ok_or_else(|| Error::UnknownProvider(id.to_string(), "app".to_owned()))?;
+        target.validate()?;
+        for profile in &mut self.profiles {
+            profile.active = profile.id == id;
+        }
+        Ok(())
+    }
+
+    /// Inserts or replaces a profile (same id = update in place).
+    pub fn upsert(&mut self, profile: ProviderProfile) -> Result<()> {
+        profile.validate()?;
+        match self.profiles.iter().position(|p| p.id == profile.id) {
+            Some(index) => self.profiles[index] = profile,
+            None => self.profiles.push(profile),
+        }
+        Ok(())
+    }
+
+    pub fn remove(&mut self, id: &str) -> Result<()> {
+        let before = self.profiles.len();
+        self.profiles.retain(|p| p.id != id);
+        if self.profiles.len() == before {
+            return Err(Error::UnknownProvider(id.to_string(), "app".to_owned()));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +251,70 @@ mod tests {
             set.validate_for_kernel(&KernelId::new("pi")),
             Err(Error::InvalidProfile(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod book_tests {
+    use super::*;
+
+    fn profile(id: &str) -> ProviderProfile {
+        ProviderProfile {
+            updated_at: None,
+            id: id.to_string(),
+            name: id.to_string(),
+            base_url: "https://api.example.com".into(),
+            api_key_ref: format!("ah/app/{id}"),
+            api_key_expr: String::new(),
+            model: "default".into(),
+            notes: String::new(),
+            active: false,
+        }
+    }
+
+    #[test]
+    fn upsert_adds_then_updates() {
+        let mut book = ProviderBook::default();
+        book.upsert(profile("a")).expect("add");
+        let mut renamed = profile("a");
+        renamed.name = "renamed".into();
+        book.upsert(renamed).expect("update");
+        assert_eq!(book.profiles.len(), 1);
+        assert_eq!(book.find("a").map(|p| p.name.as_str()), Some("renamed"));
+    }
+
+    #[test]
+    fn activation_is_exclusive_and_validated() {
+        let mut book = ProviderBook {
+            profiles: vec![profile("a"), profile("b")],
+        };
+        book.activate("b").expect("activate");
+        assert_eq!(book.active().map(|p| p.id.as_str()), Some("b"));
+        assert!(book.activate("missing").is_err());
+
+        let mut bad = profile("x");
+        bad.base_url = "ftp://nope".into();
+        let broken = ProviderBook {
+            profiles: vec![bad],
+        };
+        assert!(broken.validate().is_err());
+    }
+
+    #[test]
+    fn remove_reports_unknown_ids() {
+        let mut book = ProviderBook {
+            profiles: vec![profile("a")],
+        };
+        book.remove("a").expect("remove");
+        assert_eq!(book.profiles, Vec::new());
+        assert!(book.remove("a").is_err());
+    }
+
+    #[test]
+    fn duplicate_ids_are_rejected() {
+        let book = ProviderBook {
+            profiles: vec![profile("a"), profile("a")],
+        };
+        assert!(book.validate().is_err());
     }
 }

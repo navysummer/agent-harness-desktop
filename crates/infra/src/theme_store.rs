@@ -48,7 +48,26 @@ fn colors(
         nav_active: nav_active.into(),
         code_bg: code_bg.into(),
         code_fg: code_fg.into(),
+        // Filled by `with_icons`; empty means "derive from text_dim/accent".
+        icon: String::new(),
+        icon_active: String::new(),
+        scrim: String::new(),
+        shadow: String::new(),
+        glow_screen: String::new(),
     }
+}
+
+/// Adds the optional icon tokens to a colour table (docs/ui-spec.md §2.2).
+fn with_icons(
+    mut colors: ThemeColors,
+    icon: &str,
+    icon_active: &str,
+    glow_screen: &str,
+) -> ThemeColors {
+    icon.clone_into(&mut colors.icon);
+    icon_active.clone_into(&mut colors.icon_active);
+    glow_screen.clone_into(&mut colors.glow_screen);
+    colors
 }
 
 fn accent(name: &str, light: &str, light_soft: &str, dark: &str, dark_soft: &str) -> ThemeAccent {
@@ -80,13 +99,23 @@ fn plum() -> ThemeSpec {
         author: "agent-harness".to_owned(),
         description: "柔和浅色的默认主题：白卡片、细边框、柔紫强调色。".to_owned(),
         colors: ThemeModes {
-            light: colors(
-                "#f4f3f6", "#ffffff", "#f7f6f9", "#e6e4ea", "#26242a", "#86838f", "#3d7a4e",
-                "#8f6614", "#a33a30", "#efe9f1", "#f6f4f8", "#3a373f",
+            light: with_icons(
+                colors(
+                    "#f4f3f6", "#ffffff", "#f7f6f9", "#e6e4ea", "#26242a", "#86838f", "#3d7a4e",
+                    "#8f6614", "#a33a30", "#efe9f1", "#f6f4f8", "#3a373f",
+                ),
+                "#86838f",
+                "#6f5d78",
+                "#f3e8ee",
             ),
-            dark: colors(
-                "#1e1c22", "#26232b", "#2d2a33", "#3a3640", "#ece9f0", "#a09ba8", "#6fbf8a",
-                "#e0b25c", "#e08b80", "#332f3a", "#221f27", "#ddd8e4",
+            dark: with_icons(
+                colors(
+                    "#1e1c22", "#26232b", "#2d2a33", "#3a3640", "#ece9f0", "#a09ba8", "#6fbf8a",
+                    "#e0b25c", "#e08b80", "#332f3a", "#221f27", "#ddd8e4",
+                ),
+                "#a09ba8",
+                "#b9a6c4",
+                "#2a1f28",
             ),
         },
         accents: plum_accents(),
@@ -103,13 +132,23 @@ fn ink() -> ThemeSpec {
         author: "agent-harness".to_owned(),
         description: "宣纸底色配墨金强调色，标题使用衬线字体。".to_owned(),
         colors: ThemeModes {
-            light: colors(
-                "#f3ede1", "#fffaf0", "#f7f1e5", "#e2d8c3", "#2e2a22", "#857c6b", "#4a7c59",
-                "#a97a1f", "#a33a30", "#efe5d2", "#f6efe1", "#3a3227",
+            light: with_icons(
+                colors(
+                    "#f3ede1", "#fffaf0", "#f7f1e5", "#e2d8c3", "#2e2a22", "#857c6b", "#4a7c59",
+                    "#a97a1f", "#a33a30", "#efe5d2", "#f6efe1", "#3a3227",
+                ),
+                "#857c6b",
+                "#a8842f",
+                "#f1e3c8",
             ),
-            dark: colors(
-                "#1b1915", "#24211b", "#2c2820", "#3d382d", "#f1e9d8", "#a89e88", "#79b389",
-                "#dcb263", "#e08b80", "#332e24", "#1f1c17", "#e9e0cc",
+            dark: with_icons(
+                colors(
+                    "#1b1915", "#24211b", "#2c2820", "#3d382d", "#f1e9d8", "#a89e88", "#79b389",
+                    "#dcb263", "#e08b80", "#332e24", "#1f1c17", "#e9e0cc",
+                ),
+                "#a89e88",
+                "#d8b866",
+                "#2c2418",
             ),
         },
         accents: vec![

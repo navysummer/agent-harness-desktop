@@ -82,3 +82,13 @@ id 仅允许 ascii 字母/数字/`-`/`_` 且禁止 `.`/`..`（防路径逃逸）
 与行列数而不解码像素（`ah-domain` 保持零 IO）。内置包（藕紫 / 墨金）首次启动物化到配置目录便于用户复制，
 但 id 保留：不可删除、不可被导入覆盖；删除当前使用中的包时服务层自动回退/清空选择，界面永远有可用令牌。
 理由：主题/桌宠来自用户可编辑的文件夹，是唯一"外部内容进入界面"的通道，必须用数据契约把可执行面收敛为零。
+
+### ADR-0011 图标与托盘：资产入库、按平台接线，托盘宿主后置
+应用图标与托盘图标都由 `scripts/gen_icons.py`（纯标准库）生成并入库：`assets/icons/`
+含 `icon.svg`（设计源）、`app-{16..512}.png`、`app.ico`、`app.icns`、`tray-{16,22,32}.png`、
+`tray-template-{16,22,32}.png`（macOS 模板图）与 `tray-22.rgba`（托盘代码直接嵌入，免图像解码）。
+发布链路按平台接线：macOS 用 `AppIcon.icns` + `CFBundleIconFile`，Windows 用 `app.ico`（安装器与快捷方式），
+Linux 用 `.desktop` + hicolor PNG。理由：Slint 未暴露窗口图标与事件循环 API，OS 级图标必须由打包层提供；
+托盘宿主需要主线程事件循环（macOS `NSStatusItem`、Windows `Shell_NotifyIcon`），而 Linux 需要 GTK +
+libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因此托盘按平台条件编译，Linux 保持无托盘
+（窗口仍可从任务栏恢复），与"跨架构不背 C 依赖"的总原则一致。

@@ -42,6 +42,22 @@ pub struct ThemeColors {
     pub nav_active: String,
     pub code_bg: String,
     pub code_fg: String,
+    /// Icon colour (line icons); empty = fall back to `text_dim`, so packs
+    /// written before icons existed keep loading.
+    #[serde(default)]
+    pub icon: String,
+    /// Active icon colour; empty = fall back to the current accent.
+    #[serde(default)]
+    pub icon_active: String,
+    /// Modal scrim behind dialogs; empty = `#00000066`.
+    #[serde(default)]
+    pub scrim: String,
+    /// Drop-shadow colour of floating cards; empty = `#00000018`.
+    #[serde(default)]
+    pub shadow: String,
+    /// Screen-glow tint (settings > 屏幕光圈); empty = the soft accent.
+    #[serde(default)]
+    pub glow_screen: String,
 }
 
 impl ThemeColors {
@@ -63,6 +79,30 @@ impl ThemeColors {
             ("code_bg", &self.code_bg),
             ("code_fg", &self.code_fg),
         ]
+    }
+
+    /// Optional tokens: an empty value means "derive from the required ones"
+    /// (`icon` -> `text_dim`, `icon_active` -> accent), which keeps theme
+    /// packs written before these tokens existed loadable.
+    #[must_use]
+    pub fn optional_tokens(&self) -> [(&'static str, &str); 5] {
+        [
+            ("icon", &self.icon),
+            ("icon_active", &self.icon_active),
+            ("scrim", &self.scrim),
+            ("shadow", &self.shadow),
+            ("glow_screen", &self.glow_screen),
+        ]
+    }
+
+    /// Icon colour with its documented fallback applied.
+    #[must_use]
+    pub fn icon_or_default(&self) -> &str {
+        if self.icon.is_empty() {
+            &self.text_dim
+        } else {
+            &self.icon
+        }
     }
 }
 
@@ -238,6 +278,17 @@ pub fn validate_theme(spec: &ThemeSpec) -> Result<(), String> {
             spec.id
         ));
     }
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        for (token, value) in spec.colors(mode).optional_tokens() {
+            if !value.is_empty() && !is_hex_color(value) {
+                return Err(format!(
+                    "theme `{}`: {} colour `{token}` = `{value}` is not a hex colour",
+                    spec.id,
+                    mode.key()
+                ));
+            }
+        }
+    }
     for (index, accent) in spec.accents.iter().enumerate() {
         for (field, value) in [
             ("light", &accent.light),
@@ -300,6 +351,11 @@ mod tests {
             nav_active: "#efe9f1".into(),
             code_bg: "#f6f4f8".into(),
             code_fg: "#3a373f".into(),
+            icon: String::new(),
+            icon_active: String::new(),
+            scrim: String::new(),
+            shadow: String::new(),
+            glow_screen: String::new(),
         }
     }
 
@@ -377,6 +433,23 @@ mod tests {
         let pack = spec();
         assert_eq!(pack.accent(7).map(|a| a.name.as_str()), Some("藕紫"));
         assert_eq!(pack.colors(ThemeMode::Dark).text, "#26242a");
+    }
+
+    #[test]
+    fn icon_tokens_are_optional_but_validated() {
+        let mut pack = spec();
+        pack.colors.light.icon = "#86838f".into();
+        validate_theme(&pack).expect("hex icons are fine");
+        assert_eq!(pack.colors(ThemeMode::Light).icon_or_default(), "#86838f");
+
+        let mut broken = spec();
+        broken.colors.dark.icon_active = "gold".into();
+        let error = validate_theme(&broken).expect_err("must reject");
+        assert!(error.contains("icon_active"), "{error}");
+
+        // Older packs have no icon tokens at all: they fall back to text_dim.
+        let old = spec();
+        assert_eq!(old.colors(ThemeMode::Dark).icon_or_default(), "#86838f");
     }
 
     #[test]

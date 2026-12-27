@@ -161,6 +161,23 @@ pub struct UiTexts {
     pub market_tab_installed: &'static str,
     pub market_search_ph: &'static str,
     pub market_loading: &'static str,
+    pub market_root: &'static str,
+    pub market_empty: &'static str,
+    pub market_hint: &'static str,
+    pub market_install: &'static str,
+    pub market_installed: &'static str,
+    pub market_open_folder: &'static str,
+    pub market_count: &'static str,
+    pub market_official: &'static str,
+    pub market_kernel_label: &'static str,
+    pub market_capabilities_title: &'static str,
+    pub market_official_missing: &'static str,
+    pub cap_mcp: &'static str,
+    pub cap_agents: &'static str,
+    pub cap_models: &'static str,
+    pub cap_native_config: &'static str,
+    pub msg_market_installed: &'static str,
+    pub msg_market_failed: &'static str,
     pub prompts_sub: &'static str,
     pub instructions_global_tab: &'static str,
     pub instructions_project_tab: &'static str,
@@ -512,6 +529,23 @@ const ZH: UiTexts = UiTexts {
     market_tab_installed: "已安装",
     market_search_ph: "搜索资源包",
     market_loading: "资源包列表暂不可用，稍后刷新重试。",
+    market_root: "市场目录",
+    market_empty: "市场目录里还没有资源包。",
+    market_hint: "把主题包（含 theme.toml）或桌宠包（含 pet.toml 与精灵表）文件夹放进市场目录的 themes/ 或 pets/ 下，然后刷新。安装即启用。",
+    market_install: "安装",
+    market_installed: "已安装",
+    market_open_folder: "打开市场目录",
+    market_count: "{e} 个资源包",
+    market_official: "官方市场",
+    market_kernel_label: "当前内核",
+    market_capabilities_title: "该内核支持的能力",
+    market_official_missing: "该内核暂无官方市场入口",
+    cap_mcp: "MCP 配置管理",
+    cap_agents: "子智能体定义",
+    cap_models: "模型目录",
+    cap_native_config: "写入内核原生配置",
+    msg_market_installed: "已安装 {e}",
+    msg_market_failed: "资源市场操作失败：{e}",
     prompts_sub: "设置助手在所有任务或指定项目中遵循的指令。",
     instructions_global_tab: "全局",
     instructions_project_tab: "选择项目",
@@ -863,6 +897,23 @@ const EN: UiTexts = UiTexts {
     market_tab_installed: "Installed",
     market_search_ph: "Search packs",
     market_loading: "Pack catalog is unavailable right now; refresh later.",
+    market_root: "Catalog folder",
+    market_empty: "No packs in the catalog yet.",
+    market_hint: "Drop theme folders (theme.toml) or pet folders (pet.toml + sheet) into themes/ or pets/ inside the catalog, then refresh. Installing also activates.",
+    market_install: "Install",
+    market_installed: "Installed",
+    market_open_folder: "Open catalog folder",
+    market_count: "{e} packs",
+    market_official: "Official market",
+    market_kernel_label: "Current kernel",
+    market_capabilities_title: "Capabilities of this kernel",
+    market_official_missing: "This kernel has no official market yet",
+    cap_mcp: "MCP configuration",
+    cap_agents: "Subagent definitions",
+    cap_models: "Model catalog",
+    cap_native_config: "Native config writing",
+    msg_market_installed: "Installed {e}",
+    msg_market_failed: "Market operation failed: {e}",
     prompts_sub: "Instructions the assistant follows in all tasks or a chosen project.",
     instructions_global_tab: "Global",
     instructions_project_tab: "Choose project",
@@ -1112,6 +1163,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_themes(t.nav_themes.into());
     global.set_nav_pet(t.nav_pet.into());
     global.set_nav_market(t.nav_market.into());
+    apply_market_texts(app, t);
     global.set_label_app_icon(t.label_app_icon.into());
     global.set_hint_icon_theme(t.hint_icon_theme.into());
     global.set_label_glow_app(t.label_glow_app.into());
@@ -1261,6 +1313,26 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
 }
 
 /// Applies the settings-overview strings.
+/// Capability-center / market strings (kept separate to keep `apply_texts`
+/// within the lint budget).
+fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_market_root(t.market_root.into());
+    global.set_market_empty(t.market_empty.into());
+    global.set_market_hint(t.market_hint.into());
+    global.set_market_install(t.market_install.into());
+    global.set_market_installed(t.market_installed.into());
+    global.set_market_open_folder(t.market_open_folder.into());
+    global.set_market_official(t.market_official.into());
+    global.set_market_kernel_label(t.market_kernel_label.into());
+    global.set_market_capabilities_title(t.market_capabilities_title.into());
+    global.set_market_official_missing(t.market_official_missing.into());
+    global.set_cap_mcp(t.cap_mcp.into());
+    global.set_cap_agents(t.cap_agents.into());
+    global.set_cap_models(t.cap_models.into());
+    global.set_cap_native_config(t.cap_native_config.into());
+}
+
 fn apply_overview_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_ov_subtitle(t.ov_subtitle.into());

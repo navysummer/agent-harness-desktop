@@ -1,0 +1,195 @@
+//! Per-kernel capability profile.
+//!
+//! The cockpit adapts to the kernel it is driving: the capability center lists
+//! that kernel's official entry and local catalog, and settings only offer the
+//! sections the kernel can actually honour (MCP config, subagents, model
+//! catalogue, native config writing). The table here is metadata; the live
+//! truth still comes from the adapter (`supports_mcp`, `catalog_models`, …).
+
+/// What the app may offer while `id` is the active kernel.
+///
+/// The capability flags are deliberately flat booleans: they map 1:1 onto the
+/// settings sections the UI gates, and grouping them would only add noise.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KernelCapabilities {
+    pub id: String,
+    pub display: String,
+    /// Official market / portal of this kernel; empty when it has none.
+    pub official_market: String,
+    /// Docs or repository used by "了解该内核".
+    pub docs: String,
+    /// Sub-folder of the local catalog that belongs to this kernel.
+    pub market_folder: String,
+    /// The kernel exposes an MCP configuration the app can edit.
+    pub supports_mcp: bool,
+    /// The kernel loads subagent definitions the app can edit.
+    pub supports_agents: bool,
+    /// The kernel can list its model catalogue over a control session.
+    pub supports_model_catalog: bool,
+    /// Provider switching writes the kernel's own config file.
+    pub supports_native_config: bool,
+}
+
+impl KernelCapabilities {
+    /// Whether the settings sub-page `section` applies to this kernel.
+    ///
+    /// App-level sections (language, appearance, themes, pets, market,
+    /// prompts, workspace) always apply; kernel-level ones depend on the
+    /// flags above.
+    #[must_use]
+    pub fn supports_section(&self, section: &str) -> bool {
+        match section {
+            "mcp" => self.supports_mcp,
+            "agents" => self.supports_agents,
+            "models" => self.supports_model_catalog,
+            _ => true,
+        }
+    }
+
+    /// Capability checklist shown on the capability-center page.
+    #[must_use]
+    pub fn checklist(&self) -> Vec<(&'static str, bool)> {
+        vec![
+            ("mcp", self.supports_mcp),
+            ("agents", self.supports_agents),
+            ("models", self.supports_model_catalog),
+            ("native_config", self.supports_native_config),
+        ]
+    }
+}
+
+/// Sanitises a kernel id into a directory name (`claude-code` stays as is).
+fn folder_for(id: &str) -> String {
+    // Non-safe characters collapse into single dashes so hostile ids cannot
+    // produce empty path segments (`a/../b` -> `a-b`).
+    let mut cleaned = String::new();
+    for c in id.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            cleaned.push(c);
+        } else if !cleaned.ends_with('-') {
+            cleaned.push('-');
+        }
+    }
+    let cleaned = cleaned.trim_matches('-').to_owned();
+    if cleaned.is_empty() {
+        "unknown".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// Capability profile of `id`; unknown kernels get the generic profile.
+///
+/// Official URLs were verified when the table was written (2026-12); they are
+/// metadata and may drift, so the UI never hard-fails on them.
+#[must_use]
+pub fn capabilities_for(id: &str) -> KernelCapabilities {
+    let (display, official_market, docs) = match id {
+        "pi" => (
+            "Pi",
+            "https://pi.dev",
+            "https://github.com/earendil-works/pi",
+        ),
+        "claude-code" => (
+            "Claude Code",
+            "https://docs.claude.com/en/docs/claude-code",
+            "https://docs.claude.com/en/docs/claude-code",
+        ),
+        "codex" => (
+            "Codex",
+            "https://github.com/openai/codex",
+            "https://github.com/openai/codex",
+        ),
+        "gemini-cli" => (
+            "Gemini CLI",
+            "https://github.com/google-gemini/gemini-cli",
+            "https://github.com/google-gemini/gemini-cli",
+        ),
+        "grok-build" => ("Grok Build", "https://x.ai", "https://x.ai"),
+        "opencode" => ("OpenCode", "https://opencode.ai", "https://opencode.ai"),
+        "kimi-code" => (
+            "Kimi Code",
+            "https://github.com/MoonshotAI/kimi-cli",
+            "https://github.com/MoonshotAI/kimi-cli",
+        ),
+        "minimax-code" => (
+            "MiniMax Code",
+            "https://www.minimax.io",
+            "https://www.minimax.io",
+        ),
+        "deepseek-harness" => (
+            "DeepSeek Harness",
+            "https://www.deepseek.com",
+            "https://www.deepseek.com",
+        ),
+        "antigravity" => (
+            "Antigravity",
+            "https://antigravity.google",
+            "https://antigravity.google",
+        ),
+        "oh-my-pi" => (
+            "Oh My Pi",
+            "https://github.com/earendil-works/pi",
+            "https://github.com/earendil-works/pi",
+        ),
+        "openclaw" => ("OpenClaw", "", "https://github.com/openclaw/openclaw"),
+        "hermes" => ("Hermes", "", "https://github.com/NousResearch/Hermes"),
+        "zcode" => ("ZCode", "", ""),
+        other => (other, "", ""),
+    };
+
+    // Only Pi exposes all four kernel-level capabilities today; the generic
+    // CLI adapters stream events but do not manage MCP/subagent config or
+    // list models without a live session.
+    let is_pi = id == "pi";
+    KernelCapabilities {
+        id: id.to_owned(),
+        display: display.to_owned(),
+        official_market: official_market.to_owned(),
+        docs: docs.to_owned(),
+        market_folder: folder_for(id),
+        supports_mcp: is_pi,
+        supports_agents: is_pi,
+        supports_model_catalog: is_pi,
+        supports_native_config: is_pi,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pi_has_the_full_profile() {
+        let caps = capabilities_for("pi");
+        assert_eq!(caps.official_market, "https://pi.dev");
+        assert_eq!(caps.market_folder, "pi");
+        for section in ["mcp", "agents", "models", "providers"] {
+            assert!(caps.supports_section(section), "{section} must apply to pi");
+        }
+        assert!(caps.checklist().iter().all(|(_, ok)| *ok));
+    }
+
+    #[test]
+    fn generic_kernels_are_limited_to_the_shared_core() {
+        let caps = capabilities_for("claude-code");
+        assert_eq!(caps.display, "Claude Code");
+        assert!(!caps.supports_mcp, "MCP config is Pi-only today");
+        assert!(!caps.supports_agents);
+        assert!(
+            caps.supports_section("themes"),
+            "app-level sections always apply"
+        );
+        assert!(caps.supports_section("providers"));
+        assert!(!caps.supports_section("agents"));
+    }
+
+    #[test]
+    fn unknown_kernel_falls_back_and_ids_become_folders() {
+        let caps = capabilities_for("weird/../id");
+        assert_eq!(caps.market_folder, "weird-id");
+        assert_eq!(caps.official_market, "");
+        assert_eq!(caps.docs, "");
+    }
+}

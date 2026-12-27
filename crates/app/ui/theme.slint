@@ -49,6 +49,16 @@ export global Theme {
     in-out property <color> code-bg: #f6f4f8;
     in-out property <color> code-fg: #3a373f;
 
+    // ---- icons (every line icon, rail and settings alike, shares this
+    // colour family; a theme pack tints them via the optional icon tokens) ----
+    in-out property <color> icon: #86838f;
+    in-out property <color> icon-active: #6f5d78;
+
+    // ---- chrome (all themeable, no literals in components) ----
+    in-out property <color> scrim: #00000066;
+    in-out property <color> shadow: #00000018;
+    in-out property <color> glow-screen: #f3e8ee;
+
     // ---- type scale & radii ----
     out property <length> font-title: 20px;
     out property <length> font-body: 14px;

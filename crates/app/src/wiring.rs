@@ -303,6 +303,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_waterfall(app, state);
     wire_theme_packs(app, state);
     wire_pet(app, state);
+    wire_market(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
     wire_voice(app, state);
@@ -342,23 +343,7 @@ fn wire_settings_search(app: &AppWindow, state: &Arc<AppState>) {
         move |text| {
             let Some(app) = weak.upgrade() else { return };
             let needle = text.trim().to_lowercase();
-            let t = state.text();
-            let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(&needle);
-            app.set_nav_vis_general(hits(t.nav_settings_general));
-            app.set_nav_vis_ai(hits(t.nav_settings_ai));
-            app.set_nav_vis_providers(hits(t.nav_settings_providers));
-            app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
-            app.set_nav_vis_agents(hits(t.nav_settings_agents));
-            app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
-            app.set_nav_vis_stubs(
-                needle.is_empty()
-                    || hits(t.nav_voice)
-                    || hits(t.nav_shortcuts)
-                    || hits(t.nav_menu_order)
-                    || hits(t.nav_themes)
-                    || hits(t.nav_pet)
-                    || hits(t.nav_market),
-            );
+            refresh_settings_nav(&app, &state, &needle);
         }
     });
 }
@@ -1543,6 +1528,46 @@ fn refresh_all(app: &AppWindow, state: &AppState) {
     refresh_kernels(app, state);
     refresh_providers(app, state);
     app.set_kernel_status(state.status_line().into());
+    sync_kernel_capabilities(app, state);
+}
+
+/// Applies the active kernel's capability profile to the UI: the capability
+/// center follows the kernel, and settings only offer sections it honours.
+fn sync_kernel_capabilities(app: &AppWindow, state: &AppState) {
+    let kernel = state.current_kernel();
+    let caps = ah_domain::capabilities_for(&kernel.0);
+    let needle = app.get_settings_search_text().to_lowercase();
+    refresh_settings_nav(app, state, &needle);
+    // Never leave the user on a section the new kernel cannot honour.
+    let section = app.get_settings_section().to_string();
+    if !caps.supports_section(&section) {
+        app.set_settings_section("overview".into());
+    }
+    refresh_market(app, state);
+}
+
+/// Settings sub-navigation visibility: search hits intersected with what the
+/// active kernel supports.
+fn refresh_settings_nav(app: &AppWindow, state: &AppState, needle: &str) {
+    let caps = ah_domain::capabilities_for(&state.current_kernel().0);
+    let t = state.text();
+    let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(needle);
+    app.set_nav_vis_general(hits(t.nav_settings_general));
+    app.set_nav_vis_ai(hits(t.nav_settings_ai));
+    app.set_nav_vis_providers(hits(t.nav_settings_providers));
+    app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
+    app.set_nav_vis_mcp(hits("mcp") && caps.supports_mcp);
+    app.set_nav_vis_agents(hits(t.nav_settings_agents) && caps.supports_agents);
+    app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
+    app.set_nav_vis_stubs(
+        needle.is_empty()
+            || hits(t.nav_voice)
+            || hits(t.nav_shortcuts)
+            || hits(t.nav_menu_order)
+            || hits(t.nav_themes)
+            || hits(t.nav_pet)
+            || hits(t.nav_market),
+    );
 }
 
 // ---- Chat workspace wiring (M2) ----
@@ -3743,6 +3768,42 @@ fn apply_theme(app: &AppWindow, state: &AppState) {
     theme.set_code_bg(parse(&colors.code_bg));
     theme.set_code_fg(parse(&colors.code_fg));
 
+    // Icons share one colour family: `icon` for idle, the pack's accent for
+    // active. Packs written before these tokens existed fall back to
+    // `text_dim` / accent (docs/ui-spec.md §2.2).
+    let accent_index = usize::try_from(state.ui_settings().accent_index()).unwrap_or(0);
+    let accent_solid = spec.accent(accent_index).map_or_else(
+        || colors.text.clone(),
+        |accent| accent.solid(mode).to_owned(),
+    );
+    theme.set_icon(parse(colors.icon_or_default()));
+    theme.set_icon_active(parse(if colors.icon_active.is_empty() {
+        &accent_solid
+    } else {
+        &colors.icon_active
+    }));
+    // Chrome tokens (scrim/shadow/glow) are optional in packs; the fallbacks
+    // keep every surface themeable instead of hardcoding a colour in Slint.
+    theme.set_scrim(parse(if colors.scrim.is_empty() {
+        "#00000066"
+    } else {
+        &colors.scrim
+    }));
+    theme.set_shadow(parse(if colors.shadow.is_empty() {
+        "#00000018"
+    } else {
+        &colors.shadow
+    }));
+    let glow_screen = if colors.glow_screen.is_empty() {
+        spec.accent(accent_index).map_or_else(
+            || colors.background.clone(),
+            |accent| accent.soft(mode).to_owned(),
+        )
+    } else {
+        colors.glow_screen.clone()
+    };
+    theme.set_glow_screen(parse(&glow_screen));
+
     let accents: Vec<slint::Color> = spec
         .accents
         .iter()
@@ -3958,6 +4019,179 @@ fn wire_theme_toggle(app: &AppWindow, state: &Arc<AppState>) {
             app.set_theme_combo_index(i32::from(dark));
             apply_theme(&app, &state);
             sync_palette(&app, &state);
+        }
+    });
+}
+
+// -------------------------------------------------------- resource market
+
+/// Refreshes the catalog list for the active tab and search needle.
+fn refresh_market(app: &AppWindow, state: &AppState) {
+    let tab = app.get_market_tab().to_string();
+    let needle = app.get_market_search().to_lowercase();
+    let kernel = state.current_kernel();
+    let rows: Vec<crate::MarketRow> = state
+        .market()
+        .list(&kernel.0)
+        .into_iter()
+        .filter(|item| match tab.as_str() {
+            "installed" => item.installed,
+            "pet" => item.kind == ah_domain::MarketKind::Pet,
+            _ => item.kind == ah_domain::MarketKind::Theme,
+        })
+        .filter(|item| {
+            needle.is_empty()
+                || item.name.to_lowercase().contains(&needle)
+                || item.id.to_lowercase().contains(&needle)
+                || item.author.to_lowercase().contains(&needle)
+                || item.description.to_lowercase().contains(&needle)
+        })
+        .map(|item| {
+            let author = item.author_or_id().to_owned();
+            crate::MarketRow {
+                id: item.id.into(),
+                name: item.name.into(),
+                author: author.into(),
+                description: item.description.into(),
+                kind: item.kind.key().into(),
+                installed: item.installed,
+            }
+        })
+        .collect();
+    let count = rows.len();
+    app.set_market_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    app.set_market_root_path(state.market().root(&kernel.0).display().to_string().into());
+    let caps = state.market().capabilities(&kernel.0);
+    app.set_market_kernel(caps.display.clone().into());
+    app.set_market_official_available(!caps.official_market.is_empty());
+    let texts = state.text();
+    let checklist: Vec<String> = caps
+        .checklist()
+        .into_iter()
+        .map(|(key, ok)| {
+            let label = match key {
+                "mcp" => texts.cap_mcp,
+                "agents" => texts.cap_agents,
+                "models" => texts.cap_models,
+                _ => texts.cap_native_config,
+            };
+            format!("{} {label}", if ok { "✓" } else { "—" })
+        })
+        .collect();
+    app.set_market_capabilities(checklist.join("\n").into());
+    app.set_market_status(
+        state
+            .text()
+            .market_count
+            .replace("{e}", &count.to_string())
+            .into(),
+    );
+}
+
+/// Resource market page: local catalog, tabs, search and one-click install
+/// (installing reuses the theme/pet import path and activates the pack).
+fn wire_market(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_market(app, state);
+
+    app.on_refresh_market({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = weak.upgrade() {
+                        refresh_market(&app, &state);
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_market_tab_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |tab| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_market_tab(tab);
+            refresh_market(&app, &state);
+        }
+    });
+
+    app.on_market_search_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_market_search(text);
+            refresh_market(&app, &state);
+        }
+    });
+
+    app.on_install_market({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |kind, id| {
+            let kind = kind.to_string();
+            let id = id.to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let kernel = state.current_kernel();
+                let target = state
+                    .market()
+                    .list(&kernel.0)
+                    .into_iter()
+                    .find(|item| item.id == id && item.kind.key() == kind);
+                let Some(item) = target else { return };
+                let result = state.market().install(&item);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(name) => {
+                            app.set_market_status(
+                                state
+                                    .text()
+                                    .msg_market_installed
+                                    .replace("{e}", &name)
+                                    .into(),
+                            );
+                            refresh_market(&app, &state);
+                        }
+                        Err(e) => app.set_market_status(
+                            state
+                                .text()
+                                .msg_market_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_open_market_official({
+        let state = Arc::clone(state);
+        move || {
+            let caps = state.market().capabilities(&state.current_kernel().0);
+            if !caps.official_market.is_empty() {
+                let _ = open_external(&caps.official_market);
+            }
+        }
+    });
+
+    app.on_open_market_folder({
+        let state = Arc::clone(state);
+        move || {
+            let dir = state.market().root(&state.current_kernel().0);
+            // Creating the folder first means "open" always has a target.
+            let _ = std::fs::create_dir_all(dir.join("themes"));
+            let _ = std::fs::create_dir_all(dir.join("pets"));
+            let _ = open_in_file_manager(&dir);
         }
     });
 }
@@ -4254,6 +4488,27 @@ fn wire_instructions(app: &AppWindow, state: &Arc<AppState>) {
             app.set_settings_section("market".into());
         }
     });
+}
+
+/// Opens an http(s) URL in the user's browser (capability center links).
+fn open_external(target: &str) -> std::io::Result<()> {
+    if !(target.starts_with("https://") || target.starts_with("http://")) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "only http(s) URLs are opened",
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", ""]);
+        cmd
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(target).spawn().map(|_| ())
 }
 
 /// Opens `dir` in the platform file manager (`open` / `explorer` /

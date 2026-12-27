@@ -10,9 +10,7 @@ mod wiring;
 
 use std::sync::Arc;
 
-use ah_infra::{
-    FsConfigStore, GitCli, HttpProviderProbe, KeyringSecretStore, LocalFileStore, init_tracing,
-};
+use ah_infra::{GitCli, HttpProviderProbe, KeyringSecretStore, LocalFileStore, init_tracing};
 use ah_kernel_pi::PiKernelAdapter;
 use ah_services::{
     CheckpointService, FileService, GitService, KernelRegistry, KernelService, PetService,
@@ -45,8 +43,12 @@ fn main() {
     let default_kernel = ah_domain::KernelId::new("pi");
 
     let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
+    // Providers belong to the app (one book); "authorizing" a provider writes
+    // it into the selected kernels' native config.
     let providers = Arc::new(ProviderService::new(
-        Arc::new(FsConfigStore::new(config_root())),
+        Arc::new(ah_infra::TomlProviderBookStore::new(
+            ah_infra::provider_book_path(&config_root()),
+        )),
         secrets.clone(),
     ));
     let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(HttpProviderProbe::default());
@@ -93,6 +95,13 @@ fn main() {
         Arc::new(ah_infra::FsPetStore::new(config_root().join("pets"))),
         Arc::clone(&settings_store),
     ));
+    // Resource market: a local catalog folder (no network backend), so the
+    // app stays offline-first; installs reuse the theme/pet import paths.
+    let market = Arc::new(ah_services::MarketService::new(
+        Arc::new(ah_infra::FsMarketStore::new(config_root().join("market"))),
+        Arc::clone(&themes),
+        Arc::clone(&pets),
+    ));
     let run_journal_path = config_root().join("runs.jsonl");
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
@@ -107,6 +116,7 @@ fn main() {
             checkpoints,
             pets,
             themes,
+            market,
             settings: settings_store,
             secrets: secrets.clone(),
             text_files: Arc::new(LocalFileStore::new()),
