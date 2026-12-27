@@ -194,6 +194,9 @@ pub struct UiTexts {
     pub nav_about: &'static str,
     pub btn_open: &'static str,
     pub nav_backup: &'static str,
+    pub nav_developer: &'static str,
+    pub developer_sub: &'static str,
+    pub btn_refresh_probe: &'static str,
     pub backup_sub: &'static str,
     pub backup_export: &'static str,
     pub backup_import: &'static str,
@@ -608,6 +611,9 @@ const ZH: UiTexts = UiTexts {
     nav_about: "关于",
     btn_open: "打开",
     nav_backup: "备份",
+    nav_developer: "开发者",
+    developer_sub: "内核探测结果、路径与环境（排查问题用）",
+    btn_refresh_probe: "重新探测内核",
     backup_sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）",
     backup_export: "导出到文件夹…",
     backup_import: "从文件夹恢复…",
@@ -1022,6 +1028,9 @@ const EN: UiTexts = UiTexts {
     nav_about: "About",
     btn_open: "Open",
     nav_backup: "Backup",
+    nav_developer: "Developer",
+    developer_sub: "Kernel probe results, paths and environment (for troubleshooting)",
+    btn_refresh_probe: "Re-probe kernels",
     backup_sub: "Export or restore the app config (TOML, theme packs, pet packs, checkpoints, run journal)",
     backup_export: "Export to folder…",
     backup_import: "Restore from folder…",
@@ -1480,6 +1489,9 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_open(t.btn_open.into());
     global.set_nav_config_files(t.nav_config_files.into());
     global.set_nav_backup(t.nav_backup.into());
+    global.set_nav_developer(t.nav_developer.into());
+    global.set_developer_sub(t.developer_sub.into());
+    global.set_btn_refresh_probe(t.btn_refresh_probe.into());
     global.set_backup_sub(t.backup_sub.into());
     global.set_backup_export(t.backup_export.into());
     global.set_backup_import(t.backup_import.into());

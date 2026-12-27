@@ -60,6 +60,9 @@ export global Texts {
     in-out property <string> nav-config-files: "配置文件";
     in-out property <string> btn-open: "打开";
     in-out property <string> nav-backup: "备份";
+    in-out property <string> nav-developer: "开发者";
+    in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
+    in-out property <string> btn-refresh-probe: "重新探测内核";
     in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
     in-out property <string> backup-export: "导出到文件夹…";
     in-out property <string> backup-import: "从文件夹恢复…";
@@ -1263,6 +1266,8 @@ export component AppWindow inherits Window {
     in-out property <string> config-dir: "";
     in-out property <[ConfigFileRow]> config-file-rows;
     in-out property <string> backup-status: "";
+    in-out property <string> developer-info: "";
+    callback refresh-probe();
     callback backup-export();
     callback backup-import();
     callback refresh-config-files();
@@ -3486,6 +3491,7 @@ export component AppWindow inherits Window {
 
                                         SettingsGroupTitle { text: Texts.settings-system; }
                                         if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-diagnostics; active: root.settings-section == "diagnostics"; clicked => { root.settings-section = "diagnostics"; } }
+                                        if root.nav-vis-system: SettingsNavItem { icon: "monitor"; label: Texts.nav-developer; active: root.settings-section == "developer"; clicked => { root.settings-section = "developer"; root.refresh-probe(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "archive"; label: Texts.nav-backup; active: root.settings-section == "backup"; clicked => { root.settings-section = "backup"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "file"; label: Texts.nav-config-files; active: root.settings-section == "config-files"; clicked => { root.settings-section = "config-files"; root.refresh-config-files(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "settings"; label: Texts.nav-about; active: root.settings-section == "about"; clicked => { root.settings-section = "about"; } }
@@ -3501,6 +3507,47 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Developer ----
+                        if root.settings-section == "developer": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 12px;
+                                    alignment: start;
+                                    Text { text: Texts.nav-developer; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.developer-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        RowButton { label: Texts.btn-refresh-probe; primary: true; clicked => { root.refresh-probe(); } }
+                                        RowButton { label: Texts.btn-open-logs; primary: false; clicked => { root.open-log-dir(); } }
+                                        RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    Rectangle {
+                                        background: Theme.code-bg;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            Text {
+                                                text: root.developer-info;
+                                                font-family: Theme.mono-font;
+                                                font-size: 11px;
+                                                color: Theme.code-fg;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

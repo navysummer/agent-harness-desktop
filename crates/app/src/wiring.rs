@@ -199,6 +199,7 @@ fn probe_kernels_offthread(app: &AppWindow, state: &Arc<AppState>) {
             refresh_kernels(&app, &state);
             app.set_kernel_status(state.status_line().into());
             sync_overview(&app, &state);
+            refresh_developer_info(&app, &state);
         });
     });
 }
@@ -276,6 +277,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_palette(app, state);
     wire_config_files(app, state);
     wire_backup(app, state);
+    wire_developer(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3671,6 +3673,64 @@ impl Mods {
     fn any(self) -> bool {
         self.ctrl || self.meta || self.alt || self.shift
     }
+}
+
+// ------------------------------------------------------- developer
+
+/// Text block for 设置 → 开发者: versions, paths and kernel probe results.
+fn refresh_developer_info(app: &AppWindow, state: &AppState) {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "version  {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(
+        out,
+        "platform {}/{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(out, "kernel   {}", state.current_kernel().0);
+    let _ = writeln!(out, "config   {}", state.config_dir.display());
+    let _ = writeln!(out, "logs     {}", state.log_dir().display());
+    let _ = writeln!(out, "project  {}", state.project_dir().display());
+    let _ = writeln!(out, "\nkernels:");
+    for detection in state.detections() {
+        let status = if detection.installed {
+            "installed"
+        } else {
+            "missing"
+        };
+        let mut detail = detection.version.unwrap_or_default();
+        if let Some(executable) = detection.executable {
+            if !detail.is_empty() {
+                detail.push_str("  ");
+            }
+            detail.push_str(&executable);
+        }
+        let _ = writeln!(out, "  {:<16} {:<10} {detail}", detection.id.0, status);
+    }
+    app.set_developer_info(out.into());
+}
+
+/// 设置 → 开发者: probe results + a button to re-probe every kernel.
+fn wire_developer(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_developer_info(app, state);
+    app.on_refresh_probe({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                state.refresh_detections();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    refresh_kernels(&app, &state);
+                    app.set_kernel_status(state.status_line().into());
+                    refresh_developer_info(&app, &state);
+                });
+            });
+        }
+    });
 }
 
 // ------------------------------------------------------- backup
