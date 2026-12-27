@@ -265,6 +265,9 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_pet(app, state);
     show_active_pet(app, state);
     wire_market(app, state);
+    // Apply the active kernel's capability profile once at startup too, so
+    // gated sections and empty states match the kernel from the first frame.
+    sync_kernel_capabilities(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
     wire_voice(app, state);
@@ -1671,6 +1674,7 @@ fn refresh_settings_nav(app: &AppWindow, state: &AppState, needle: &str) {
     app.set_nav_vis_providers(hits(t.nav_settings_providers));
     app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
     app.set_nav_vis_mcp(hits("mcp") && caps.supports_mcp);
+    app.set_model_catalog_supported(caps.supports_model_catalog);
     app.set_nav_vis_agents(hits(t.nav_settings_agents) && caps.supports_agents);
     app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
     app.set_nav_vis_stubs(

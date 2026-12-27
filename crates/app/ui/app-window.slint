@@ -243,6 +243,7 @@ export global Texts {
     in-out property <string> models-tab-providers: "提供商";
     in-out property <string> models-tab-models: "模型";
     in-out property <string> models-tab-usage: "用量与额度";
+    in-out property <string> models-catalog-unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。";
     in-out property <string> models-catalog-hint: "从内核目录加载可用模型（无需启动会话）";
     in-out property <string> btn-test: "测试";
     in-out property <string> btn-duplicate: "复制";
@@ -1222,6 +1223,7 @@ export component AppWindow inherits Window {
     in-out property <string> models-tab: "providers";
     in-out property <[ModelCatalogRow]> model-catalog;
     in-out property <string> catalog-updated: "";
+    in-out property <bool> model-catalog-supported: true;
     in-out property <bool> mask-accounts: true;
     in-out property <string> settings-filter: "";
     in-out property <bool> nav-vis-general: true;
@@ -3077,7 +3079,13 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     Text { text: Texts.models-catalog-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; vertical-alignment: center; }
                                     Text { text: root.catalog-updated; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                    RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-model-catalog(); } }
+                                    RowButton { label: Texts.btn-refresh; primary: false; enabled: root.model-catalog-supported; clicked => { root.refresh-model-catalog(); } }
+                                }
+                                if !root.model-catalog-supported: Text {
+                                    text: Texts.models-catalog-unsupported;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-dim;
+                                    wrap: word-wrap;
                                 }
                                 ListView {
                                     vertical-stretch: 1;
