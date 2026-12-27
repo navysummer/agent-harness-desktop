@@ -53,6 +53,9 @@ export global Texts {
     in-out property <string> cap-models: "模型目录";
     in-out property <string> cap-native-config: "写入内核原生配置";
     in-out property <string> auth-title: "授权到智能体";
+    in-out property <string> palette-title: "命令面板";
+    in-out property <string> palette-ph: "输入命令或搜索…";
+    in-out property <string> palette-empty: "没有匹配的命令";
     in-out property <string> auth-hint: "选择一个或多个已安装的智能体，确定后会把该供应商写入它们的原生配置。";
     in-out property <string> auth-empty: "没有已安装的智能体。";
     in-out property <string> auth-not-installed: "未安装";
@@ -385,6 +388,13 @@ export struct MarketRow {
     /// "theme" or "pet"; drives the badge and the install target.
     kind: string,
     installed: bool,
+}
+
+export struct PaletteRow {
+    id: string,
+    label: string,
+    hint: string,
+    icon: string,
 }
 
 export struct AuthRow {
@@ -1252,6 +1262,13 @@ export component AppWindow inherits Window {
     callback icon-picked(int);
     callback glow-changed(string, bool);
     callback filter-providers(string);
+    // Command palette (⌘K by default)
+    in-out property <bool> palette-open: false;
+    in-out property <string> palette-query: "";
+    in-out property <[PaletteRow]> palette-rows;
+    callback palette-query-changed(string);
+    callback palette-picked(string);
+    callback palette-close();
     // Provider authorization: one app-level provider -> many kernels.
     in-out property <bool> auth-open: false;
     in-out property <string> auth-profile-id: "";
@@ -5063,6 +5080,64 @@ export component AppWindow inherits Window {
                         color: Theme.text-dim;
                         font-size: Theme.font-small;
                         vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ---- Command palette ----
+            if root.palette-open: Rectangle {
+                background: Theme.scrim;
+                TouchArea { clicked => { root.palette-close(); } }
+                Rectangle {
+                    width: 520px;
+                    y: 80px;
+                    border-radius: 14px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text { text: Texts.palette-title; font-family: Theme.title-font; font-size: 16px; font-weight: 700; color: Theme.text; }
+                        palette-input := LineEdit {
+                            text <=> root.palette-query;
+                            placeholder-text: Texts.palette-ph;
+                            edited => { root.palette-query-changed(self.text); }
+                            accepted => {
+                                if root.palette-rows.length > 0 {
+                                    root.palette-picked(root.palette-rows[0].id);
+                                }
+                            }
+                            init => { self.focus(); }
+                        }
+                        if root.palette-rows.length == 0: Text {
+                            text: Texts.palette-empty;
+                            font-size: Theme.font-small;
+                            color: Theme.text-dim;
+                        }
+                        ListView {
+                            height: min(root.palette-rows.length * 44px, 320px);
+                            for row in root.palette-rows: Rectangle {
+                                height: 44px;
+                                border-radius: 8px;
+                                background: transparent;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        NavIcon { icon: row.icon; size: 16px; }
+                                    }
+                                    Text { text: row.label; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: row.hint; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.palette-picked(row.id); }
+                                }
+                            }
+                        }
                     }
                 }
             }

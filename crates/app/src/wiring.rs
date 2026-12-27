@@ -234,48 +234,7 @@ fn wire_theme_hooks(app: &AppWindow, state: &Arc<AppState>) {
 }
 
 fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
-    wire_theme_hooks(app, state);
-    app.on_icon_picked({
-        let state = Arc::clone(state);
-        move |index| {
-            let _ = state
-                .settings()
-                .set_app_icon(u32::try_from(index).unwrap_or(0));
-        }
-    });
-    app.on_glow_changed({
-        let state = Arc::clone(state);
-        move |kind, on| {
-            let result = match kind.as_str() {
-                "app" => state.settings().set_glow_app(on),
-                "screen" => state.settings().set_glow_screen(on),
-                _ => state.settings().set_glow_input(on),
-            };
-            let _ = result;
-        }
-    });
-    app.on_language_picked({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move || {
-            let Some(app) = weak.upgrade() else { return };
-            let language = if app.get_language_index() == 2 {
-                "en"
-            } else {
-                "zh"
-            };
-            if language != state.text().language {
-                app.invoke_set_language(language.into());
-            }
-        }
-    });
-    refresh_console_tabs(app, state);
-    probe_kernels_offthread(app, state);
-    refresh_kernels(app, state);
-    refresh_providers(app, state);
-    app.set_probe_status("".into());
-    app.set_kernel_status(state.status_line().into());
-    app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
+    wire_preferences(app, state);
 
     wire_switch_kernel(app, Arc::clone(state));
     wire_activate_provider(app, Arc::clone(state));
@@ -311,6 +270,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_voice(app, state);
     wire_instructions(app, state);
     wire_shortcuts(app, state);
+    wire_palette(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3706,6 +3666,121 @@ impl Mods {
     }
 }
 
+// ------------------------------------------------------- command palette
+
+/// Commands offered by the palette: `(id, label, hint, icon)`.
+fn palette_commands(state: &AppState) -> Vec<(String, String, String, String)> {
+    let t = state.text();
+    let page = |id: &str, label: &str, icon: &str| {
+        (
+            id.to_owned(),
+            label.to_owned(),
+            t.palette_hint_page.to_owned(),
+            icon.to_owned(),
+        )
+    };
+    let action = |id: &str, label: &str, icon: &str| {
+        (
+            id.to_owned(),
+            label.to_owned(),
+            t.palette_hint_action.to_owned(),
+            icon.to_owned(),
+        )
+    };
+    vec![
+        page("page:sessions", t.nav_sessions, "chat"),
+        page("page:files", t.nav_files, "files"),
+        page("page:git", t.nav_git, "git"),
+        page("page:runs", t.nav_runs, "run"),
+        page("page:models", t.nav_models, "models"),
+        page("page:console", t.nav_console, "console"),
+        page("page:prompts", t.nav_prompts, "prompts"),
+        page("page:agents", t.nav_agents, "agents"),
+        page("page:settings", t.nav_settings, "settings"),
+        action("action:new-session", t.shortcut_new_session, "chat"),
+        action("action:theme", t.nav_themes, "palette"),
+        action("action:market", t.nav_market, "bag"),
+        action("action:pet", t.nav_pet, "paw"),
+    ]
+}
+
+fn refresh_palette(app: &AppWindow, state: &AppState) {
+    let needle = app.get_palette_query().to_lowercase();
+    let rows: Vec<crate::PaletteRow> = palette_commands(state)
+        .into_iter()
+        .filter(|(id, label, _, _)| {
+            needle.is_empty()
+                || label.to_lowercase().contains(&needle)
+                || id.to_lowercase().contains(&needle)
+        })
+        .map(|(id, label, hint, icon)| crate::PaletteRow {
+            id: id.into(),
+            label: label.into(),
+            hint: hint.into(),
+            icon: icon.into(),
+        })
+        .collect();
+    app.set_palette_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+fn open_palette(app: &AppWindow, state: &AppState) {
+    app.set_palette_query("".into());
+    app.set_palette_open(true);
+    refresh_palette(app, state);
+}
+
+fn run_palette_command(app: &AppWindow, id: &str) {
+    match id {
+        "action:new-session" => app.invoke_start_session(),
+        "action:theme" => {
+            app.set_current_page("settings".into());
+            app.set_settings_section("themes".into());
+        }
+        "action:market" => {
+            app.set_current_page("settings".into());
+            app.set_settings_section("market".into());
+        }
+        "action:pet" => {
+            app.set_current_page("settings".into());
+            app.set_settings_section("pet".into());
+        }
+        other => {
+            if let Some(page) = other.strip_prefix("page:") {
+                app.set_current_page(page.to_owned().into());
+            }
+        }
+    }
+    app.set_palette_open(false);
+}
+
+/// Command palette (⌘K by default): jump to a page or run an action.
+fn wire_palette(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_palette_query_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_palette_query(text);
+            refresh_palette(&app, &state);
+        }
+    });
+    app.on_palette_picked({
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            run_palette_command(&app, &id);
+        }
+    });
+    app.on_palette_close({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_palette_open(false);
+            }
+        }
+    });
+}
+
 /// Action keys stored in the shortcuts config.
 const SHORTCUT_ACTIONS: [&str; 4] = ["palette", "settings", "new-session", "close-tab"];
 
@@ -3787,6 +3862,10 @@ fn handle_shortcut_key(
     // Esc: close the topmost modal, otherwise abort the running turn
     // (docs/ui-spec.md §1.3).
     if key == "\u{1b}" {
+        if app.get_palette_open() {
+            app.set_palette_open(false);
+            return true;
+        }
         if app.get_mcp_scan_open() {
             app.set_mcp_scan_open(false);
             return true;
@@ -3811,6 +3890,23 @@ fn handle_shortcut_key(
             }
             "settings" => {
                 app.set_current_page("settings".into());
+                return true;
+            }
+            "palette" => {
+                open_palette(app, state);
+                return true;
+            }
+            "close-tab" => {
+                // No tabs: close the topmost overlay, else return to sessions.
+                if app.get_palette_open() {
+                    app.set_palette_open(false);
+                } else if app.get_auth_open() {
+                    app.set_auth_open(false);
+                } else if app.get_mcp_scan_open() {
+                    app.set_mcp_scan_open(false);
+                } else {
+                    app.set_current_page("sessions".into());
+                }
                 return true;
             }
             _ => return false,
@@ -5210,6 +5306,53 @@ fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
         })
         .collect();
     app.set_run_cost_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Appearance, language and kernel/probe refresh hooks (split out to keep the
+/// wiring entry point within the function-length gate).
+fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
+    wire_theme_hooks(app, state);
+    app.on_icon_picked({
+        let state = Arc::clone(state);
+        move |index| {
+            let _ = state
+                .settings()
+                .set_app_icon(u32::try_from(index).unwrap_or(0));
+        }
+    });
+    app.on_glow_changed({
+        let state = Arc::clone(state);
+        move |kind, on| {
+            let result = match kind.as_str() {
+                "app" => state.settings().set_glow_app(on),
+                "screen" => state.settings().set_glow_screen(on),
+                _ => state.settings().set_glow_input(on),
+            };
+            let _ = result;
+        }
+    });
+    app.on_language_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let language = if app.get_language_index() == 2 {
+                "en"
+            } else {
+                "zh"
+            };
+            if language != state.text().language {
+                app.invoke_set_language(language.into());
+            }
+        }
+    });
+    refresh_console_tabs(app, state);
+    probe_kernels_offthread(app, state);
+    refresh_kernels(app, state);
+    refresh_providers(app, state);
+    app.set_probe_status("".into());
+    app.set_kernel_status(state.status_line().into());
+    app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
 }
 
 #[cfg(test)]

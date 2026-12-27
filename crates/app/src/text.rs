@@ -8,6 +8,7 @@ pub struct UiTexts {
     pub language: &'static str,
     pub nav_sessions: &'static str,
     pub nav_files: &'static str,
+    pub nav_git: &'static str,
     pub nav_runs: &'static str,
     pub nav_settings: &'static str,
     pub page_sessions: &'static str,
@@ -183,6 +184,11 @@ pub struct UiTexts {
     pub msg_provider_authorized: &'static str,
     pub pet_state_idle: &'static str,
     pub pet_visible_label: &'static str,
+    pub palette_title: &'static str,
+    pub palette_ph: &'static str,
+    pub palette_empty: &'static str,
+    pub palette_hint_page: &'static str,
+    pub palette_hint_action: &'static str,
     pub pet_state_thinking: &'static str,
     pub pet_state_working: &'static str,
     pub pet_state_waiting: &'static str,
@@ -395,6 +401,7 @@ const ZH: UiTexts = UiTexts {
     language: "zh",
     nav_sessions: "会话",
     nav_files: "文件",
+    nav_git: "Git",
     nav_runs: "运行",
     nav_settings: "设置",
     page_sessions: "会话",
@@ -570,6 +577,11 @@ const ZH: UiTexts = UiTexts {
     msg_provider_authorized: "已授权 {e} 个智能体",
     pet_state_idle: "空闲",
     pet_visible_label: "显示桌宠",
+    palette_title: "命令面板",
+    palette_ph: "输入命令或搜索…",
+    palette_empty: "没有匹配的命令",
+    palette_hint_page: "页面",
+    palette_hint_action: "动作",
     pet_state_thinking: "思考中",
     pet_state_working: "工作中",
     pet_state_waiting: "等待",
@@ -782,6 +794,7 @@ const EN: UiTexts = UiTexts {
     language: "en",
     nav_sessions: "Sessions",
     nav_files: "Files",
+    nav_git: "Git",
     nav_runs: "Runs",
     nav_settings: "Settings",
     page_sessions: "Sessions",
@@ -957,6 +970,11 @@ const EN: UiTexts = UiTexts {
     msg_provider_authorized: "Authorized to {e} agents",
     pet_state_idle: "Idle",
     pet_visible_label: "Show pet",
+    palette_title: "Command palette",
+    palette_ph: "Type a command or search…",
+    palette_empty: "No matching commands",
+    palette_hint_page: "Page",
+    palette_hint_action: "Action",
     pet_state_thinking: "Thinking",
     pet_state_working: "Working",
     pet_state_waiting: "Waiting",
@@ -1259,6 +1277,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
     global.set_nav_files(t.nav_files.into());
+    global.set_nav_git(t.nav_git.into());
     global.set_nav_runs(t.nav_runs.into());
     global.set_nav_settings(t.nav_settings.into());
     global.set_page_sessions(t.page_sessions.into());
@@ -1311,6 +1330,9 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_pet_hint(t.pet_hint.into());
     global.set_pet_frames(t.pet_frames.into());
     global.set_pet_visible_label(t.pet_visible_label.into());
+    global.set_palette_title(t.palette_title.into());
+    global.set_palette_ph(t.palette_ph.into());
+    global.set_palette_empty(t.palette_empty.into());
     global.set_btn_mcp_scan(t.btn_mcp_scan.into());
     global.set_btn_mcp_market(t.btn_mcp_market.into());
     global.set_btn_mcp_choose_project(t.btn_mcp_choose_project.into());
