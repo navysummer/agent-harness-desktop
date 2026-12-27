@@ -165,6 +165,8 @@ pub struct UiTexts {
     pub market_empty: &'static str,
     pub market_hint: &'static str,
     pub market_install: &'static str,
+    pub market_uninstall: &'static str,
+    pub msg_market_uninstalled: &'static str,
     pub market_installed: &'static str,
     pub market_open_folder: &'static str,
     pub market_count: &'static str,
@@ -550,6 +552,8 @@ const ZH: UiTexts = UiTexts {
     market_empty: "市场目录里还没有资源包。",
     market_hint: "把主题包（含 theme.toml）或桌宠包（含 pet.toml 与精灵表）文件夹放进市场目录的 themes/ 或 pets/ 下，然后刷新。安装即启用。",
     market_install: "安装",
+    market_uninstall: "卸载",
+    msg_market_uninstalled: "已卸载 {e}",
     market_installed: "已安装",
     market_open_folder: "打开市场目录",
     market_count: "{e} 个资源包",
@@ -935,6 +939,8 @@ const EN: UiTexts = UiTexts {
     market_empty: "No packs in the catalog yet.",
     market_hint: "Drop theme folders (theme.toml) or pet folders (pet.toml + sheet) into themes/ or pets/ inside the catalog, then refresh. Installing also activates.",
     market_install: "Install",
+    market_uninstall: "Uninstall",
+    msg_market_uninstalled: "Uninstalled {e}",
     market_installed: "Installed",
     market_open_folder: "Open catalog folder",
     market_count: "{e} packs",
@@ -1373,6 +1379,7 @@ fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_market_empty(t.market_empty.into());
     global.set_market_hint(t.market_hint.into());
     global.set_market_install(t.market_install.into());
+    global.set_market_uninstall(t.market_uninstall.into());
     global.set_market_installed(t.market_installed.into());
     global.set_market_open_folder(t.market_open_folder.into());
     global.set_market_official(t.market_official.into());

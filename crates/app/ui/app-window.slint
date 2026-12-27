@@ -42,6 +42,7 @@ export global Texts {
     in-out property <string> market-hint: "把主题包（含 theme.toml）或桌宠包（含 pet.toml 与精灵表）文件夹放进市场目录的 themes/ 或 pets/ 下，然后刷新。安装即启用。";
     in-out property <string> market-install: "安装";
     in-out property <string> market-installed: "已安装";
+    in-out property <string> market-uninstall: "卸载";
     in-out property <string> market-open-folder: "打开市场目录";
     in-out property <string> market-official: "官方市场";
     in-out property <string> market-kernel-label: "当前内核";
@@ -979,6 +980,7 @@ export component AppWindow inherits Window {
     in-out property <string> market-search: "";
     callback refresh-market();
     callback install-market(string, string);
+    callback uninstall-market(string, string);
     callback market-search-changed(string);
     callback market-tab-picked(string);
     callback open-market-folder();
@@ -4549,8 +4551,9 @@ export component AppWindow inherits Window {
                                                     }
                                                     HorizontalLayout {
                                                         alignment: center;
-                                                        if entry.installed: Text { text: Texts.market-installed; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; }
-                                                        if !entry.installed: RowButton { label: Texts.market-install; primary: true; clicked => { root.install-market(entry.kind, entry.id); } }
+                                                        if root.market-tab == "installed": RowButton { label: Texts.market-uninstall; primary: false; clicked => { root.uninstall-market(entry.kind, entry.id); } }
+                                                        if root.market-tab != "installed" && entry.installed: Text { text: Texts.market-installed; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; }
+                                                        if root.market-tab != "installed" && !entry.installed: RowButton { label: Texts.market-install; primary: true; clicked => { root.install-market(entry.kind, entry.id); } }
                                                     }
                                                 }
                                             }

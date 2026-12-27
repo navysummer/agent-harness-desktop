@@ -4209,12 +4209,15 @@ fn refresh_market(app: &AppWindow, state: &AppState) {
     let tab = app.get_market_tab().to_string();
     let needle = app.get_market_search().to_lowercase();
     let kernel = state.current_kernel();
-    let rows: Vec<crate::MarketRow> = state
-        .market()
-        .list(&kernel.0)
+    let items = if tab == "installed" {
+        state.market().installed()
+    } else {
+        state.market().list(&kernel.0)
+    };
+    let rows: Vec<crate::MarketRow> = items
         .into_iter()
         .filter(|item| match tab.as_str() {
-            "installed" => item.installed,
+            "installed" => true,
             "pet" => item.kind == ah_domain::MarketKind::Pet,
             _ => item.kind == ah_domain::MarketKind::Theme,
         })
@@ -4267,47 +4270,8 @@ fn refresh_market(app: &AppWindow, state: &AppState) {
     );
 }
 
-/// Resource market page: local catalog, tabs, search and one-click install
-/// (installing reuses the theme/pet import path and activates the pack).
-fn wire_market(app: &AppWindow, state: &Arc<AppState>) {
-    refresh_market(app, state);
-
-    app.on_refresh_market({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move || {
-            let state = Arc::clone(&state);
-            let weak = weak.clone();
-            std::thread::spawn(move || {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = weak.upgrade() {
-                        refresh_market(&app, &state);
-                    }
-                });
-            });
-        }
-    });
-
-    app.on_market_tab_picked({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move |tab| {
-            let Some(app) = weak.upgrade() else { return };
-            app.set_market_tab(tab);
-            refresh_market(&app, &state);
-        }
-    });
-
-    app.on_market_search_changed({
-        let state = Arc::clone(state);
-        let weak = app.as_weak();
-        move |text| {
-            let Some(app) = weak.upgrade() else { return };
-            app.set_market_search(text);
-            refresh_market(&app, &state);
-        }
-    });
-
+/// Installs one catalog entry into the theme/pet store (and activates it).
+fn wire_market_install(app: &AppWindow, state: &Arc<AppState>) {
     app.on_install_market({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -4352,7 +4316,96 @@ fn wire_market(app: &AppWindow, state: &Arc<AppState>) {
             });
         }
     });
+}
 
+/// Removes an installed pack ("已安装" tab).
+fn wire_market_uninstall(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_uninstall_market({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |kind, id| {
+            let kind = kind.to_string();
+            let id = id.to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let market_kind = ah_domain::MarketKind::from_key(&kind);
+                let result = market_kind.map_or_else(
+                    || Err(ah_domain::Error::Storage(format!("unknown kind `{kind}`"))),
+                    |market_kind| state.market().uninstall(market_kind, &id),
+                );
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(name) => {
+                            app.set_market_status(
+                                state
+                                    .text()
+                                    .msg_market_uninstalled
+                                    .replace("{e}", &name)
+                                    .into(),
+                            );
+                            refresh_theme_packs(&app, &state);
+                            refresh_pets(&app, &state);
+                            refresh_market(&app, &state);
+                        }
+                        Err(e) => app.set_market_status(
+                            state
+                                .text()
+                                .msg_market_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+/// Resource market page: local catalog, tabs, search, install and uninstall.
+fn wire_market(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_market(app, state);
+
+    app.on_refresh_market({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(app) = weak.upgrade() {
+                        refresh_market(&app, &state);
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_market_tab_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |tab| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_market_tab(tab);
+            refresh_market(&app, &state);
+        }
+    });
+
+    app.on_market_search_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_market_search(text);
+            refresh_market(&app, &state);
+        }
+    });
+
+    wire_market_install(app, state);
+    wire_market_uninstall(app, state);
     app.on_open_market_official({
         let state = Arc::clone(state);
         move || {

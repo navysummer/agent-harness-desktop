@@ -74,6 +74,51 @@ impl MarketService {
         items
     }
 
+    /// Everything currently installed (themes and pets), regardless of
+    /// whether it is still in the catalog — the "已安装" tab lists these.
+    #[must_use]
+    pub fn installed(&self) -> Vec<MarketItem> {
+        let mut items: Vec<MarketItem> = self
+            .themes
+            .list()
+            .into_iter()
+            .map(|spec| MarketItem {
+                kind: MarketKind::Theme,
+                id: spec.id,
+                name: spec.name,
+                author: spec.author,
+                description: spec.description,
+                dir: PathBuf::new(),
+                installed: true,
+            })
+            .collect();
+        items.extend(self.pets.list().into_iter().map(|pack| MarketItem {
+            kind: MarketKind::Pet,
+            id: pack.manifest.id,
+            name: pack.manifest.name,
+            author: pack.manifest.author,
+            description: pack.manifest.description,
+            dir: pack.dir,
+            installed: true,
+        }));
+        items.sort_by(|a, b| {
+            let kind = |kind: MarketKind| u8::from(kind == MarketKind::Pet);
+            kind(a.kind)
+                .cmp(&kind(b.kind))
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        items
+    }
+
+    /// Removes an installed pack; built-in themes refuse (see `ThemeStore`).
+    pub fn uninstall(&self, kind: MarketKind, id: &str) -> Result<String> {
+        match kind {
+            MarketKind::Theme => self.themes.remove(id).map(|()| id.to_owned()),
+            MarketKind::Pet => self.pets.remove(id).map(|()| id.to_owned()),
+        }
+    }
+
     /// Installs (and activates) one catalog entry, returning its display name.
     pub fn install(&self, item: &MarketItem) -> Result<String> {
         match item.kind {
@@ -338,6 +383,24 @@ mod tests {
         let name = service.install(&listed[0]).expect("install pet");
         assert_eq!(name, "dafish-name");
         assert!(service.list("pi")[0].installed);
+    }
+
+    #[test]
+    fn installed_lists_both_stores_and_uninstall_removes() {
+        let service = service(vec![item(MarketKind::Theme, "ocean")]);
+        service
+            .install(&service.list("pi")[0])
+            .expect("install theme");
+        let installed = service.installed();
+        assert_eq!(installed.len(), 1);
+        assert_eq!(installed[0].kind, MarketKind::Theme);
+        assert!(installed[0].installed);
+
+        service
+            .uninstall(MarketKind::Theme, "ocean")
+            .expect("uninstall");
+        assert_eq!(service.installed(), Vec::new());
+        assert!(!service.list("pi")[0].installed);
     }
 
     #[test]
