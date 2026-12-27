@@ -1,0 +1,90 @@
+// Desktop pet window (docs/ui-spec.md §3): a small floating panel that plays
+// the active pack's sprite sheet and shows the current agent state.
+//
+// Frames are cut out of the sheet with `source-clip-*`, so the same pack can
+// drive the animation without any image processing on the Rust side.
+import { Theme } from "theme.slint";
+
+export component PetWindow inherits Window {
+    title: "Agent Harness Pet";
+    in-out property <image> sheet;
+    in-out property <int> clip-x: 0;
+    in-out property <int> clip-y: 0;
+    in property <length> frame-size: 128px;
+    in-out property <string> status: "";
+    in-out property <bool> bubble-visible: true;
+
+    callback close-requested();
+    callback dragged(length, length);
+
+    Rectangle {
+        background: Theme.panel;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: Theme.shadow;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+
+            if root.bubble-visible: Rectangle {
+                border-radius: 10px;
+                background: Theme.accent-soft;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 6px;
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    spacing: 6px;
+                    Text {
+                        text: root.status;
+                        font-size: 12px;
+                        color: Theme.accent;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "✕";
+                        font-size: 11px;
+                        color: Theme.accent;
+                        vertical-alignment: center;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.close-requested(); }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: root.frame-size;
+                height: root.frame-size;
+                border-radius: 12px;
+                background: Theme.panel-raised;
+                clip: true;
+                Image {
+                    source: root.sheet;
+                    width: root.frame-size;
+                    height: root.frame-size;
+                    source-clip-x: root.clip-x;
+                    source-clip-y: root.clip-y;
+                    source-clip-width: root.frame-size / 1px;
+                    source-clip-height: root.frame-size / 1px;
+                    image-fit: contain;
+                }
+            }
+        }
+    }
+
+    // Drag anywhere on the panel to move the window (Slint exposes the window
+    // position, so the pet follows the pointer without platform code).
+    TouchArea {
+        mouse-cursor: move;
+        moved => {
+            root.dragged(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+        }
+    }
+}

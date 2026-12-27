@@ -304,6 +304,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_waterfall(app, state);
     wire_theme_packs(app, state);
     wire_pet(app, state);
+    show_active_pet(state);
     wire_market(app, state);
     wire_settings_pages(app, state);
     wire_overview(app, state);
@@ -1880,6 +1881,13 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .ok()
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
+                // The pet mirrors the agent: working while a turn is running.
+                let running = state.chat.lock().is_ok_and(|hub| hub.is_running());
+                crate::pet_window::set_state(if running {
+                    ah_domain::PetState::Working
+                } else {
+                    ah_domain::PetState::Idle
+                });
                 // Consume the turn cost only when the turn actually ends:
                 // taking it on every tick would drop a usage event that
                 // arrives before `TurnFinished` and record a $0 run.
@@ -4340,6 +4348,26 @@ fn wire_market(app: &AppWindow, state: &Arc<AppState>) {
 
 // ------------------------------------------------------- desktop pets (§3)
 
+/// Localised bubble labels for the pet window.
+fn pet_labels(state: &AppState) -> crate::pet_window::PetLabels {
+    let t = state.text();
+    crate::pet_window::PetLabels {
+        idle: t.pet_state_idle,
+        thinking: t.pet_state_thinking,
+        working: t.pet_state_working,
+        waiting: t.pet_state_waiting,
+        done: t.pet_state_done,
+        error: t.pet_state_error,
+    }
+}
+
+/// Shows the pet window for the active pack (if any).
+fn show_active_pet(state: &AppState) {
+    if let Some(pack) = state.pets().active() {
+        crate::pet_window::show(pack, pet_labels(state));
+    }
+}
+
 /// Refreshes the installed pet packs on the settings page.
 fn refresh_pets(app: &AppWindow, state: &Arc<AppState>) {
     let selected = state.pets().selected();
@@ -4446,6 +4474,7 @@ fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
                     return;
                 }
                 refresh_pets(&app, &state);
+                show_active_pet(&state);
             });
         }
     });
@@ -4463,6 +4492,9 @@ fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
                 match result {
                     Ok(()) => {
                         refresh_pets(&app, &state);
+                        if state.pets().selected().is_none() {
+                            crate::pet_window::hide();
+                        }
                         app.set_pet_status(state.text().msg_pet_removed.replace("{e}", &id).into());
                     }
                     Err(e) => app.set_pet_status(
