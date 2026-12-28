@@ -136,6 +136,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
         "openclaw" => ("OpenClaw", "", "https://github.com/openclaw/openclaw"),
         "hermes" => ("Hermes", "", "https://github.com/NousResearch/Hermes"),
         "zcode" => ("ZCode", "", ""),
+        "stepcode" => ("StepCode", "https://www.stepfun.com", ""),
         other => (other, "", ""),
     };
 
@@ -148,7 +149,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     let supports_mcp = is_pi
         || matches!(
             id,
-            "claude-code" | "codex" | "gemini-cli" | "kimi-code" | "opencode"
+            "claude-code" | "codex" | "gemini-cli" | "kimi-code" | "opencode" | "stepcode"
         );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read

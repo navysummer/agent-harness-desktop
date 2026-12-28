@@ -228,6 +228,19 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         ],
         one_shot: false,
     },
+    KernelSpec {
+        id: "stepcode",
+        display: "StepCode",
+        exec_candidates: &["step"],
+        headless_args: &["-p"],
+        version_args: &["--version"],
+        env_api_key: "STEP_API_KEY",
+        env_base_url: Some("STEP_BASE_URL"),
+        env_model: Some("STEP_MODEL"),
+        prompt_flag: None,
+        config_files: &["~/.stepcode/config.toml", "~/.stepcode/models.json"],
+        one_shot: true,
+    },
 ];
 
 /// Expands a leading `~/` against `home`.
@@ -549,7 +562,10 @@ impl KernelAdapter for GenericCliAdapter {
     /// "model registry" is the kernel's own `model` setting.
     fn config_models(&self) -> Result<Vec<ah_domain::ModelSpec>> {
         let settings = self.native_settings()?;
-        let Some(model) = settings.get("model").and_then(serde_json::Value::as_str) else {
+        let Some(model) = settings
+            .get(config::model_key(self.spec.id))
+            .and_then(serde_json::Value::as_str)
+        else {
             return Ok(Vec::new());
         };
         let model = model.trim();
@@ -570,14 +586,14 @@ impl KernelAdapter for GenericCliAdapter {
 
     fn save_model(&self, spec: &ah_domain::ModelSpec) -> Result<()> {
         spec.validate().map_err(ah_domain::Error::InvalidProfile)?;
-        self.write_native_setting("model", &serde_json::json!(spec.id))
+        self.write_native_setting(config::model_key(self.spec.id), &serde_json::json!(spec.id))
     }
 
     fn delete_model(&self, _provider: &str, _id: &str) -> Result<()> {
         let path = self.primary_config().ok_or_else(|| {
             ah_domain::Error::Storage(format!("{} 没有已知的配置文件", self.spec.display))
         })?;
-        config::remove_setting(&path, "model")
+        config::remove_setting(&path, config::model_key(self.spec.id))
     }
 
     fn catalog_models(&self) -> Result<Vec<ah_domain::ModelInfo>> {
@@ -813,7 +829,7 @@ mod tests {
             );
             assert!(seen.insert(kernel.id), "duplicate kernel id {}", kernel.id);
         }
-        assert_eq!(KERNEL_SPECS.len(), 13);
+        assert_eq!(KERNEL_SPECS.len(), 14);
     }
 
     #[test]

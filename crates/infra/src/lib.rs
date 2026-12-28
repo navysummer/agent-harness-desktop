@@ -122,6 +122,7 @@ pub fn executable_probe_dirs() -> Vec<std::path::PathBuf> {
         home.join(".cargo/bin"),
         // pi installs its own binary inside its agent dir.
         home.join(".pi/agent/bin"),
+        home.join(".stepcode/bin"),
         home.join(".grok/bin"),
         home.join(".opencode/bin"),
         home.join(".kimi-code/bin"),

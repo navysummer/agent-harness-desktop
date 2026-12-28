@@ -31,6 +31,17 @@ pub struct McpConfig {
     pub flavor: McpFlavor,
 }
 
+/// The config key holding the kernel's default model.
+///
+/// `Pi`-derived CLIs (`StepCode`) use `defaultModel`; the others use `model`.
+#[must_use]
+pub fn model_key(id: &str) -> &'static str {
+    match id {
+        "stepcode" => "defaultModel",
+        _ => "model",
+    }
+}
+
 /// MCP configuration of `id`, when its format is known.
 #[must_use]
 pub fn mcp_config(id: &str) -> Option<McpConfig> {
@@ -59,6 +70,11 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             file: "~/.config/opencode/opencode.json",
             key: "mcp",
             flavor: McpFlavor::Opencode,
+        }),
+        "stepcode" => Some(McpConfig {
+            file: "~/.stepcode/config.toml",
+            key: "mcp_servers",
+            flavor: McpFlavor::Toml,
         }),
         _ => None,
     }

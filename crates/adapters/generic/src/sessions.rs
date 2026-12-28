@@ -16,6 +16,9 @@ const TITLE_MAX_CHARS: usize = 80;
 pub enum SessionFormat {
     ClaudeCode,
     Codex,
+    /// `StepCode` (`Pi`-derived): `<agent>/sessions/--<encoded cwd>--/*.jsonl`
+    /// with a `session` header and `message` entries.
+    StepCode,
 }
 
 /// Session format of `id`, when the app knows how to read it.
@@ -24,6 +27,7 @@ pub fn session_format(id: &str) -> Option<SessionFormat> {
     match id {
         "claude-code" => Some(SessionFormat::ClaudeCode),
         "codex" => Some(SessionFormat::Codex),
+        "stepcode" => Some(SessionFormat::StepCode),
         _ => None,
     }
 }
@@ -53,6 +57,7 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
         match format {
             SessionFormat::ClaudeCode => claude_entries(&value, &mut entries),
             SessionFormat::Codex => codex_entries(&value, &mut entries),
+            SessionFormat::StepCode => stepcode_entries(&value, &mut entries),
         }
     }
     entries
@@ -147,6 +152,20 @@ fn session_files(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<PathBuf>
             collect_jsonl(&root, &mut files);
             files
         }
+        SessionFormat::StepCode => {
+            let root = home.join(".stepcode").join("sessions");
+            let encoded = cwd
+                .to_string_lossy()
+                .trim_start_matches(['/', '\\'])
+                .replace(['/', '\\', ':'], "-");
+            let dir = root.join(format!("--{encoded}--"));
+            let mut files = Vec::new();
+            collect_jsonl(&dir, &mut files);
+            if files.is_empty() {
+                collect_jsonl(&root, &mut files);
+            }
+            files
+        }
     }
 }
 
@@ -193,6 +212,7 @@ fn summarize(format: SessionFormat, path: &Path, cwd: &Path) -> Option<SessionSu
                 .get("sessionId")
                 .and_then(Value::as_str)
                 .or_else(|| value.pointer("/payload/id").and_then(Value::as_str))
+                .or_else(|| value.get("id").and_then(Value::as_str))
                 .unwrap_or_default();
             found.clone_into(&mut id);
         }
@@ -240,13 +260,17 @@ fn is_user_message(format: SessionFormat, value: &Value) -> bool {
                 && value.pointer("/payload/type").and_then(Value::as_str) == Some("message")
                 && value.pointer("/payload/role").and_then(Value::as_str) == Some("user")
         }
+        SessionFormat::StepCode => {
+            value.get("type").and_then(Value::as_str) == Some("message")
+                && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
+        }
     }
 }
 
 /// Text of a message record.
 fn message_text(format: SessionFormat, value: &Value) -> String {
     let content = match format {
-        SessionFormat::ClaudeCode => value.pointer("/message/content"),
+        SessionFormat::ClaudeCode | SessionFormat::StepCode => value.pointer("/message/content"),
         SessionFormat::Codex => value.pointer("/payload/content"),
     };
     content.map_or_else(String::new, content_text)
@@ -327,6 +351,56 @@ fn codex_entries(value: &Value, entries: &mut Vec<TranscriptEntry>) {
                 entries.push(TranscriptEntry {
                     role: "tool".into(),
                     text: format!("🔧 {name}"),
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Appends the transcript entries of one `StepCode` record (`Pi`-derived
+/// session log: `message` records with `role` + `content`).
+fn stepcode_entries(value: &Value, entries: &mut Vec<TranscriptEntry>) {
+    if value.get("type").and_then(Value::as_str) != Some("message") {
+        return;
+    }
+    let Some(message) = value.get("message") else {
+        return;
+    };
+    let role = message
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match role {
+        "user" | "assistant" => {
+            let text = message_text(SessionFormat::StepCode, value);
+            if !text.trim().is_empty() {
+                entries.push(TranscriptEntry {
+                    role: role.into(),
+                    text,
+                });
+            }
+            if role == "assistant"
+                && let Some(blocks) = message.get("content").and_then(Value::as_array)
+            {
+                for block in blocks {
+                    if block.get("type").and_then(Value::as_str) == Some("toolCall")
+                        && let Some(name) = block.get("name").and_then(Value::as_str)
+                    {
+                        entries.push(TranscriptEntry {
+                            role: "tool".into(),
+                            text: format!("🔧 {name}"),
+                        });
+                    }
+                }
+            }
+        }
+        "toolResult" => {
+            let text = message_text(SessionFormat::StepCode, value);
+            if !text.trim().is_empty() {
+                entries.push(TranscriptEntry {
+                    role: "tool".into(),
+                    text,
                 });
             }
         }
@@ -437,6 +511,41 @@ mod tests {
         assert_eq!(roles, vec!["user", "assistant"]);
         assert_eq!(entries[0].text, "加个测试");
         let runs = runs(SessionFormat::Codex, "codex", &home, cwd);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, RunStatus::Ok);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn stepcode_sessions_are_listed_and_parsed() {
+        let home = temp("stepcode");
+        let cwd = Path::new("/work/project");
+        let dir = home.join(".stepcode/sessions/--work-project--");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("2026-12-28_abc.jsonl");
+        let lines = [
+            serde_json::json!({"type":"session","version":1,"id":"sc-1","timestamp":"2026-12-28T10:00:00Z","cwd":"/work/project"}),
+            serde_json::json!({"type":"message","message":{"role":"user","content":"实现登录"}}),
+            serde_json::json!({"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"好的"},{"type":"toolCall","name":"edit"}]}}),
+        ];
+        std::fs::write(
+            &file,
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("write");
+        let sessions = list_sessions(SessionFormat::StepCode, &home, cwd);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "sc-1");
+        assert_eq!(sessions[0].title, "实现登录");
+        let entries = transcript(SessionFormat::StepCode, &file);
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant", "tool"]);
+        assert_eq!(entries[2].text, "🔧 edit");
+        let runs = runs(SessionFormat::StepCode, "stepcode", &home, cwd);
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].status, RunStatus::Ok);
         let _ = std::fs::remove_dir_all(&home);
