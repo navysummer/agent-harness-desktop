@@ -118,6 +118,16 @@ fn push_text(segs: &mut Vec<MdSeg>, buf: &str) {
     }
 }
 
+/// Context-compaction state machine (keeps the view model free of extra
+/// booleans).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Compaction {
+    #[default]
+    Idle,
+    Running,
+    Done,
+}
+
 /// Pure view model: applies kernel events to transcript blocks. No I/O, no
 /// threading — fully unit-testable.
 #[derive(Debug, Default)]
@@ -137,6 +147,8 @@ pub struct ChatViewModel {
     run_epoch_ms: u64,
     /// Files changed during the current run (artifacts source data).
     artifacts: Vec<ah_domain::Artifact>,
+    /// Context compaction in flight / finished (consumed by the status line).
+    compaction: Compaction,
 }
 
 impl ChatViewModel {
@@ -243,6 +255,14 @@ impl ChatViewModel {
                     });
                 }
             }
+            KernelEvent::CompactionStarted => self.compaction = Compaction::Running,
+            KernelEvent::CompactionFinished { ok } => {
+                self.compaction = if *ok {
+                    Compaction::Done
+                } else {
+                    Compaction::Idle
+                };
+            }
             KernelEvent::UsageReported { .. } | KernelEvent::SessionStarted(_) => {}
         }
     }
@@ -287,6 +307,21 @@ impl ChatViewModel {
     #[must_use]
     pub fn is_thinking(&self) -> bool {
         self.open_thinking.is_some()
+    }
+
+    /// True while the kernel is compacting the context.
+    #[must_use]
+    pub fn is_compacting(&self) -> bool {
+        self.compaction == Compaction::Running
+    }
+
+    /// Returns (and clears) "compaction finished" once.
+    pub fn take_compaction_done(&mut self) -> bool {
+        let done = self.compaction == Compaction::Done;
+        if done {
+            self.compaction = Compaction::Idle;
+        }
+        done
     }
 
     #[must_use]
@@ -438,6 +473,22 @@ impl ChatHub {
 
     pub fn abort(&self) -> Result<(), String> {
         self.controller.abort()
+    }
+
+    /// Asks the kernel to compact the conversation context (manual compaction).
+    pub fn compact(&self) -> Result<(), String> {
+        self.controller.compact()
+    }
+
+    /// True while a compaction is running.
+    #[must_use]
+    pub fn is_compacting(&self) -> bool {
+        self.vm.is_compacting()
+    }
+
+    /// Consumes the "compaction finished" flag (status line).
+    pub fn take_compaction_done(&mut self) -> bool {
+        self.vm.take_compaction_done()
     }
 
     /// Drains pending events into the view model; returns whether anything
@@ -593,6 +644,13 @@ impl SessionController {
         }
     }
 
+    fn compact(&self) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session.compact().map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
     fn stop(&mut self) {
         if let Some(mut session) = self.session.take() {
             session.shutdown();
@@ -660,6 +718,25 @@ mod tests {
             ]
         );
         assert!(vm.is_running());
+    }
+
+    #[test]
+    fn compaction_state_machine() {
+        let mut vm = ChatViewModel::new();
+        assert!(!vm.is_compacting());
+        vm.apply(&KernelEvent::CompactionStarted);
+        assert!(vm.is_compacting());
+        vm.apply(&KernelEvent::CompactionFinished { ok: true });
+        assert!(!vm.is_compacting());
+        assert!(vm.take_compaction_done());
+        assert!(!vm.take_compaction_done(), "flag is consumed once");
+
+        vm.apply(&KernelEvent::CompactionStarted);
+        vm.apply(&KernelEvent::CompactionFinished { ok: false });
+        assert!(
+            !vm.take_compaction_done(),
+            "failed compaction is not reported"
+        );
     }
 
     #[test]

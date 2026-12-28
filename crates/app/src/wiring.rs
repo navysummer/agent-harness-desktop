@@ -1741,6 +1741,7 @@ fn wire_session(app: &AppWindow, state: Arc<AppState>) {
     wire_send_prompt(app, Arc::clone(&state));
     wire_retry_prompt(app, &state);
     wire_abort_session(app, Arc::clone(&state));
+    wire_compact_session(app, &state);
     start_chat_poll(app, state);
 }
 
@@ -1834,6 +1835,26 @@ fn wire_send_prompt(app: &AppWindow, state: Arc<AppState>) {
     });
 }
 
+/// 手动压缩上下文（composer 按钮 / 命令面板）。
+fn wire_compact_session(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_compact_context({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let result = state
+                .chat
+                .lock()
+                .map_err(|e| e.to_string())
+                .and_then(|hub| hub.compact());
+            app.set_session_status(match result {
+                Ok(()) => state.text().msg_compacting.into(),
+                Err(e) => state.text().msg_compact_failed.replace("{e}", &e).into(),
+            });
+        }
+    });
+}
+
 fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
     app.on_abort_session({
         let weak = app.as_weak();
@@ -1902,10 +1923,23 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
                 // The pet mirrors the agent: working while a turn is running.
-                let (running, thinking) = state
-                    .chat
-                    .lock()
-                    .map_or((false, false), |hub| (hub.is_running(), hub.is_thinking()));
+                let (running, thinking, compacting, compacted) =
+                    state
+                        .chat
+                        .lock()
+                        .map_or((false, false, false, false), |mut hub| {
+                            (
+                                hub.is_running(),
+                                hub.is_thinking(),
+                                hub.is_compacting(),
+                                hub.take_compaction_done(),
+                            )
+                        });
+                if compacting {
+                    app.set_session_status(state.text().msg_compacting.into());
+                } else if compacted {
+                    app.set_session_status(state.text().msg_compacted.into());
+                }
                 crate::pet_window::set_state(if thinking {
                     ah_domain::PetState::Thinking
                 } else if running {
@@ -4505,6 +4539,7 @@ fn palette_commands(state: &AppState) -> Vec<(String, String, String, String)> {
         page("page:agents", t.nav_agents, "agents"),
         page("page:settings", t.nav_settings, "settings"),
         action("action:new-session", t.shortcut_new_session, "chat"),
+        action("action:compact", t.btn_compact, "compact"),
         action("action:theme", t.nav_themes, "palette"),
         action("action:market", t.nav_market, "bag"),
         action("action:pet", t.nav_pet, "paw"),
@@ -4546,6 +4581,7 @@ fn open_palette(app: &AppWindow, state: &AppState) {
 fn run_palette_command(app: &AppWindow, id: &str) {
     match id {
         "action:new-session" => app.invoke_start_session(),
+        "action:compact" => app.invoke_compact_context(),
         "action:theme" => {
             app.set_current_page("settings".into());
             app.set_settings_section("themes".into());

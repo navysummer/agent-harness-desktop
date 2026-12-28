@@ -70,6 +70,7 @@ export global Texts {
     in-out property <string> manual-paths-sub: "为某个内核指定可执行文件；留空则按 PATH 与常见安装位置自动探测";
     in-out property <string> manual-paths-hint: "保存后会重新探测该内核，并用于之后启动的会话。";
     in-out property <string> btn-clear: "清除";
+    in-out property <string> btn-compact: "压缩上下文";
     in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
     in-out property <string> btn-refresh-probe: "重新探测内核";
     in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
@@ -597,6 +598,7 @@ component NavIcon inherits Rectangle {
                     : root.icon == "copy" ? "M8 8 h10 v12 h-10 z M6 16 h-2 v-12 h10 v2"
                     : root.icon == "box" ? "M12 3 l8 4 v10 l-8 4 -8 -4 v-10 z M4 7 l8 4 8 -4 M12 11 v10"
                     : root.icon == "chart" ? "M4 20 v-6 M10 20 v-10 M16 20 v-4 M3 20 h18"
+                    : root.icon == "compact" ? "M9 4 v4 h-4 M15 4 v4 h4 M9 20 v-4 h-4 M15 20 v-4 h4 M12 8 v8 M9 11 l3 -3 3 3 M9 13 l3 3 3 -3"
                     : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
             }
@@ -1405,6 +1407,7 @@ export component AppWindow inherits Window {
     in-out property <[SessionTreeRow]> session-tree;
     in-out property <string> session-search: "";
     callback session-search-changed(string);
+    callback compact-context();
     in-out property <[string]> console-tabs;
     in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
@@ -2483,6 +2486,12 @@ export component AppWindow inherits Window {
                                                         mouse-cursor: pointer;
                                                         clicked => { root.attach-file(); }
                                                     }
+                                                }
+                                                NavIcon {
+                                                    icon: "compact";
+                                                    size: 15px;
+                                                    tint: Theme.text-dim;
+                                                    clicked => { root.compact-context(); }
                                                 }
                                                 NavIcon {
                                                     icon: "clipboard";

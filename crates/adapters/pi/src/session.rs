@@ -365,6 +365,11 @@ impl KernelSession for RpcSession {
         self.send_line(command.to_string())
     }
 
+    #[instrument(skip(self), name = "session.compact")]
+    fn compact(&self) -> SessionResult<()> {
+        self.send_line(r#"{"type":"compact"}"#.to_owned())
+    }
+
     #[instrument(skip(self), name = "session.abort")]
     fn abort(&self) -> SessionResult<()> {
         self.send_line(r#"{"type":"abort"}"#.to_owned())

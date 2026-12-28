@@ -287,8 +287,6 @@ pub fn map_event(event: &RpcSessionEvent) -> Vec<KernelEvent> {
         RpcSessionEvent::AgentStart
         | RpcSessionEvent::TurnStart
         | RpcSessionEvent::TurnEnd
-        | RpcSessionEvent::CompactionStart
-        | RpcSessionEvent::CompactionEnd
         | RpcSessionEvent::MessageUpdate(
             AssistantMessageEvent::ToolCallStart { .. }
             | AssistantMessageEvent::ToolCallEnd { .. }
@@ -303,6 +301,8 @@ pub fn map_event(event: &RpcSessionEvent) -> Vec<KernelEvent> {
             }]
         }),
         RpcSessionEvent::AgentSettled => vec![KernelEvent::TurnFinished],
+        RpcSessionEvent::CompactionStart => vec![KernelEvent::CompactionStarted],
+        RpcSessionEvent::CompactionEnd => vec![KernelEvent::CompactionFinished { ok: true }],
         RpcSessionEvent::MessageUpdate(AssistantMessageEvent::TextDelta { delta, .. }) => {
             vec![KernelEvent::TextDelta(delta.clone())]
         }

@@ -42,6 +42,15 @@ pub trait KernelSession: Send {
     /// List the models the kernel currently offers. **Blocking**.
     fn available_models(&self) -> SessionResult<Vec<ModelInfo>>;
 
+    /// Ask the kernel to compact the conversation context (manual
+    /// compaction). Fire-and-forget: progress arrives as
+    /// [`KernelEvent::CompactionStarted`] / [`KernelEvent::CompactionFinished`].
+    fn compact(&self) -> SessionResult<()> {
+        Err(SessionError::Transport(
+            "this kernel does not support compaction".into(),
+        ))
+    }
+
     /// Set the thinking level inside the running session. **Blocking**.
     fn set_thinking_level(&self, level: &str) -> SessionResult<()>;
 

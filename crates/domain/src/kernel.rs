@@ -44,6 +44,10 @@ pub enum KernelEvent {
     },
     /// A file was created/modified/deleted by the agent.
     FileChange { path: String, kind: FileChangeKind },
+    /// The kernel started compacting the conversation context.
+    CompactionStarted,
+    /// Compaction finished (`ok` = false when it was aborted or failed).
+    CompactionFinished { ok: bool },
     /// The turn finished (end of one assistant response cycle).
     TurnFinished,
     /// A command was rejected or a stream error occurred; UI-presentable.
