@@ -6554,6 +6554,7 @@ fn refresh_orch_draft(app: &AppWindow, state: &AppState) {
         .map(|(index, task)| OrchTaskRow {
             id: task.id.clone().into(),
             title: task.title.clone().into(),
+            role: task.role.clone().into(),
             kernel: task.kernel.0.clone().into(),
             isolate: task.isolate,
             index: i32::try_from(index).unwrap_or(0),
@@ -6642,10 +6643,12 @@ fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
                 prompt.trim(),
                 app.get_orch_task_isolate(),
                 split_dependencies(&app.get_orch_task_deps()),
+                app.get_orch_task_role().to_string().trim(),
             );
             app.set_orch_task_title("".into());
             app.set_orch_task_prompt("".into());
             app.set_orch_task_deps("".into());
+            app.set_orch_task_role("".into());
             app.set_orch_status(texts.msg_orch_task_added.replace("{e}", &id).into());
             refresh_orch_draft(&app, &state);
         }
@@ -6711,6 +6714,8 @@ fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
             refresh_orch_plans(&app, &state);
         }
     });
+
+    wire_orch_team(app, state);
 
     app.on_orch_delete_plan({
         let state = Arc::clone(state);
@@ -6823,6 +6828,67 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
                 return;
             }
             merge_offthread(&app, &state, plan_id, None);
+        }
+    });
+}
+
+/// "团队计划" handler: builds a planner → coder → reviewer + tester plan for
+/// a goal and loads it into the draft (split out of
+/// [`wire_orchestration_plan_actions`] to keep each function inside the lint
+/// budget).
+fn wire_orch_team(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_orch_new_team({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            let goal = app.get_orch_team_goal().to_string();
+            if goal.trim().is_empty() {
+                app.set_orch_status(texts.orch_team_goal_ph.into());
+                return;
+            }
+            let name = app.get_orch_new_name().to_string();
+            let name = if name.trim().is_empty() {
+                clip(&goal, 24)
+            } else {
+                name
+            };
+            let cwd_text = app.get_orch_new_cwd().to_string();
+            let cwd = if cwd_text.trim().is_empty() {
+                state.project_dir()
+            } else {
+                std::path::PathBuf::from(cwd_text.trim())
+            };
+            let kernel = app.get_orch_task_kernel().to_string();
+            let kernel = if kernel.trim().is_empty() {
+                state.current_kernel()
+            } else {
+                KernelId::new(kernel.trim())
+            };
+            match state
+                .orchestrations()
+                .save_team_plan(&name, cwd, &goal, &kernel)
+            {
+                Ok(plan) => {
+                    state.load_orch_plan(&plan.id);
+                    let draft = state.orch_draft();
+                    app.set_orch_new_name(draft.name.into());
+                    app.set_orch_new_cwd(draft.cwd.into());
+                    app.set_orch_team_goal("".into());
+                    app.set_orch_status(texts.msg_orch_saved.replace("{e}", &plan.name).into());
+                    refresh_orch_plans(&app, &state);
+                    refresh_orch_draft(&app, &state);
+                }
+                Err(e) => {
+                    app.set_orch_status(
+                        texts
+                            .msg_orch_save_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                }
+            }
         }
     });
 }

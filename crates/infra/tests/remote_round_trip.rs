@@ -18,6 +18,16 @@ struct FakeHost {
     cwd: PathBuf,
 }
 
+impl FakeHost {
+    /// The server canonicalizes paths, so compare them canonicalized too.
+    fn assert_cwd(&self, cwd: &Path) {
+        assert_eq!(
+            std::fs::canonicalize(cwd).expect("canonical cwd"),
+            std::fs::canonicalize(&self.cwd).expect("canonical cwd")
+        );
+    }
+}
+
 impl RemoteKernelHost for FakeHost {
     fn kernels(&self) -> Vec<KernelId> {
         vec![KernelId::new("pi"), KernelId::new("codex")]
@@ -25,7 +35,7 @@ impl RemoteKernelHost for FakeHost {
 
     fn sessions(&self, kernel: &KernelId, cwd: &Path) -> Result<Vec<SessionSummary>> {
         assert_eq!(kernel.0, "pi");
-        assert_eq!(cwd, self.cwd);
+        self.assert_cwd(cwd);
         Ok(vec![SessionSummary {
             id: "sess-1".into(),
             file: cwd.join("sess-1.jsonl"),
@@ -42,7 +52,7 @@ impl RemoteKernelHost for FakeHost {
         _timeout: Duration,
     ) -> Result<(Option<String>, String)> {
         assert_eq!(kernel.0, "pi");
-        assert_eq!(cwd, self.cwd);
+        self.assert_cwd(cwd);
         Ok((Some("sess-1".into()), format!("echo: {prompt}")))
     }
 
@@ -55,18 +65,14 @@ impl RemoteKernelHost for FakeHost {
         on_delta: &(dyn Fn(&str) + Send),
     ) -> Result<(Option<String>, String)> {
         assert_eq!(kernel.0, "pi");
-        assert_eq!(cwd, self.cwd);
+        self.assert_cwd(cwd);
         on_delta("echo: ");
         on_delta(prompt);
         Ok((Some("sess-1".into()), format!("echo: {prompt}")))
     }
 
     fn list_dir(&self, dir: &Path) -> Result<Vec<ah_domain::FileEntry>> {
-        // The server canonicalizes request paths before calling the host.
-        assert_eq!(
-            std::fs::canonicalize(dir).expect("canonical dir"),
-            std::fs::canonicalize(&self.cwd).expect("canonical cwd")
-        );
+        self.assert_cwd(dir);
         let mut entries: Vec<ah_domain::FileEntry> = std::fs::read_dir(dir)
             .map_err(|e| ah_domain::Error::Storage(e.to_string()))?
             .filter_map(std::result::Result::ok)
@@ -307,6 +313,12 @@ fn allowed_roots_refuse_paths_outside_them() {
             .read_blob(&base, TOKEN, &format!("{outside}/secret.txt"))
             .is_err()
     );
+
+    // Kernel sessions are bound by the same roots: starting one outside them
+    // is refused, and a session listing needs an explicit cwd.
+    assert!(client.prompt(&base, TOKEN, "pi", &outside, "hi").is_err());
+    assert!(client.sessions(&base, TOKEN, "pi", Some(&outside)).is_err());
+    assert!(client.sessions(&base, TOKEN, "pi", None).is_err());
 
     server.shutdown();
     let _ = std::fs::remove_dir_all(&allowed);

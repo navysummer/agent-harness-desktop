@@ -113,6 +113,10 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 - 任务可声明上游任务（`depends_on`）：未知 id / 自依赖 / 环在 `validate_plan` 就被拒绝
   （Kahn 拓扑校验），下游等上游全部成功后才启动（条件变量唤醒），并把上游输出注入提示词；
   上游失败则下游直接标记失败、不执行。任务间并行度不受影响；
+- 角色（Agent Teams 第一刀）：任务可带 `role`（内置 `planner` / `coder` / `reviewer` / `tester`），
+  角色只决定提示词前缀（`with_role_prompt`），未知角色在 `validate_plan` 就被拒绝；
+  `team_plan` 一键生成「规划 → 实现 →（审查 ∥ 测试）」的 DAG 计划。角色不是内核能力，
+  所以这里只做"提示词层面的分工 + 依赖编排"，不做角色间通信或自动仲裁；
 - 合并回主干：`git merge --no-ff -m "orchestrate(<plan>): merge task <id>"`（ADR-0004 的 git CLI），
   冲突时用 `diff --diff-filter=U` 列出文件并 `merge --abort` 还原仓库，结果分类为
   `Merged / UpToDate / Conflict`（纯函数 `classify_merge`）。不做自动解决冲突，
@@ -150,5 +154,6 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 该服务的账号能访问的文件——因此只应与可信机器配对，不要把端口直接暴露到公网。
 目录白名单（`roots`）是第二道闸：`settings.toml` 的 `remote_roots` / `AH_REMOTE_ROOTS` 配置后，
 每个请求路径都会先规范化再按路径前缀校验（`/a/bc` 不算 `/a/b` 的子路径），越界返回 403；
-留空则仍是不限制（启动日志会提示）。白名单不限制内核会话（`/v1/prompt` 的 cwd 与内核自身权限），
+留空则仍是不限制（启动日志会提示）。白名单同时约束 `/v1/prompt` 与 `/v1/sessions` 的 `cwd`
+（越界 403；配置了白名单时 `/v1/sessions` 必须显式给出 `cwd`），但**不限制内核进程自身的文件权限**——
 需要更强隔离时由部署层用受限账号或只读挂载。

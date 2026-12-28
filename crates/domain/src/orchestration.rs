@@ -33,6 +33,10 @@ pub struct OrchestrationTask {
     /// Their outputs are injected into this task's prompt.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
+    /// Role of this task (see [`ROLE_TEMPLATES`]); empty = plain task. The
+    /// role's prompt prefix is prepended to the task's prompt.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub role: String,
 }
 
 impl OrchestrationTask {
@@ -51,6 +55,15 @@ impl OrchestrationTask {
         }
         if self.prompt.trim().is_empty() {
             return Err(format!("task `{}` needs a prompt", self.id));
+        }
+        if !self.role.is_empty() && role_template(&self.role).is_none() {
+            let known: Vec<&str> = ROLE_TEMPLATES.iter().map(|role| role.id).collect();
+            return Err(format!(
+                "task `{}` has unknown role `{}` (known: {})",
+                self.id,
+                self.role,
+                known.join(", ")
+            ));
         }
         for dep in &self.depends_on {
             if !is_valid_task_id(dep) {
@@ -118,16 +131,73 @@ pub fn task_prompt_with_upstream(
     upstream: &[(String, String)],
 ) -> String {
     use std::fmt::Write as _;
+    let base = with_role_prompt(&task.prompt, &task.role);
     if upstream.is_empty() {
-        return task.prompt.clone();
+        return base;
     }
     let mut prompt = String::from("以下是上游任务的结果，供你参考：\n");
     for (title, output) in upstream {
         let _ = write!(prompt, "\n## {title}\n{}\n", output.trim());
     }
     prompt.push_str("\n---\n\n");
-    prompt.push_str(&task.prompt);
+    prompt.push_str(&base);
     prompt
+}
+
+/// One built-in role of a task (Agent Teams / P2-13): a prompt prefix that
+/// tells the kernel what part of the work it owns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoleTemplate {
+    pub id: &'static str,
+    /// Human-readable name shown in the UI.
+    pub name: &'static str,
+    /// One-line explanation of the role.
+    pub hint: &'static str,
+    /// Instructions prepended to the task's prompt.
+    pub prompt_prefix: &'static str,
+}
+
+/// The built-in roles of a team plan.
+pub const ROLE_TEMPLATES: &[RoleTemplate] = &[
+    RoleTemplate {
+        id: "planner",
+        name: "规划",
+        hint: "把目标拆成可执行的步骤与验收标准",
+        prompt_prefix: "You are the planner. Break the goal into a short, ordered list of concrete steps with acceptance criteria. Do not change any files; only produce the plan.",
+    },
+    RoleTemplate {
+        id: "coder",
+        name: "实现",
+        hint: "按上游拆解完成代码改动",
+        prompt_prefix: "You are the implementer. Follow the upstream plan, make the smallest correct change that satisfies it, and report what you changed.",
+    },
+    RoleTemplate {
+        id: "reviewer",
+        name: "审查",
+        hint: "审查上游改动，指出风险与改进点",
+        prompt_prefix: "You are the reviewer. Review the upstream work: correctness, edge cases, security and clarity. List concrete issues with file and line, or say it is fine.",
+    },
+    RoleTemplate {
+        id: "tester",
+        name: "测试",
+        hint: "为上游改动补充并运行测试",
+        prompt_prefix: "You are the tester. Add or extend tests for the upstream change, run them, and report the result (pass/fail with output).",
+    },
+];
+
+/// Looks up a built-in role by id.
+#[must_use]
+pub fn role_template(id: &str) -> Option<&'static RoleTemplate> {
+    ROLE_TEMPLATES.iter().find(|role| role.id == id)
+}
+
+/// Prepends the role's prompt prefix (no-op for an empty or unknown role).
+#[must_use]
+pub fn with_role_prompt(prompt: &str, role: &str) -> String {
+    match role_template(role) {
+        Some(template) => format!("{}\n\n{prompt}", template.prompt_prefix),
+        None => prompt.to_owned(),
+    }
 }
 
 /// A named set of parallel tasks sharing one working directory.
@@ -371,6 +441,60 @@ pub fn classify_merge(
     }
 }
 
+/// Builds a team plan for `goal`: planner → implementer → reviewer + tester,
+/// wired as a DAG (reviewer and tester run in parallel after the implementer).
+/// The plan is validated; ids are `plan` / `build` / `review` / `test`.
+#[must_use]
+pub fn team_plan(
+    name: &str,
+    cwd: std::path::PathBuf,
+    goal: &str,
+    kernel: &KernelId,
+    taken_ids: &[String],
+) -> OrchestrationPlan {
+    let goal = goal.trim();
+    let task =
+        |id: &str, title: &str, role: &str, prompt: String, deps: &[&str]| OrchestrationTask {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            kernel: kernel.clone(),
+            prompt,
+            isolate: false,
+            depends_on: deps.iter().map(|dep| (*dep).to_owned()).collect(),
+            role: role.to_owned(),
+        };
+    OrchestrationPlan {
+        id: slug_id(name, taken_ids),
+        name: name.trim().to_owned(),
+        cwd,
+        tasks: vec![
+            task("plan", "拆解任务", "planner", goal.to_owned(), &[]),
+            task(
+                "build",
+                "实现",
+                "coder",
+                format!("按上游的拆解实现目标：{goal}"),
+                &["plan"],
+            ),
+            task(
+                "review",
+                "审查",
+                "reviewer",
+                format!("审查上游的实现（目标：{goal}）"),
+                &["build"],
+            ),
+            task(
+                "test",
+                "测试",
+                "tester",
+                format!("为上游的实现补充并运行测试（目标：{goal}）"),
+                &["build"],
+            ),
+        ],
+        created_at: 0,
+    }
+}
+
 /// Validates a whole plan before it is stored or run.
 pub fn validate_plan(plan: &OrchestrationPlan) -> Result<(), String> {
     if !is_valid_plan_id(&plan.id) {
@@ -412,6 +536,7 @@ mod tests {
             prompt: "do the thing".into(),
             isolate,
             depends_on: Vec::new(),
+            role: String::new(),
         }
     }
 
@@ -503,6 +628,54 @@ mod tests {
         assert!(prompt.contains("## task a"));
         assert!(prompt.contains("done A"));
         assert!(prompt.ends_with("继续"));
+    }
+
+    #[test]
+    fn roles_prefix_prompts_and_unknown_roles_are_rejected() {
+        let mut task = task("a", false);
+        assert_eq!(with_role_prompt("hello", ""), "hello");
+        assert_eq!(with_role_prompt("hello", "nope"), "hello");
+        task.role = "reviewer".into();
+        let prompt = task_prompt_with_upstream(&task, &[]);
+        assert!(prompt.starts_with("You are the reviewer."));
+        assert!(prompt.ends_with("do the thing"));
+        // A role on a task with upstreams keeps the upstream context.
+        let prompt = task_prompt_with_upstream(&task, &[("p".into(), "PLAN".into())]);
+        assert!(prompt.contains("PLAN"));
+        assert!(prompt.contains("You are the reviewer."));
+        // Unknown role ids are rejected at validation time.
+        task.role = "boss".into();
+        assert!(validate_plan(&plan(vec![task])).is_err());
+        assert_eq!(role_template("planner").map(|r| r.name), Some("规划"));
+    }
+
+    #[test]
+    fn team_plan_is_a_valid_dag_with_four_roles() {
+        let kernel = KernelId::new("pi");
+        let plan = team_plan(
+            "修复登录",
+            std::path::PathBuf::from("/tmp/repo"),
+            "修好登录",
+            &kernel,
+            &[],
+        );
+        assert!(validate_plan(&plan).is_ok(), "{:?}", validate_plan(&plan));
+        let roles: Vec<&str> = plan.tasks.iter().map(|t| t.role.as_str()).collect();
+        assert_eq!(roles, vec!["planner", "coder", "reviewer", "tester"]);
+        assert_eq!(plan.tasks[0].depends_on, Vec::<String>::new());
+        assert_eq!(plan.tasks[1].depends_on, vec!["plan".to_owned()]);
+        assert_eq!(plan.tasks[2].depends_on, vec!["build".to_owned()]);
+        assert_eq!(plan.tasks[3].depends_on, vec!["build".to_owned()]);
+        assert_eq!(dependency_order(&plan).unwrap().len(), 4);
+        // A name clash gets a fresh id.
+        let second = team_plan(
+            "修复登录",
+            std::path::PathBuf::from("/tmp/repo"),
+            "g",
+            &kernel,
+            std::slice::from_ref(&plan.id),
+        );
+        assert_ne!(second.id, plan.id);
     }
 
     #[test]

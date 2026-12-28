@@ -789,6 +789,7 @@ impl AppState {
         prompt: &str,
         isolate: bool,
         depends_on: Vec<String>,
+        role: &str,
     ) -> String {
         let taken: Vec<String> = self
             .orch_draft()
@@ -805,6 +806,7 @@ impl AppState {
                 prompt: prompt.to_owned(),
                 isolate,
                 depends_on,
+                role: role.to_owned(),
             });
         }
         id

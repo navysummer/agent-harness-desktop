@@ -30,9 +30,10 @@ pub use kernel::{
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};
 pub use orchestration::{
-    MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun,
-    TaskStatus, classify_merge, dependency_order, is_valid_plan_id, is_valid_task_id,
-    merge_message, plan_status, slug_id, task_branch, task_prompt_with_upstream, validate_plan,
+    MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask, PlanStatus, ROLE_TEMPLATES,
+    RoleTemplate, TaskRun, TaskStatus, classify_merge, dependency_order, is_valid_plan_id,
+    is_valid_task_id, merge_message, plan_status, role_template, slug_id, task_branch,
+    task_prompt_with_upstream, team_plan, validate_plan, with_role_prompt,
 };
 pub use pet::{
     PetFrames, PetManifest, PetPack, PetState, PetWindow, is_valid_pet_id, png_size,

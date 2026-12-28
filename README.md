@@ -41,6 +41,8 @@ crates/
 
 ## 状态
 
+- **编排角色与团队计划（Agent Teams 第一刀）**：任务可带 `role`（内置 `planner` / `coder` / `reviewer` / `tester`，未知角色在保存前就被拒绝），角色前缀自动拼进任务提示词（`with_role_prompt`）；「团队计划」按钮按目标一键生成四任务 DAG：规划 → 实现 →（审查 ∥ 测试），内核取当前内核、目录取项目目录。任务表单新增「角色」输入框，草稿行显示角色。服务层测试验证四人按依赖顺序执行、角色前缀与上游输出都真的到达了内核。
+- **远端目录白名单同时约束内核会话**：配置白名单后 `/v1/prompt` 与 `/v1/sessions` 的 `cwd` 也必须落在白名单内（越界 403），且 `/v1/sessions` 必须显式给出 `cwd`（服务端不再用自身工作目录兜底）；留空仍是不限制。真机验证：白名单外启动会话 403、缺 `cwd` 400、白名单内 200。
 - **远端目录白名单**：`ServerConfig::with_roots` 让文件路由只允许访问指定目录——服务端启动时把根目录规范化，每个请求路径先 `canonicalize` 再按路径前缀判定（`/a/bc` 不算 `/a/b` 的子路径），越界返回 403；留空仍是不限制（并在启动时打日志提醒）。配置入口：设置 → 远程 的「允许访问的目录」（`settings.toml` 的 `remote_roots`，每行一个或分号分隔）与 `--remote-serve` 的 `AH_REMOTE_ROOTS`；配置了不存在的根目录会在启动时直接失败而不是静默放开。带服务端单测（含 `..` 绕行）与回环集成测试。
 - **远端二进制传输**：协议新增 `GET /v1/blob?path=`、`POST /v1/blob`（base64 over JSON，上限 8 MiB，同样受目录白名单约束）；`FileStore` 新增 `read_bytes`/`write_bytes`（写入原子），客户端/服务层对应用例；设置 → 远程 的远端文件区新增「上传… / 下载…」（本地文件选择与保存对话框，二进制安全）。回环集成测试覆盖二进制往返与文本路由拒绝二进制；真机验证 6 字节非 UTF-8 文件往返一致。
 - **编排分支合并**：`GitRunner::merge_branch`（`git merge --no-ff`）把任务分支合回当前分支；冲突时列出未合并路径并 `merge --abort` 还原仓库（`MergeStatus::{Merged,UpToDate,Conflict}`，纯函数 `classify_merge` 带单测）；服务层 `merge_task` / `merge_plan`（遇冲突即停），界面结果区新增「合并分支 / 合并全部」。带真实 git 集成测试（worktree 建分支 → 提交 → 合并 → 再合并为 UpToDate → 冲突还原）。

@@ -65,6 +65,7 @@ mod tests {
                     prompt: "do it".into(),
                     isolate: true,
                     depends_on: vec!["a".into()],
+                    role: "coder".into(),
                 }],
                 created_at: 42,
             }])
@@ -74,6 +75,7 @@ mod tests {
         assert_eq!(loaded[0].tasks[0].kernel.0, "pi");
         assert!(loaded[0].tasks[0].isolate);
         assert_eq!(loaded[0].tasks[0].depends_on, vec!["a".to_owned()]);
+        assert_eq!(loaded[0].tasks[0].role, "coder");
         // A second save keeps a backup of the previous file.
         store.save(&loaded).expect("resave");
         assert!(dir.join("orchestrations.bak").exists());

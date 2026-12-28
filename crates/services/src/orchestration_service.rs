@@ -146,6 +146,27 @@ impl OrchestrationService {
         self.store.save(&plans)
     }
 
+    /// Builds a team plan for `goal` (planner → coder → reviewer + tester,
+    /// see [`ah_domain::team_plan`]) and stores it. The plan id is derived
+    /// from the name and deduplicated against existing plans.
+    #[instrument(skip(self), name = "orchestration.save_team_plan")]
+    pub fn save_team_plan(
+        &self,
+        name: &str,
+        cwd: PathBuf,
+        goal: &str,
+        kernel: &KernelId,
+    ) -> Result<OrchestrationPlan> {
+        let taken: Vec<String> = self.plans().into_iter().map(|plan| plan.id).collect();
+        let plan = ah_domain::team_plan(name, cwd, goal, kernel, &taken);
+        validate_plan(&plan).map_err(Error::InvalidPlan)?;
+        let mut plans = self.plans();
+        plans.retain(|existing| existing.id != plan.id);
+        plans.push(plan.clone());
+        self.store.save(&plans)?;
+        Ok(plan)
+    }
+
     /// Removes one plan by id.
     pub fn remove_plan(&self, id: &str) -> Result<()> {
         let mut plans = self.plans();
@@ -836,6 +857,7 @@ mod tests {
             prompt: format!("do {id}"),
             isolate,
             depends_on: Vec::new(),
+            role: String::new(),
         }
     }
 
@@ -1020,6 +1042,65 @@ mod tests {
             ]))
             .expect("save");
         service
+    }
+
+    #[test]
+    fn team_plan_is_stored_with_four_roles_and_deduped_ids() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        let kernel = KernelId::new("echo-a");
+        let plan = service
+            .save_team_plan("修复登录", PathBuf::from("/tmp/repo"), "修好登录", &kernel)
+            .expect("save team plan");
+        assert_eq!(plan.tasks.len(), 4);
+        assert_eq!(plan.tasks[0].role, "planner");
+        assert_eq!(plan.tasks[1].depends_on, vec!["plan".to_owned()]);
+        assert_eq!(service.plans().len(), 1);
+        // Same name again: a fresh id, not an overwrite.
+        let second = service
+            .save_team_plan("修复登录", PathBuf::from("/tmp/repo"), "修好登录", &kernel)
+            .expect("save second");
+        assert_ne!(second.id, plan.id);
+        assert_eq!(service.plans().len(), 2);
+    }
+
+    #[test]
+    fn team_plan_runs_planner_then_implementer_then_reviewer_and_tester() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        let plan = service
+            .save_team_plan(
+                "修复登录",
+                PathBuf::from("/tmp/repo"),
+                "修好登录",
+                &KernelId::new("echo-a"),
+            )
+            .expect("save");
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        // Every role's prompt prefix reached the kernel.
+        assert!(snapshot.tasks[0].output.contains("You are the planner."));
+        assert!(
+            snapshot.tasks[1]
+                .output
+                .contains("You are the implementer.")
+        );
+        assert!(snapshot.tasks[2].output.contains("You are the reviewer."));
+        assert!(snapshot.tasks[3].output.contains("You are the tester."));
+        // The implementer saw the planner's output; reviewer and tester saw
+        // the implementer's.
+        assert!(snapshot.tasks[1].output.contains("修好登录"));
+        assert!(
+            snapshot.tasks[2]
+                .output
+                .contains("You are the implementer.")
+        );
+        assert!(
+            snapshot.tasks[3]
+                .output
+                .contains("You are the implementer.")
+        );
     }
 
     #[test]

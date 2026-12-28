@@ -482,13 +482,22 @@ fn handle_sessions(request: &Request, state: &ServerState) -> (u16, serde_json::
     if kernel.is_empty() {
         return (400, serde_json::json!({ "error": "kernel is required" }));
     }
-    let cwd = request
-        .query("cwd")
-        .filter(|cwd| !cwd.is_empty())
-        .map_or_else(
-            || std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            PathBuf::from,
+    let requested = request.query("cwd").filter(|cwd| !cwd.is_empty());
+    if requested.is_none() && !state.roots.is_empty() {
+        // With a restricted allowlist the server cannot vouch for the
+        // process's own working directory, so the client must say which one.
+        return (
+            400,
+            serde_json::json!({ "error": "cwd is required when allowed roots are configured" }),
         );
+    }
+    let cwd = match requested {
+        Some(cwd) => match resolve_path(cwd, &state.roots, true) {
+            Ok(path) => path,
+            Err(reply) => return reply,
+        },
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
     match state.host.sessions(&KernelId::new(kernel), &cwd) {
         Ok(sessions) => {
             let list: Vec<serde_json::Value> = sessions
@@ -707,7 +716,7 @@ fn handle_prompt_stream(
     request: &Request,
     state: &ServerState,
 ) -> std::io::Result<()> {
-    let (kernel, path, prompt) = match parse_prompt(request) {
+    let (kernel, path, prompt) = match parse_prompt(request, &state.roots) {
         Ok(parts) => parts,
         Err((status, body)) => return write_response(stream, status, &body),
     };
@@ -752,6 +761,7 @@ fn handle_prompt_stream(
 /// Parses and validates a `/v1/prompt` body into `(kernel, cwd, prompt)`.
 fn parse_prompt(
     request: &Request,
+    roots: &[PathBuf],
 ) -> std::result::Result<(String, PathBuf, String), (u16, serde_json::Value)> {
     let Ok(body) = request.json() else {
         return Err((400, serde_json::json!({ "error": "invalid JSON body" })));
@@ -786,11 +796,13 @@ fn parse_prompt(
             serde_json::json!({ "error": format!("cwd is not a directory: {cwd}") }),
         ));
     }
+    // The allowed roots also bound where a kernel session may be started.
+    let path = resolve_path(&cwd, roots, true)?;
     Ok((kernel, path, prompt))
 }
 
 fn handle_prompt(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
-    let (kernel, path, prompt) = match parse_prompt(request) {
+    let (kernel, path, prompt) = match parse_prompt(request, &state.roots) {
         Ok(parts) => parts,
         Err((status, body)) => return (status, body),
     };
