@@ -170,6 +170,24 @@ pub struct TranscriptDelta {
     pub error: String,
 }
 
+/// Maps a voice-provider error code to a human message (the codes
+/// pi-harness recognizes; anything else falls back to the provider's own
+/// message).
+#[must_use]
+pub fn error_message(code: &str, fallback: &str) -> String {
+    match code.trim() {
+        "DOUBAO_KEY_REJECTED" => {
+            "语音密钥被拒绝。请在 设置 → 实时语音 检查火山引擎语音技术控制台的独立 API Key。".into()
+        }
+        "DOUBAO_SERVICE_NOT_GRANTED" => {
+            "该密钥尚未开通豆包实时语音。请在火山引擎语音技术控制台开通「端到端实时音视频通话（Seed-Realtime）」。"
+                .into()
+        }
+        "45000003" => "麦克风流中断，语音会话已结束。".into(),
+        _ => fallback.trim().to_owned(),
+    }
+}
+
 /// Parses one server message into a transcript contribution.
 #[must_use]
 pub fn parse_event(settings: &VoiceSettings, value: &serde_json::Value) -> TranscriptDelta {
@@ -218,12 +236,18 @@ pub fn parse_event(settings: &VoiceSettings, value: &serde_json::Value) -> Trans
             delta.done = true;
         }
         Some("error") => {
-            let message = value
-                .get("error")
-                .and_then(|error| error.get("message"))
+            let error = value.get("error").unwrap_or(&serde_json::Value::Null);
+            let code = error
+                .get("code")
+                .or_else(|| value.get("code"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let message = error
+                .get("message")
+                .or_else(|| value.get("message"))
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("语音服务返回错误");
-            message.clone_into(&mut delta.error);
+            error_message(code, message).clone_into(&mut delta.error);
         }
         _ => {}
     }
@@ -571,6 +595,38 @@ mod tests {
             &serde_json::json!({ "type": "error", "error": { "message": "bad key" } }),
         );
         assert_eq!(error.error, "bad key");
+        // Provider error codes map to actionable messages.
+        let rejected = parse_event(
+            &openai,
+            &serde_json::json!({
+                "type": "error",
+                "error": { "code": "DOUBAO_KEY_REJECTED", "message": "invalid api key" }
+            }),
+        );
+        assert!(
+            rejected.error.contains("语音密钥被拒绝"),
+            "{}",
+            rejected.error
+        );
+        let not_granted = parse_event(
+            &settings("doubao-realtime", ""),
+            &serde_json::json!({
+                "type": "error",
+                "error": { "code": "DOUBAO_SERVICE_NOT_GRANTED", "message": "not enabled" }
+            }),
+        );
+        assert!(
+            not_granted.error.contains("Seed-Realtime"),
+            "{}",
+            not_granted.error
+        );
+        // Unknown codes keep the provider's message.
+        let generic = parse_event(
+            &openai,
+            &serde_json::json!({ "type": "error", "error": { "message": "bad request" } }),
+        );
+        assert_eq!(generic.error, "bad request");
+
         // Unrelated events contribute nothing.
         assert_eq!(
             parse_event(&openai, &serde_json::json!({ "type": "session.created" })),

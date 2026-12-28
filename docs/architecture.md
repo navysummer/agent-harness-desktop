@@ -192,5 +192,8 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 - 凭据：设置 → 实时语音 的「服务账号」填提供商 id 时，语音会话用该提供商的 endpoint（覆盖
   「API 基础地址」）与钥匙串密钥；留空回退到独立密钥 `ah/voice/api-key`（对齐 pi-harness 的
   providerKey 解析）。未知账号 id 明确报错。
+- 错误：服务端 `error` 事件按 pi-harness 的错误码映射成可操作的中文提示
+  （`DOUBAO_KEY_REJECTED` / `DOUBAO_SERVICE_NOT_GRANTED` / `45000003`），未知码保留原文；
+  录音中按 Esc 丢弃本次录音（不转写）。
 - 已知限制：macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
   Linux 需要 PulseAudio 或 pipewire-pulse。

@@ -4995,6 +4995,14 @@ fn handle_shortcut_key(
     // Esc: close the topmost modal, otherwise abort the running turn
     // (docs/ui-spec.md §1.3).
     if key == "\u{1b}" {
+        // A running dictation is discarded (not transcribed) before anything
+        // else reacts to Esc.
+        if state.is_listening() {
+            drop(state.take_voice_session());
+            app.set_voice_input_active(false);
+            app.set_session_status(state.text().msg_voice_cancelled.into());
+            return true;
+        }
         if app.get_palette_open() {
             app.set_palette_open(false);
             return true;
