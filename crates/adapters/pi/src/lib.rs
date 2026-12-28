@@ -432,7 +432,24 @@ mod catalog_tests {
         let models = adapter.catalog_models().expect("catalog_models");
         assert!(!models.is_empty(), "pi should expose at least one model");
         for model in models.iter().take(3) {
-            println!("{}/{} · {}", model.provider, model.model_id, model.name);
+            println!(
+                "{}/{} · {} · api={:?} reasoning={} vision={} ctx={:?}",
+                model.provider,
+                model.model_id,
+                model.name,
+                model.api,
+                model.reasoning,
+                model.vision,
+                model.context_window
+            );
         }
+        assert!(
+            models.iter().any(|m| m.context_window.is_some()),
+            "pi reports a context window for at least one model"
+        );
+        assert!(
+            models.iter().any(|m| m.reasoning),
+            "pi reports a reasoning flag for at least one model"
+        );
     }
 }

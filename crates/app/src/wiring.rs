@@ -280,6 +280,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_developer(app, state);
     wire_manual_paths(app, state);
     wire_updates(app, state);
+    wire_model_filter(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -3703,10 +3704,85 @@ impl Mods {
     }
 }
 
+// ------------------------------------------------------- model catalog
+
+/// Formats a context window for the table ("1.0M", "128K", …).
+fn format_context(tokens: u64) -> String {
+    if tokens >= 1_000_000 {
+        let whole = tokens / 1_000_000;
+        let tenths = (tokens % 1_000_000) / 100_000;
+        format!("{whole}.{tenths}M")
+    } else if tokens >= 1_000 {
+        format!("{}K", tokens / 1_000)
+    } else {
+        tokens.to_string()
+    }
+}
+
+/// Builds the model table rows (filtered by `needle`) from the catalog.
+fn model_rows(
+    models: &[ah_domain::ModelInfo],
+    needle: &str,
+    texts: &crate::text::UiTexts,
+) -> Vec<crate::ModelCatalogRow> {
+    let needle = needle.trim().to_lowercase();
+    models
+        .iter()
+        .filter(|m| {
+            needle.is_empty()
+                || m.provider.to_lowercase().contains(&needle)
+                || m.model_id.to_lowercase().contains(&needle)
+                || m.name.to_lowercase().contains(&needle)
+        })
+        .map(|m| {
+            let mut caps: Vec<&str> = Vec::new();
+            if m.reasoning {
+                caps.push(texts.cap_reasoning);
+            }
+            if m.vision {
+                caps.push(texts.cap_vision);
+            }
+            crate::ModelCatalogRow {
+                provider: m.provider.clone().into(),
+                model_id: m.model_id.clone().into(),
+                name: m.name.clone().into(),
+                protocol: m.api.clone().unwrap_or_default().into(),
+                capabilities: caps.join(" · ").into(),
+                context: m
+                    .context_window
+                    .map_or_else(String::new, format_context)
+                    .into(),
+            }
+        })
+        .collect()
+}
+
+fn refresh_model_rows(app: &AppWindow, state: &AppState) {
+    let rows = model_rows(
+        &state.model_catalog(),
+        &app.get_model_filter(),
+        &state.text(),
+    );
+    app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
 // ------------------------------------------------------- updates
 
 /// 设置 → 更新: check the release feed off the UI thread (never blocks the
 /// window on a slow network).
+/// 模型页 → 模型 Tab 的筛选框.
+fn wire_model_filter(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_model_filter_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_model_filter(text);
+            refresh_model_rows(&app, &state);
+        }
+    });
+}
+
 fn wire_updates(app: &AppWindow, state: &Arc<AppState>) {
     app.set_update_status("".into());
     app.set_update_available(false);
@@ -5659,17 +5735,9 @@ fn wire_models_page(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(models) => {
-                            let rows: Vec<crate::ModelCatalogRow> = models
-                                .iter()
-                                .map(|m| crate::ModelCatalogRow {
-                                    provider: m.provider.clone().into(),
-                                    model_id: m.model_id.clone().into(),
-                                    name: m.name.clone().into(),
-                                })
-                                .collect();
-                            let count = rows.len();
-                            state.set_model_catalog(models.clone());
-                            app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            state.set_model_catalog(models);
+                            refresh_model_rows(&app, &state);
+                            let count = state.model_catalog().len();
                             let now_ms = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
@@ -5866,6 +5934,50 @@ mod tests {
         assert_eq!(parse_position(""), None);
         assert_eq!(parse_position("120"), None);
         assert_eq!(parse_position("a,b"), None);
+    }
+
+    #[test]
+    fn context_formatting_uses_k_and_m() {
+        assert_eq!(format_context(512), "512");
+        assert_eq!(format_context(128_000), "128K");
+        assert_eq!(format_context(1_048_576), "1.0M");
+        assert_eq!(format_context(2_500_000), "2.5M");
+    }
+
+    #[test]
+    fn model_rows_filter_and_format_capabilities() {
+        let texts = crate::text::texts_for("zh");
+        let models = vec![
+            ah_domain::ModelInfo {
+                provider: "sensenova".into(),
+                model_id: "deepseek-flash".into(),
+                name: "DeepSeek Flash".into(),
+                api: Some("openai-completions".into()),
+                reasoning: true,
+                vision: true,
+                context_window: Some(1_048_576),
+            },
+            ah_domain::ModelInfo {
+                provider: "other".into(),
+                model_id: "m2".into(),
+                name: "M2".into(),
+                api: None,
+                reasoning: false,
+                vision: false,
+                context_window: None,
+            },
+        ];
+        let rows = model_rows(&models, "", &texts);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].protocol, "openai-completions");
+        assert_eq!(rows[0].capabilities, "推理 · 视觉");
+        assert_eq!(rows[0].context, "1.0M");
+        assert_eq!(rows[1].capabilities, "");
+        assert_eq!(rows[1].context, "");
+
+        let filtered = model_rows(&models, "DEEPSEEK", &texts);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].model_id, "deepseek-flash");
     }
 
     #[test]

@@ -274,6 +274,13 @@ export global Texts {
     in-out property <string> models-tab-providers: "提供商";
     in-out property <string> models-tab-models: "模型";
     in-out property <string> models-tab-usage: "用量与额度";
+    in-out property <string> th-provider: "提供商";
+    in-out property <string> th-model: "模型";
+    in-out property <string> th-capabilities: "能力";
+    in-out property <string> th-context: "上下文";
+    in-out property <string> ph-filter-models: "筛选模型…";
+    in-out property <string> cap-reasoning: "推理";
+    in-out property <string> cap-vision: "视觉";
     in-out property <string> models-catalog-unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。";
     in-out property <string> models-catalog-hint: "从内核目录加载可用模型（无需启动会话）";
     in-out property <string> btn-test: "测试";
@@ -492,6 +499,12 @@ export struct ModelCatalogRow {
     provider: string,
     model-id: string,
     name: string,
+    /// Wire API family (`openai-completions`, …), "—" when unknown.
+    protocol: string,
+    /// Capability badges joined ("推理 · 视觉"), empty when none.
+    capabilities: string,
+    /// Context window, e.g. "1.0M" / "128K"; empty when unknown.
+    context: string,
 }
 
 export struct RunRow {
@@ -1268,6 +1281,8 @@ export component AppWindow inherits Window {
     // Models page (cockpit parity)
     in-out property <string> models-tab: "providers";
     in-out property <[ModelCatalogRow]> model-catalog;
+    in-out property <string> model-filter: "";
+    callback model-filter-changed(string);
     in-out property <string> catalog-updated: "";
     in-out property <bool> model-catalog-supported: true;
     in-out property <bool> mask-accounts: true;
@@ -3163,7 +3178,12 @@ export component AppWindow inherits Window {
 
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Text { text: Texts.models-catalog-hint; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; vertical-alignment: center; }
+                                    LineEdit {
+                                        text <=> root.model-filter;
+                                        placeholder-text: Texts.ph-filter-models;
+                                        horizontal-stretch: 1;
+                                        edited => { root.model-filter-changed(self.text); }
+                                    }
                                     Text { text: root.catalog-updated; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                     RowButton { label: Texts.btn-refresh; primary: false; enabled: root.model-catalog-supported; clicked => { root.refresh-model-catalog(); } }
                                 }
@@ -3173,17 +3193,47 @@ export component AppWindow inherits Window {
                                     color: Theme.text-dim;
                                     wrap: word-wrap;
                                 }
-                                ListView {
+                                if root.model-catalog-supported: Rectangle {
+                                    background: Theme.panel;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
                                     vertical-stretch: 1;
-                                    for model in root.model-catalog: Rectangle {
-                                        height: 30px;
-                                        border-radius: 6px;
+
+                                    VerticalLayout {
+                                        // Header row (same column widths as the rows below).
                                         HorizontalLayout {
-                                            padding-left: 10px;
+                                            height: 34px;
+                                            padding-left: 12px;
+                                            padding-right: 12px;
                                             spacing: 8px;
-                                            Text { text: model.provider; font-size: Theme.font-small; color: Theme.accent; width: 120px; overflow: elide; vertical-alignment: center; }
-                                            Text { text: model.model-id; font-size: Theme.font-small; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
-                                            Text { text: model.name; font-size: Theme.font-small; color: Theme.text-dim; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: Texts.th-provider; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 140px; vertical-alignment: center; }
+                                            Text { text: Texts.th-model; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; horizontal-stretch: 1; vertical-alignment: center; }
+                                            Text { text: Texts.th-protocol; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 130px; vertical-alignment: center; }
+                                            Text { text: Texts.th-capabilities; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 130px; vertical-alignment: center; }
+                                            Text { text: Texts.th-context; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 80px; vertical-alignment: center; }
+                                        }
+                                        Rectangle { height: 1px; background: Theme.border; }
+                                        ListView {
+                                            vertical-stretch: 1;
+                                            for model in root.model-catalog: Rectangle {
+                                                height: 36px;
+                                                HorizontalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 12px;
+                                                    spacing: 8px;
+                                                    Text { text: model.provider; font-size: Theme.font-small; color: Theme.accent; width: 140px; overflow: elide; vertical-alignment: center; }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        horizontal-stretch: 1;
+                                                        Text { text: model.model-id; font-size: Theme.font-small; color: Theme.text; overflow: elide; }
+                                                        Text { text: model.name; font-size: 10px; color: Theme.text-dim; overflow: elide; }
+                                                    }
+                                                    Text { text: model.protocol; font-size: Theme.font-small; color: Theme.text-dim; width: 130px; overflow: elide; vertical-alignment: center; }
+                                                    Text { text: model.capabilities == "" ? "—" : model.capabilities; font-size: Theme.font-small; color: model.capabilities == "" ? Theme.text-dim : Theme.accent; width: 130px; overflow: elide; vertical-alignment: center; }
+                                                    Text { text: model.context == "" ? "—" : model.context; font-size: Theme.font-small; color: Theme.text-dim; width: 80px; overflow: elide; vertical-alignment: center; }
+                                                }
+                                            }
                                         }
                                     }
                                 }

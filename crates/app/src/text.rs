@@ -354,6 +354,13 @@ pub struct UiTexts {
     pub models_tab_usage: &'static str,
     pub models_catalog_hint: &'static str,
     pub models_catalog_unsupported: &'static str,
+    pub th_provider: &'static str,
+    pub th_model: &'static str,
+    pub th_capabilities: &'static str,
+    pub th_context: &'static str,
+    pub ph_filter_models: &'static str,
+    pub cap_reasoning: &'static str,
+    pub cap_vision: &'static str,
     pub msg_models_catalog: &'static str,
     pub msg_models_catalog_failed: &'static str,
     pub page_agents: &'static str,
@@ -785,6 +792,13 @@ const ZH: UiTexts = UiTexts {
     models_tab_models: "模型",
     models_tab_usage: "用量与额度",
     models_catalog_unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。",
+    th_provider: "提供商",
+    th_model: "模型",
+    th_capabilities: "能力",
+    th_context: "上下文",
+    ph_filter_models: "筛选模型…",
+    cap_reasoning: "推理",
+    cap_vision: "视觉",
     models_catalog_hint: "从内核目录加载可用模型（无需启动会话）",
     msg_models_catalog: "共 {e} 个模型",
     msg_models_catalog_failed: "模型目录加载失败：{e}",
@@ -1217,6 +1231,13 @@ const EN: UiTexts = UiTexts {
     models_tab_models: "Models",
     models_tab_usage: "Usage & quota",
     models_catalog_unsupported: "This kernel does not expose a model catalog (Pi only).",
+    th_provider: "Provider",
+    th_model: "Model",
+    th_capabilities: "Capabilities",
+    th_context: "Context",
+    ph_filter_models: "Filter models…",
+    cap_reasoning: "Reasoning",
+    cap_vision: "Vision",
     models_catalog_hint: "Load the kernel model catalog (no session needed)",
     msg_models_catalog: "{e} models available",
     msg_models_catalog_failed: "Model catalog failed: {e}",
@@ -1478,6 +1499,7 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_models_tab_usage(t.models_tab_usage.into());
     global.set_models_catalog_hint(t.models_catalog_hint.into());
     global.set_models_catalog_unsupported(t.models_catalog_unsupported.into());
+    apply_models_texts(app, t);
     global.set_page_agents(t.page_agents.into());
     global.set_ph_agent_name(t.ph_agent_name.into());
     global.set_ph_agent_description(t.ph_agent_description.into());
@@ -1514,6 +1536,18 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
 /// Applies the settings-overview strings.
 /// Capability-center / market strings (kept separate to keep `apply_texts`
 /// within the lint budget).
+/// Model table strings.
+fn apply_models_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_th_provider(t.th_provider.into());
+    global.set_th_model(t.th_model.into());
+    global.set_th_capabilities(t.th_capabilities.into());
+    global.set_th_context(t.th_context.into());
+    global.set_ph_filter_models(t.ph_filter_models.into());
+    global.set_cap_reasoning(t.cap_reasoning.into());
+    global.set_cap_vision(t.cap_vision.into());
+}
+
 /// Command palette strings.
 fn apply_palette_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();

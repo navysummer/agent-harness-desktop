@@ -422,6 +422,17 @@ impl KernelSession for RpcSession {
                 model_id: string_field(m, "id").unwrap_or_default(),
                 name: string_field(m, "name").unwrap_or_default(),
                 api: m.get("api").and_then(|a| a.as_str()).map(str::to_owned),
+                reasoning: m
+                    .get("reasoning")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                vision: m
+                    .get("input")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|inputs| {
+                        inputs.iter().any(|input| input.as_str() == Some("image"))
+                    }),
+                context_window: m.get("contextWindow").and_then(serde_json::Value::as_u64),
             })
             .filter(|m| !m.model_id.is_empty())
             .collect())

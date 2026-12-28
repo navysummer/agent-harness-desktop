@@ -94,6 +94,12 @@ pub struct ModelInfo {
     pub name: String,
     /// Wire API family reported by the kernel (e.g. `openai-completions`).
     pub api: Option<String>,
+    /// The model can stream reasoning/thinking tokens.
+    pub reasoning: bool,
+    /// The model accepts image input.
+    pub vision: bool,
+    /// Context window in tokens, when the kernel reports it.
+    pub context_window: Option<u64>,
 }
 
 /// Result of probing whether a kernel is installed and usable.
