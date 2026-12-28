@@ -89,8 +89,8 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         headless_args: &["-p"],
         version_args: &["--version"],
         env_api_key: "GEMINI_API_KEY",
-        env_base_url: None,
-        env_model: None,
+        env_base_url: Some("GOOGLE_GEMINI_BASE_URL"),
+        env_model: Some("GEMINI_MODEL"),
         prompt_flag: None,
         config_files: &["~/.gemini/settings.json"],
         one_shot: true,
@@ -166,9 +166,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         exec_candidates: &["kimi", "kimi-code"],
         headless_args: &[],
         version_args: &["--version"],
-        env_api_key: "MOONSHOT_API_KEY",
-        env_base_url: Some("MOONSHOT_BASE_URL"),
-        env_model: None,
+        env_api_key: "KIMI_API_KEY",
+        env_base_url: Some("KIMI_BASE_URL"),
+        env_model: Some("KIMI_MODEL"),
         prompt_flag: Some("-p"),
         config_files: &["~/.kimi-code/config.toml"],
         one_shot: true,
@@ -830,6 +830,29 @@ mod tests {
             assert!(seen.insert(kernel.id), "duplicate kernel id {}", kernel.id);
         }
         assert_eq!(KERNEL_SPECS.len(), 14);
+    }
+
+    #[test]
+    fn env_vars_match_what_the_clis_read() {
+        // Verified against the installed binaries (2026-12-28).
+        let spec = |id: &str| {
+            KERNEL_SPECS
+                .iter()
+                .find(|spec| spec.id == id)
+                .unwrap_or_else(|| panic!("spec {id}"))
+        };
+        let gemini = spec("gemini-cli");
+        assert_eq!(gemini.env_api_key, "GEMINI_API_KEY");
+        assert_eq!(gemini.env_base_url, Some("GOOGLE_GEMINI_BASE_URL"));
+        assert_eq!(gemini.env_model, Some("GEMINI_MODEL"));
+        let kimi = spec("kimi-code");
+        assert_eq!(kimi.env_api_key, "KIMI_API_KEY");
+        assert_eq!(kimi.env_base_url, Some("KIMI_BASE_URL"));
+        assert_eq!(kimi.env_model, Some("KIMI_MODEL"));
+        let stepcode = spec("stepcode");
+        assert_eq!(stepcode.env_api_key, "STEP_API_KEY");
+        assert_eq!(stepcode.env_base_url, Some("STEP_BASE_URL"));
+        assert_eq!(stepcode.env_model, Some("STEP_MODEL"));
     }
 
     #[test]
