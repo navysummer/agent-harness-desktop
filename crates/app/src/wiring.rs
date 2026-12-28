@@ -6836,6 +6836,8 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
 
+    wire_orch_rerun(app, state);
+
     app.on_orch_merge_all({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -6908,6 +6910,41 @@ fn wire_orch_team(app: &AppWindow, state: &Arc<AppState>) {
                     );
                 }
             }
+        }
+    });
+}
+
+/// "重跑该任务" handler: re-runs one task of the latest run (split out of
+/// [`wire_orchestration_run`] to keep each function inside the lint budget).
+fn wire_orch_rerun(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_orch_rerun_task({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let plan_id = state.orch_selected();
+            let task_id = app.get_orch_selected_task().to_string();
+            if plan_id.is_empty() || task_id.is_empty() {
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.orchestrations().rerun_task(&plan_id, &task_id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Err(e) = result {
+                        app.set_orch_status(
+                            state
+                                .text()
+                                .msg_orch_rerun_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        );
+                    }
+                    refresh_orch_results(&app, &state);
+                });
+            });
         }
     });
 }

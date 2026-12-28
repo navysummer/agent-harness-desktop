@@ -512,6 +512,8 @@ pub struct UiTexts {
     pub orch_team_goal_ph: &'static str,
     pub orch_budget_ph: &'static str,
     pub msg_orch_cost: &'static str,
+    pub orch_rerun_task: &'static str,
+    pub msg_orch_rerun_failed: &'static str,
     pub orch_merge_branch: &'static str,
     pub orch_merge_all: &'static str,
     pub msg_orch_merged: &'static str,
@@ -1078,6 +1080,8 @@ const ZH: UiTexts = UiTexts {
     orch_team_goal_ph: "团队目标：生成 规划 → 实现 → 审查 + 测试",
     orch_budget_ph: "花费上限 USD（0 = 不限制）",
     msg_orch_cost: "花费 ${e}",
+    orch_rerun_task: "重跑该任务",
+    msg_orch_rerun_failed: "重跑失败：{e}",
     orch_merge_branch: "合并分支",
     orch_merge_all: "合并全部",
     msg_orch_merged: "已合并 {e}",
@@ -1642,6 +1646,8 @@ const EN: UiTexts = UiTexts {
     orch_team_goal_ph: "Team goal: planner → implementer → reviewer + tester",
     orch_budget_ph: "Spend ceiling USD (0 = no limit)",
     msg_orch_cost: "Spend ${e}",
+    orch_rerun_task: "Re-run task",
+    msg_orch_rerun_failed: "Re-run failed: {e}",
     orch_merge_branch: "Merge branch",
     orch_merge_all: "Merge all",
     msg_orch_merged: "Merged {e}",
@@ -2025,6 +2031,7 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_state_aborted(t.orch_state_aborted.into());
     global.set_orch_branch(t.orch_branch.into());
     global.set_orch_merge_branch(t.orch_merge_branch.into());
+    global.set_orch_rerun_task(t.orch_rerun_task.into());
     global.set_orch_task_role(t.orch_task_role.into());
     global.set_orch_team_plan(t.orch_team_plan.into());
     global.set_orch_team_goal_ph(t.orch_team_goal_ph.into());

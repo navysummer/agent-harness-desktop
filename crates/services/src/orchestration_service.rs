@@ -9,7 +9,7 @@
 //! like the console facts: no callback crosses thread boundaries.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -52,7 +52,9 @@ pub struct OrchestrationRun {
     cancelled: AtomicBool,
     /// Set once the plan's spend ceiling is exceeded (remaining tasks abort).
     over_budget: AtomicBool,
-    finished: AtomicBool,
+    /// Number of worker threads currently alive (0 = run finished). A
+    /// single task can be re-run later, which makes the run "running" again.
+    active_workers: AtomicUsize,
 }
 
 impl OrchestrationRun {
@@ -64,7 +66,7 @@ impl OrchestrationRun {
             changed: std::sync::Condvar::new(),
             cancelled: AtomicBool::new(false),
             over_budget: AtomicBool::new(false),
-            finished: AtomicBool::new(false),
+            active_workers: AtomicUsize::new(0),
         }
     }
 
@@ -78,7 +80,7 @@ impl OrchestrationRun {
         OrchestrationSnapshot {
             plan_id: self.plan_id.clone(),
             status: plan_status(&tasks),
-            running: !self.finished.load(Ordering::SeqCst),
+            running: self.active_workers.load(Ordering::SeqCst) > 0,
             cost_usd: plan_cost(&tasks),
             tasks,
         }
@@ -93,6 +95,12 @@ impl OrchestrationRun {
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Clears the stop flags so one task can be re-run.
+    fn reset_flags(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+        self.over_budget.store(false, Ordering::SeqCst);
     }
 
     /// Marks the run as over its spend ceiling and wakes the waiters.
@@ -287,41 +295,102 @@ impl OrchestrationService {
         if let Ok(mut slot) = self.latest.lock() {
             *slot = Some(Arc::clone(&run));
         }
-        let remaining = Arc::new(std::sync::atomic::AtomicUsize::new(plan.tasks.len()));
-        for (index, task) in plan.tasks.clone().into_iter().enumerate() {
-            let worker_run = Arc::clone(&run);
-            let worker_plan = plan.clone();
-            let worker_kernel = Arc::clone(&self.kernel);
-            let worker_git = Arc::clone(&self.git);
-            let worktree_root = self.worktree_root.clone();
-            let worker_remaining = Arc::clone(&remaining);
-            let spawned = std::thread::Builder::new()
-                .name(format!("ah-orch-{}", task.id))
-                .spawn(move || {
-                    run_task(
-                        &worker_kernel,
-                        &worker_git,
-                        &worktree_root,
-                        &worker_plan,
-                        &task,
-                        &worker_run,
-                        index,
-                    );
-                    if worker_remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
-                        worker_run.finished.store(true, Ordering::SeqCst);
+        // Count every worker up front so the run is "running" from the first
+        // moment, even if the first task finishes before the last one starts.
+        run.active_workers
+            .fetch_add(plan.tasks.len(), Ordering::SeqCst);
+        for (index, task) in plan.tasks.iter().enumerate() {
+            self.spawn_worker(&run, plan, task, index);
+        }
+        Ok(run)
+    }
+
+    /// Re-runs one task of the latest run of `plan_id`: its own state is
+    /// reset and a fresh worker starts, while the other tasks keep their
+    /// results. Upstream tasks must have succeeded in that run, because their
+    /// outputs are injected into the re-run prompt.
+    #[instrument(skip(self), name = "orchestration.rerun_task")]
+    pub fn rerun_task(&self, plan_id: &str, task_id: &str) -> Result<Arc<OrchestrationRun>> {
+        let plan = self
+            .plans()
+            .into_iter()
+            .find(|plan| plan.id == plan_id)
+            .ok_or_else(|| Error::Storage(format!("未知的编排计划：{plan_id}")))?;
+        let index = plan
+            .tasks
+            .iter()
+            .position(|task| task.id == task_id)
+            .ok_or_else(|| Error::Storage(format!("未知的任务：{task_id}")))?;
+        let run = self
+            .latest
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .filter(|run| run.plan_id == plan.id)
+            .ok_or_else(|| Error::Storage("该计划还没有运行结果，请先运行一次".into()))?;
+        {
+            let tasks = run
+                .tasks
+                .lock()
+                .map_err(|_| Error::Storage("编排状态不可用".into()))?;
+            for dep in &plan.tasks[index].depends_on {
+                let state = tasks.iter().find(|state| state.task_id == *dep);
+                match state {
+                    Some(state) if state.status() == TaskStatus::Succeeded => {}
+                    _ => {
+                        return Err(Error::Storage(format!(
+                            "上游任务 `{dep}` 尚未成功，无法只重跑该任务"
+                        )));
                     }
-                });
-            if let Err(e) = spawned {
-                run.update(index, |task| {
-                    task.status = Some(TaskStatus::Failed);
-                    task.error = format!("could not start worker: {e}");
-                });
-                if remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
-                    run.finished.store(true, Ordering::SeqCst);
                 }
             }
         }
+        run.reset_flags();
+        run.update(index, |state| {
+            *state = TaskRun::pending(&plan.tasks[index]);
+            state.status = Some(TaskStatus::Running);
+        });
+        run.active_workers.fetch_add(1, Ordering::SeqCst);
+        self.spawn_worker(&run, &plan, &plan.tasks[index], index);
         Ok(run)
+    }
+
+    /// Starts one worker thread for `task` (the caller already counted it in
+    /// `active_workers`; the worker decrements when it finishes).
+    fn spawn_worker(
+        &self,
+        run: &Arc<OrchestrationRun>,
+        plan: &OrchestrationPlan,
+        task: &OrchestrationTask,
+        index: usize,
+    ) {
+        let worker_run = Arc::clone(run);
+        let worker_plan = plan.clone();
+        let worker_task = task.clone();
+        let worker_kernel = Arc::clone(&self.kernel);
+        let worker_git = Arc::clone(&self.git);
+        let worktree_root = self.worktree_root.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("ah-orch-{}", task.id))
+            .spawn(move || {
+                run_task(
+                    &worker_kernel,
+                    &worker_git,
+                    &worktree_root,
+                    &worker_plan,
+                    &worker_task,
+                    &worker_run,
+                    index,
+                );
+                worker_run.active_workers.fetch_sub(1, Ordering::SeqCst);
+            });
+        if let Err(e) = spawned {
+            run.update(index, |state| {
+                state.status = Some(TaskStatus::Failed);
+                state.error = format!("could not start worker: {e}");
+            });
+            run.active_workers.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -635,7 +704,8 @@ mod tests {
     /// Kernel that answers every prompt with `echo: <prompt>`.
     struct EchoKernel {
         id: KernelId,
-        sessions: AtomicUsize,
+        /// How many sessions this kernel started (tests observe it).
+        sessions: std::sync::Arc<AtomicUsize>,
         /// Spend reported through `UsageReported` (for budget tests).
         cost_usd: f64,
     }
@@ -740,6 +810,115 @@ mod tests {
         }
     }
 
+    /// Kernel whose first prompt fails and every later prompt succeeds
+    /// (for re-run tests).
+    struct FlakyKernel {
+        id: KernelId,
+        calls: AtomicUsize,
+    }
+
+    struct FlakySession {
+        tx: std::sync::Mutex<Vec<std::sync::mpsc::Sender<KernelEvent>>>,
+        /// 0 = this is the first call (fails), > 0 = later calls succeed.
+        call: usize,
+    }
+
+    impl KernelSession for FlakySession {
+        fn prompt(&self, message: String) -> SessionResult<()> {
+            for tx in self.tx.lock().expect("tx").iter() {
+                if self.call == 0 {
+                    let _ = tx.send(KernelEvent::Error {
+                        message: "boom".into(),
+                    });
+                    let _ = tx.send(KernelEvent::Exited {
+                        code: Some(1),
+                        message: String::new(),
+                    });
+                } else {
+                    let _ = tx.send(KernelEvent::TextDelta(format!("echo: {message}")));
+                    let _ = tx.send(KernelEvent::TurnFinished);
+                }
+            }
+            Ok(())
+        }
+        fn abort(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn set_model(&self, _provider: &str, _model_id: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn request_state(&self) -> SessionResult<ah_domain::KernelState> {
+            Ok(ah_domain::KernelState::default())
+        }
+        fn available_models(&self) -> SessionResult<Vec<ah_domain::ModelInfo>> {
+            Ok(Vec::new())
+        }
+        fn set_thinking_level(&self, _level: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn new_session(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn subscribe(&self) -> SessionResult<std::sync::mpsc::Receiver<KernelEvent>> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.tx.lock().expect("tx").push(tx);
+            Ok(rx)
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    impl KernelAdapter for FlakyKernel {
+        fn id(&self) -> KernelId {
+            self.id.clone()
+        }
+        fn display_name(&self) -> &'static str {
+            "flaky"
+        }
+        fn detect(&self) -> ah_domain::KernelDetection {
+            ah_domain::KernelDetection {
+                id: self.id.clone(),
+                installed: true,
+                version: Some("1.0".into()),
+                executable: Some("flaky".into()),
+                fully_supported: true,
+            }
+        }
+        fn config_paths(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn start_session(&self, options: &SessionOptions) -> Result<Box<dyn KernelSession>> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst);
+            let _ = options;
+            Ok(Box::new(FlakySession {
+                tx: std::sync::Mutex::new(Vec::new()),
+                call,
+            }))
+        }
+        fn session_env(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: &str,
+        ) -> Vec<(String, String)> {
+            Vec::new()
+        }
+        fn activate_provider(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: Option<&str>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn read_providers(&self) -> Result<Vec<ah_domain::ProviderProfile>> {
+            Ok(Vec::new())
+        }
+        fn activate_native_provider(&self, _key: &str, _model: &str) -> Result<()> {
+            Ok(())
+        }
+        fn list_sessions(&self, _cwd: &Path) -> Result<Vec<SessionSummary>> {
+            Ok(Vec::new())
+        }
+    }
+
     /// Git runner that records worktree calls instead of touching a repo.
     struct FakeGit {
         added: Mutex<Vec<(PathBuf, String)>>,
@@ -814,23 +993,80 @@ mod tests {
         service_with_cost(git, 0.0)
     }
 
+    /// Like [`service`], plus the per-kernel session counters (echo-a, echo-b).
+    fn service_with_counters(
+        git: Arc<dyn GitRunner>,
+    ) -> (
+        OrchestrationService,
+        std::sync::Arc<AtomicUsize>,
+        std::sync::Arc<AtomicUsize>,
+    ) {
+        let a = std::sync::Arc::new(AtomicUsize::new(0));
+        let b = std::sync::Arc::new(AtomicUsize::new(0));
+        let service = service_with_kernels(
+            git,
+            0.0,
+            std::sync::Arc::clone(&a),
+            std::sync::Arc::clone(&b),
+        );
+        (service, a, b)
+    }
+
     /// Like [`service`], but every echo kernel reports `cost_usd` per turn.
     fn service_with_cost(git: Arc<dyn GitRunner>, cost_usd: f64) -> OrchestrationService {
+        service_with_kernels(
+            git,
+            cost_usd,
+            std::sync::Arc::new(AtomicUsize::new(0)),
+            std::sync::Arc::new(AtomicUsize::new(0)),
+        )
+    }
+
+    fn service_with_kernels(
+        git: Arc<dyn GitRunner>,
+        cost_usd: f64,
+        a_sessions: std::sync::Arc<AtomicUsize>,
+        b_sessions: std::sync::Arc<AtomicUsize>,
+    ) -> OrchestrationService {
         let mut registry = crate::kernel_registry::KernelRegistry::new();
         registry
             .register(EchoKernel {
                 id: KernelId::new("echo-a"),
-                sessions: AtomicUsize::new(0),
+                sessions: a_sessions,
                 cost_usd,
             })
             .expect("register a");
         registry
             .register(EchoKernel {
                 id: KernelId::new("echo-b"),
-                sessions: AtomicUsize::new(0),
+                sessions: b_sessions,
                 cost_usd,
             })
             .expect("register b");
+        let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(NoSecrets);
+        let providers = Arc::new(crate::provider_service::ProviderService::new(
+            Arc::new(NoBook),
+            Arc::clone(&secrets),
+        ));
+        let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(NoProbe);
+        let kernel = Arc::new(KernelService::new(registry, providers, secrets, probe));
+        OrchestrationService::new(
+            kernel,
+            Arc::new(GitService::new(git)),
+            Arc::new(MemoryPlans::default()),
+            std::env::temp_dir().join("ah-orch-test"),
+        )
+    }
+
+    /// Service with the echo kernels plus a flaky one (fails once).
+    fn service_with_flaky(git: Arc<dyn GitRunner>) -> OrchestrationService {
+        let mut registry = crate::kernel_registry::KernelRegistry::new();
+        registry
+            .register(FlakyKernel {
+                id: KernelId::new("flaky"),
+                calls: AtomicUsize::new(0),
+            })
+            .expect("register flaky");
         let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(NoSecrets);
         let providers = Arc::new(crate::provider_service::ProviderService::new(
             Arc::new(NoBook),
@@ -1203,6 +1439,80 @@ mod tests {
         let snapshot = wait_for(&service);
         assert_eq!(snapshot.status, PlanStatus::Succeeded);
         assert!((snapshot.cost_usd - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rerun_failed_task_succeeds_on_second_try() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service_with_flaky(git);
+        let plan = plan(vec![task("a", "flaky", false)]);
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+        assert!(snapshot.tasks[0].error.contains("boom"));
+        assert_eq!(snapshot.status, PlanStatus::Failed);
+
+        // The same task, run again: this time it succeeds.
+        service.rerun_task("demo", "a").expect("rerun");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Succeeded);
+        assert_eq!(snapshot.tasks[0].output, "echo: do a");
+        assert_eq!(snapshot.tasks.len(), 1);
+    }
+
+    #[test]
+    fn rerun_keeps_the_other_tasks_results() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let (service, a_sessions, b_sessions) = service_with_counters(git);
+        let plan = plan(vec![task("a", "echo-a", false), task("b", "echo-b", false)]);
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        assert_eq!(a_sessions.load(Ordering::SeqCst), 1);
+        assert_eq!(b_sessions.load(Ordering::SeqCst), 1);
+
+        // Re-run only `a`: it starts one more session, `b` does not.
+        service.rerun_task("demo", "a").expect("rerun");
+        let snapshot = wait_for(&service);
+        assert_eq!(a_sessions.load(Ordering::SeqCst), 2);
+        assert_eq!(b_sessions.load(Ordering::SeqCst), 1);
+        assert_eq!(snapshot.tasks.len(), 2);
+        assert_eq!(snapshot.tasks[0].output, "echo: do a");
+        assert_eq!(snapshot.tasks[1].output, "echo: do b");
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+    }
+
+    #[test]
+    fn rerun_requires_a_run_and_successful_upstreams() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        let plan = plan(vec![
+            task("a", "nope", false),
+            dependent("b", "echo-b", &["a"]),
+        ]);
+        service.save_plan(plan.clone()).expect("save");
+
+        // No run yet: nothing to re-run.
+        assert!(service.rerun_task("demo", "a").is_err());
+        // Unknown plan / task.
+        assert!(service.rerun_task("other", "a").is_err());
+        assert!(service.rerun_task("demo", "zzz").is_err());
+
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+        // `b` depends on the failed `a`, so it cannot be re-run alone.
+        let error = service
+            .rerun_task("demo", "b")
+            .err()
+            .expect("upstream failed");
+        assert!(error.to_string().contains("上游任务"), "{error}");
+        // `a` has no upstreams: re-running it is allowed (and fails again).
+        service.rerun_task("demo", "a").expect("rerun a");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
     }
 
     #[test]
