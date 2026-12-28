@@ -211,7 +211,9 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 - MCP 配置的格式清单（按各家真实配置补齐）：Claude Code（`~/.claude.json` `mcpServers`，项目 `.mcp.json`）、
   Codex（`~/.codex/config.toml` `mcp_servers`）、Gemini CLI（`~/.gemini/settings.json` `mcpServers`）、
   Kimi Code（`~/.kimi-code/mcp.json` `mcpServers`，项目 `.kimi-code/mcp.json`）、
-  OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）；
+  OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）、
+  MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）；
+  其余无本机样本的内核（Grok Build、Hermes、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）与 Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）——`activate_provider` /
   `read_providers` / `activate_native_provider` 都走这两个文件；其余内核继续用环境变量注入；

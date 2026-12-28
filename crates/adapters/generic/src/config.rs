@@ -76,6 +76,11 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             key: "mcp_servers",
             flavor: McpFlavor::Toml,
         }),
+        "minimax-code" => Some(McpConfig {
+            file: "~/.minimax-code/mcp.json",
+            key: "mcpServers",
+            flavor: McpFlavor::Json,
+        }),
         _ => None,
     }
 }
@@ -85,7 +90,9 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
 #[must_use]
 pub fn project_mcp_file(id: &str) -> Option<&'static str> {
     match id {
-        "claude-code" => Some(".mcp.json"),
+        // Claude Code and MiniMax Code both read their project MCP servers
+        // from `.mcp.json` (mcode's `--project` / `approve` / `list` confirm it).
+        "claude-code" | "minimax-code" => Some(".mcp.json"),
         "kimi-code" => Some(".kimi-code/mcp.json"),
         _ => None,
     }
@@ -581,6 +588,12 @@ pub fn scan_external_mcp_from(home: &Path) -> Vec<ScannedMcp> {
             "mcpServers",
             json,
         ),
+        (
+            "MiniMax Code".to_owned(),
+            home.join(".minimax-code").join("mcp.json"),
+            "mcpServers",
+            json,
+        ),
     ];
     let mut found: Vec<ScannedMcp> = Vec::new();
     for (label, path, key, flavor) in candidates {
@@ -750,8 +763,9 @@ mod tests {
         assert!(mcp_config("gemini-cli").is_some());
         assert!(mcp_config("kimi-code").is_some());
         assert!(mcp_config("opencode").is_some());
-        assert!(mcp_config("minimax-code").is_none());
+        assert!(mcp_config("minimax-code").is_some());
         assert_eq!(project_mcp_file("claude-code"), Some(".mcp.json"));
+        assert_eq!(project_mcp_file("minimax-code"), Some(".mcp.json"));
         assert_eq!(project_mcp_file("codex"), None);
         assert_eq!(agents_dir("claude-code"), Some("~/.claude/agents"));
         assert_eq!(agents_dir("codex"), None);

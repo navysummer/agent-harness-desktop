@@ -149,7 +149,13 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     let supports_mcp = is_pi
         || matches!(
             id,
-            "claude-code" | "codex" | "gemini-cli" | "kimi-code" | "opencode" | "stepcode"
+            "claude-code"
+                | "codex"
+                | "gemini-cli"
+                | "kimi-code"
+                | "opencode"
+                | "stepcode"
+                | "minimax-code"
         );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read
@@ -209,8 +215,14 @@ mod tests {
             "provider writes ~/.claude/settings.json"
         );
 
-        // Codex / Gemini CLI / Kimi Code / OpenCode: MCP only.
-        for id in ["codex", "gemini-cli", "kimi-code", "opencode"] {
+        // Codex / Gemini CLI / Kimi Code / OpenCode / MiniMax Code: MCP only.
+        for id in [
+            "codex",
+            "gemini-cli",
+            "kimi-code",
+            "opencode",
+            "minimax-code",
+        ] {
             let caps = capabilities_for(id);
             assert!(
                 caps.supports_mcp,
@@ -219,11 +231,11 @@ mod tests {
             assert!(!caps.supports_agents, "{id} has no agent definitions");
         }
         // Other generic kernels keep the bare core.
-        let minimax = capabilities_for("minimax-code");
-        assert!(!minimax.supports_mcp);
-        assert!(!minimax.supports_agents);
+        let zcode = capabilities_for("zcode");
+        assert!(!zcode.supports_mcp);
+        assert!(!zcode.supports_agents);
         assert!(
-            minimax.supports_model_catalog,
+            zcode.supports_model_catalog,
             "the model setting is read generically"
         );
     }
