@@ -150,6 +150,9 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     // Every kernel exposes a model catalogue now: the generic adapters read
     // the kernel's own `model` setting instead of a separate registry.
     let supports_model_catalog = true;
+    // Provider switching writes the kernel's own config for the kernels whose
+    // provider file the app knows (the others receive credentials via env).
+    let supports_native_config = is_pi || matches!(id, "claude-code" | "codex");
     KernelCapabilities {
         id: id.to_owned(),
         display: display.to_owned(),
@@ -159,7 +162,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
         supports_mcp,
         supports_agents,
         supports_model_catalog,
-        supports_native_config: is_pi,
+        supports_native_config,
     }
 }
 
@@ -196,7 +199,10 @@ mod tests {
             claude.supports_section("models"),
             "every kernel has a model catalogue"
         );
-        assert!(!claude.supports_native_config, "providers travel via env");
+        assert!(
+            claude.supports_native_config,
+            "provider writes ~/.claude/settings.json"
+        );
 
         // Codex / Gemini CLI: MCP only.
         for id in ["codex", "gemini-cli"] {

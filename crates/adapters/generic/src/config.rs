@@ -196,6 +196,194 @@ fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Resu
     ah_infra::atomic_write_with_backup(path, text.as_bytes()).map_err(|e| read_io(&e))
 }
 
+/// Which kernel's provider layout to read/write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderFlavor {
+    /// Claude Code: `settings.json` → `env.ANTHROPIC_*`.
+    ClaudeCode,
+    /// Codex: `config.toml` → `model_provider` + `[model_providers.<id>]`.
+    Codex,
+}
+
+/// Provider layout of `id`, when the app knows how to write it.
+#[must_use]
+pub fn provider_flavor(id: &str) -> Option<ProviderFlavor> {
+    match id {
+        "claude-code" => Some(ProviderFlavor::ClaudeCode),
+        "codex" => Some(ProviderFlavor::Codex),
+        _ => None,
+    }
+}
+
+/// Writes `profile` (and its key, when given) into the kernel's native config,
+/// preserving everything else (atomic + backup).
+pub fn write_provider(
+    flavor: ProviderFlavor,
+    path: &Path,
+    profile: &ah_domain::ProviderProfile,
+    api_key: Option<&str>,
+) -> Result<()> {
+    match flavor {
+        ProviderFlavor::ClaudeCode => {
+            if !profile.base_url.trim().is_empty() {
+                write_setting(
+                    path,
+                    "env.ANTHROPIC_BASE_URL",
+                    &serde_json::json!(profile.base_url.trim()),
+                )?;
+            }
+            if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+                write_setting(
+                    path,
+                    "env.ANTHROPIC_AUTH_TOKEN",
+                    &serde_json::json!(key.trim()),
+                )?;
+            }
+            if !profile.model.trim().is_empty() {
+                write_setting(
+                    path,
+                    "env.ANTHROPIC_MODEL",
+                    &serde_json::json!(profile.model.trim()),
+                )?;
+            }
+            Ok(())
+        }
+        ProviderFlavor::Codex => {
+            write_setting(path, "model_provider", &serde_json::json!(profile.id))?;
+            if !profile.model.trim().is_empty() {
+                write_setting(path, "model", &serde_json::json!(profile.model.trim()))?;
+            }
+            let mut entry = serde_json::Map::new();
+            entry.insert("name".into(), serde_json::json!(profile.name));
+            if !profile.base_url.trim().is_empty() {
+                entry.insert(
+                    "base_url".into(),
+                    serde_json::json!(profile.base_url.trim()),
+                );
+            }
+            entry.insert("env_key".into(), serde_json::json!("OPENAI_API_KEY"));
+            write_setting(
+                path,
+                &format!("model_providers.{}", profile.id),
+                &serde_json::Value::Object(entry),
+            )
+        }
+    }
+}
+
+/// Reads the providers the kernel already has configured (ids are
+/// `native:`-prefixed, never persisted by the app).
+pub fn read_providers(
+    flavor: ProviderFlavor,
+    path: &Path,
+) -> Result<Vec<ah_domain::ProviderProfile>> {
+    let settings = read_settings(path)?;
+    match flavor {
+        ProviderFlavor::ClaudeCode => {
+            let env = settings.get("env");
+            let base_url = env
+                .and_then(|env| env.get("ANTHROPIC_BASE_URL"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let has_token = env
+                .and_then(|env| env.get("ANTHROPIC_AUTH_TOKEN"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|token| !token.is_empty());
+            if base_url.is_empty() && !has_token {
+                return Ok(Vec::new());
+            }
+            let model = env
+                .and_then(|env| env.get("ANTHROPIC_MODEL"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            Ok(vec![ah_domain::ProviderProfile {
+                id: "native:claude-env".into(),
+                name: "Claude Code 环境变量".into(),
+                base_url: base_url.to_owned(),
+                api_key_ref: String::new(),
+                api_key_expr: "$ANTHROPIC_AUTH_TOKEN".into(),
+                model: model.to_owned(),
+                notes: "读取自 ~/.claude/settings.json".into(),
+                active: true,
+                updated_at: None,
+            }])
+        }
+        ProviderFlavor::Codex => {
+            let active = settings
+                .get("model_provider")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let model = settings
+                .get("model")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let Some(providers) = settings
+                .get("model_providers")
+                .and_then(serde_json::Value::as_object)
+            else {
+                return Ok(Vec::new());
+            };
+            Ok(providers
+                .iter()
+                .map(|(key, entry)| ah_domain::ProviderProfile {
+                    id: format!("native:{key}"),
+                    name: entry
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(key)
+                        .to_owned(),
+                    base_url: entry
+                        .get("base_url")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    api_key_ref: String::new(),
+                    api_key_expr: entry
+                        .get("env_key")
+                        .and_then(serde_json::Value::as_str)
+                        .map_or_else(String::new, |key| format!("${key}")),
+                    model: if key == active {
+                        model.to_owned()
+                    } else {
+                        String::new()
+                    },
+                    notes: "读取自 ~/.codex/config.toml".into(),
+                    active: key == active,
+                    updated_at: None,
+                })
+                .collect())
+        }
+    }
+}
+
+/// Switches the kernel's default to one of its existing native providers.
+pub fn activate_native_provider(
+    flavor: ProviderFlavor,
+    path: &Path,
+    provider_key: &str,
+    model: &str,
+) -> Result<()> {
+    match flavor {
+        ProviderFlavor::ClaudeCode => {
+            if !model.trim().is_empty() {
+                write_setting(
+                    path,
+                    "env.ANTHROPIC_MODEL",
+                    &serde_json::json!(model.trim()),
+                )?;
+            }
+            Ok(())
+        }
+        ProviderFlavor::Codex => {
+            write_setting(path, "model_provider", &serde_json::json!(provider_key))?;
+            if !model.trim().is_empty() {
+                write_setting(path, "model", &serde_json::json!(model.trim()))?;
+            }
+            Ok(())
+        }
+    }
+}
+
 /// MCP servers configured by other tools on this machine (the import
 /// dialog's scan): the same sources the Pi adapter scans, plus the CLIs whose
 /// configs this module can read.
@@ -546,6 +734,84 @@ mod tests {
         assert_eq!(toml_server.source, "Codex");
         assert_eq!(toml_server.server.command.as_deref(), Some("codex-mcp"));
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn claude_code_provider_writes_env_and_reads_it_back() {
+        let dir = temp("provider-claude");
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{"theme":"dark"}"#).expect("seed");
+        let flavor = provider_flavor("claude-code").expect("flavor");
+        write_provider(
+            flavor,
+            &path,
+            &ah_domain::ProviderProfile {
+                id: "relay".into(),
+                name: "Relay".into(),
+                base_url: "https://relay.test/v1".into(),
+                api_key_ref: String::new(),
+                api_key_expr: String::new(),
+                model: "claude-sonnet-4-5".into(),
+                notes: String::new(),
+                active: true,
+                updated_at: None,
+            },
+            Some("sk-test"),
+        )
+        .expect("write");
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        assert_eq!(raw["theme"], "dark");
+        assert_eq!(raw["env"]["ANTHROPIC_BASE_URL"], "https://relay.test/v1");
+        assert_eq!(raw["env"]["ANTHROPIC_AUTH_TOKEN"], "sk-test");
+        assert_eq!(raw["env"]["ANTHROPIC_MODEL"], "claude-sonnet-4-5");
+
+        let providers = read_providers(flavor, &path).expect("read providers");
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].id, "native:claude-env");
+        assert_eq!(providers[0].base_url, "https://relay.test/v1");
+        assert_eq!(providers[0].model, "claude-sonnet-4-5");
+        assert!(providers[0].active);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_provider_writes_model_providers_and_reads_them_back() {
+        let dir = temp("provider-codex");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "approval_mode = \"auto\"\n").expect("seed");
+        let flavor = provider_flavor("codex").expect("flavor");
+        write_provider(
+            flavor,
+            &path,
+            &ah_domain::ProviderProfile {
+                id: "relay".into(),
+                name: "Relay".into(),
+                base_url: "https://relay.test/v1".into(),
+                api_key_ref: String::new(),
+                api_key_expr: String::new(),
+                model: "gpt-5-codex".into(),
+                notes: String::new(),
+                active: true,
+                updated_at: None,
+            },
+            None,
+        )
+        .expect("write");
+        let raw = std::fs::read_to_string(&path).expect("read");
+        assert!(raw.contains("approval_mode"), "other keys survive: {raw}");
+        let providers = read_providers(flavor, &path).expect("read providers");
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].id, "native:relay");
+        assert_eq!(providers[0].base_url, "https://relay.test/v1");
+        assert_eq!(providers[0].model, "gpt-5-codex");
+        assert!(providers[0].active);
+
+        // Switching to the existing native provider flips the default model.
+        activate_native_provider(flavor, &path, "relay", "gpt-5").expect("activate");
+        let providers = read_providers(flavor, &path).expect("read providers");
+        assert_eq!(providers[0].model, "gpt-5");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

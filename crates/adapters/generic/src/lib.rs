@@ -398,22 +398,43 @@ impl KernelAdapter for GenericCliAdapter {
         env
     }
 
-    fn activate_provider(&self, _profile: &ProviderProfile, _api_key: Option<&str>) -> Result<()> {
-        // Activation is recorded in the cockpit's per-kernel provider store;
-        // sessions receive the credentials via `session_env`, so no native
-        // config write is needed for CLIs without a known provider file.
-        Ok(())
+    fn activate_provider(&self, profile: &ProviderProfile, api_key: Option<&str>) -> Result<()> {
+        // Kernels whose provider file is known get the profile written into
+        // it (atomic + backup). The others receive the credentials through
+        // `session_env` at spawn time, so there is nothing to write.
+        let Some(flavor) = config::provider_flavor(self.spec.id) else {
+            return Ok(());
+        };
+        let Some(path) = self.primary_config() else {
+            return Ok(());
+        };
+        config::write_provider(flavor, &path, profile, api_key)
     }
 
     fn read_providers(&self) -> Result<Vec<ProviderProfile>> {
-        Ok(Vec::new())
+        let Some(flavor) = config::provider_flavor(self.spec.id) else {
+            return Ok(Vec::new());
+        };
+        let Some(path) = self.primary_config() else {
+            return Ok(Vec::new());
+        };
+        config::read_providers(flavor, &path)
     }
 
-    fn activate_native_provider(&self, _provider_key: &str, _model: &str) -> Result<()> {
-        Err(ah_domain::Error::Storage(format!(
-            "{} 未接入供应商配置管理",
-            self.spec.display
-        )))
+    fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()> {
+        let Some(flavor) = config::provider_flavor(self.spec.id) else {
+            return Err(ah_domain::Error::Storage(format!(
+                "{} 未接入供应商配置管理",
+                self.spec.display
+            )));
+        };
+        let Some(path) = self.primary_config() else {
+            return Err(ah_domain::Error::Storage(format!(
+                "{} 没有已知的配置文件",
+                self.spec.display
+            )));
+        };
+        config::activate_native_provider(flavor, &path, provider_key, model)
     }
 
     fn list_sessions(&self, cwd: &Path) -> Result<Vec<SessionSummary>> {
