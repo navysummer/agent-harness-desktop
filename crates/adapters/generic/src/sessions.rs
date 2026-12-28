@@ -25,6 +25,11 @@ pub enum SessionFormat {
     /// Kimi Code: `~/.kimi-code/sessions/<session>/wire.jsonl` plus
     /// `state.json` (best effort: only the fields the CLI documents).
     Kimi,
+    /// `OpenCode`: the SQLite store `opencode.db` (`session_v2` +
+    /// `session_message` + `session_part`), read through the `sqlite3` CLI so
+    /// the app keeps no C dependency. A session is identified by
+    /// `<db path>#<session id>`.
+    OpenCode,
 }
 
 /// Session format of `id`, when the app knows how to read it.
@@ -36,6 +41,7 @@ pub fn session_format(id: &str) -> Option<SessionFormat> {
         "stepcode" => Some(SessionFormat::StepCode),
         "gemini-cli" => Some(SessionFormat::Gemini),
         "kimi-code" => Some(SessionFormat::Kimi),
+        "opencode" => Some(SessionFormat::OpenCode),
         _ => None,
     }
 }
@@ -43,6 +49,9 @@ pub fn session_format(id: &str) -> Option<SessionFormat> {
 /// Persisted sessions of `format` for `cwd`, newest first.
 #[must_use]
 pub fn list_sessions(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<SessionSummary> {
+    if format == SessionFormat::OpenCode {
+        return opencode_sessions(home, cwd);
+    }
     let mut sessions: Vec<SessionSummary> = session_files(format, home, cwd)
         .iter()
         .filter_map(|path| summarize(format, path, cwd))
@@ -54,6 +63,9 @@ pub fn list_sessions(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<Sess
 /// Messages of one persisted session, oldest first.
 #[must_use]
 pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
+    if format == SessionFormat::OpenCode {
+        return opencode_transcript(path);
+    }
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
@@ -72,7 +84,7 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
             SessionFormat::ClaudeCode => claude_entries(&value, &mut entries),
             SessionFormat::Codex => codex_entries(&value, &mut entries),
             SessionFormat::StepCode => stepcode_entries(&value, &mut entries),
-            SessionFormat::Gemini | SessionFormat::Kimi => {}
+            SessionFormat::Gemini | SessionFormat::Kimi | SessionFormat::OpenCode => {}
         }
     }
     entries
@@ -173,6 +185,7 @@ fn session_files(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<PathBuf>
             collect_jsonl(&chats, &mut files);
             files
         }
+        SessionFormat::OpenCode => Vec::new(),
         SessionFormat::Kimi => {
             let root = home.join(".kimi-code").join("sessions");
             let Ok(entries) = std::fs::read_dir(&root) else {
@@ -304,6 +317,7 @@ fn is_user_message(format: SessionFormat, value: &Value) -> bool {
                 && value.get("id").and_then(Value::as_str).is_some()
         }
         SessionFormat::Kimi => value.get("type").and_then(Value::as_str) == Some("user_message"),
+        SessionFormat::OpenCode => false,
     }
 }
 
@@ -314,6 +328,7 @@ fn message_text(format: SessionFormat, value: &Value) -> String {
         SessionFormat::Codex => value.pointer("/payload/content"),
         SessionFormat::Gemini => value.get("content"),
         SessionFormat::Kimi => value.get("text").or_else(|| value.get("message")),
+        SessionFormat::OpenCode => None,
     };
     content.map_or_else(String::new, content_text)
 }
@@ -644,6 +659,121 @@ fn kimi_transcript(text: &str) -> Vec<TranscriptEntry> {
     entries
 }
 
+/// The `OpenCode` SQLite store (XDG data dir; macOS keeps the same layout).
+fn opencode_db(home: &Path) -> Option<PathBuf> {
+    [
+        home.join(".local/share/opencode/opencode.db"),
+        home.join("Library/Application Support/opencode/opencode.db"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+/// Runs a query through the `sqlite3` CLI and parses its `-json` output.
+/// `None` when the CLI is missing or the query fails.
+fn opencode_query(db: &Path, sql: &str) -> Option<Vec<Value>> {
+    let output = std::process::Command::new("sqlite3")
+        .arg("-json")
+        .arg(db)
+        .arg(sql)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    if text.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    serde_json::from_str(&text).ok()
+}
+
+/// Quotes a string for a SQL literal.
+fn sql_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// Persisted `OpenCode` sessions for `cwd`, newest first.
+fn opencode_sessions(home: &Path, cwd: &Path) -> Vec<SessionSummary> {
+    let Some(db) = opencode_db(home) else {
+        return Vec::new();
+    };
+    let sql = format!(
+        "SELECT id, title, time_created FROM session_v2 WHERE directory = {} ORDER BY time_created DESC",
+        sql_quote(&cwd.to_string_lossy())
+    );
+    let Some(rows) = opencode_query(&db, &sql) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row| {
+            let id = row.get("id").and_then(Value::as_str)?.to_owned();
+            Some(SessionSummary {
+                file: PathBuf::from(format!("{}#{id}", db.display())),
+                id,
+                started_at: row
+                    .get("time_created")
+                    .and_then(Value::as_i64)
+                    .map_or_else(String::new, |ms| ms.to_string()),
+                title: row
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Replays one `OpenCode` session (`<db>#<session id>`) into transcript entries.
+fn opencode_transcript(path: &Path) -> Vec<TranscriptEntry> {
+    let raw = path.to_string_lossy();
+    let Some((db, session_id)) = raw.split_once('#') else {
+        return Vec::new();
+    };
+    let sql = format!(
+        "SELECT m.type AS role, p.type AS part, p.data AS data \
+         FROM session_message m JOIN session_part p ON p.message_id = m.id \
+         WHERE m.session_id = {} ORDER BY m.seq, p.ordinal",
+        sql_quote(session_id)
+    );
+    let Some(rows) = opencode_query(Path::new(db), &sql) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for row in rows {
+        let role = row.get("role").and_then(Value::as_str).unwrap_or_default();
+        let part = row.get("part").and_then(Value::as_str).unwrap_or_default();
+        let data: Value = row
+            .get("data")
+            .and_then(Value::as_str)
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or(Value::Null);
+        match part {
+            "text" => {
+                let text = data.get("text").and_then(Value::as_str).unwrap_or_default();
+                if text.trim().is_empty() {
+                    continue;
+                }
+                entries.push(TranscriptEntry {
+                    role: if role == "user" { "user" } else { "assistant" }.into(),
+                    text: text.trim().to_owned(),
+                });
+            }
+            "tool" => {
+                if let Some(name) = data.get("name").and_then(Value::as_str) {
+                    entries.push(TranscriptEntry {
+                        role: "tool".into(),
+                        text: format!("🔧 {name}"),
+                    });
+                }
+            }
+            _ => {} // reasoning and other parts stay out of the view
+        }
+    }
+    entries
+}
+
 /// Shortens a title to `TITLE_MAX_CHARS`.
 fn truncate(text: &str) -> String {
     let first = text
@@ -872,6 +1002,58 @@ mod tests {
         // Another cwd sees nothing (state.json cwd mismatch).
         assert_eq!(
             list_sessions(SessionFormat::Kimi, &home, Path::new("/other")).len(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn opencode_sessions_are_read_through_the_sqlite_cli() {
+        // The reader shells out to `sqlite3`; skip where it is not installed.
+        if std::process::Command::new("sqlite3")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let home = temp("opencode");
+        let dir = home.join(".local/share/opencode");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let db = dir.join("opencode.db");
+        let sql = format!(
+            "CREATE TABLE session_v2 (id text PRIMARY KEY, directory text, title text, time_created integer);\
+             CREATE TABLE session_message (id text PRIMARY KEY, session_id text, type text, seq integer, data text);\
+             CREATE TABLE session_part (message_id text, session_id text, ordinal integer, type text, data text, PRIMARY KEY(message_id, ordinal));\
+             INSERT INTO session_v2 VALUES ('ses_1', {}, '修登录', 1700000000000);\
+             INSERT INTO session_message VALUES ('m1', 'ses_1', 'user', 1, '{{}}');\
+             INSERT INTO session_message VALUES ('m2', 'ses_1', 'assistant', 2, '{{}}');\
+             INSERT INTO session_part VALUES ('m1', 'ses_1', 0, 'text', '{{\"type\":\"text\",\"text\":\"修登录\"}}');\
+             INSERT INTO session_part VALUES ('m2', 'ses_1', 0, 'reasoning', '{{\"type\":\"reasoning\",\"text\":\"思考\"}}');\
+             INSERT INTO session_part VALUES ('m2', 'ses_1', 1, 'text', '{{\"type\":\"text\",\"text\":\"好了\"}}');\
+             INSERT INTO session_part VALUES ('m2', 'ses_1', 2, 'tool', '{{\"type\":\"tool\",\"name\":\"shell\"}}');",
+            sql_quote("/work/project")
+        );
+        let status = std::process::Command::new("sqlite3")
+            .arg(&db)
+            .arg(&sql)
+            .status()
+            .expect("sqlite3");
+        assert!(status.success(), "seed db");
+
+        let sessions = list_sessions(SessionFormat::OpenCode, &home, Path::new("/work/project"));
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "ses_1");
+        assert_eq!(sessions[0].title, "修登录");
+        let entries = transcript(SessionFormat::OpenCode, &sessions[0].file);
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant", "tool"]);
+        assert_eq!(entries[0].text, "修登录");
+        assert_eq!(entries[1].text, "好了");
+        assert_eq!(entries[2].text, "🔧 shell");
+        // Another cwd sees nothing.
+        assert_eq!(
+            list_sessions(SessionFormat::OpenCode, &home, Path::new("/other")).len(),
             0
         );
         let _ = std::fs::remove_dir_all(&home);
