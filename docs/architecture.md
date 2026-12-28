@@ -180,6 +180,10 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 - **不做本地转换**：没有本地录音工具链（ffmpeg/arecord）与本地转写；采样在内存里转 PCM16 后
   直接送给模型，识别由 AI 模型完成。
 - 设置页的适配器/协议/默认值/校验与 pi-harness 同源（见 ADR-0013 的配置部分）。
-- 已知限制：`doubao-realtime` 与 `codex-live` 的协议尚未实现（明确报错而不是静默失败）；
-  macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
+- 四个适配器均已接通：`openai-realtime`（`realtime-ga` / `realtime-compat-v1`，后者带
+  `OpenAI-Beta: realtime=v1` 头）、`codex-live`（与 OpenAI 同路径）、`doubao-realtime`
+  （OpenAI 兼容变体：`whisper-1` 转写、16 kHz 输入、`session.close` 结束、URL 不带 model）、
+  `gemini-live`（`setup` + `key=` 查询参数）；默认值取 pi-harness
+  （`gemini-3.8-live` / `Kore`，豆包 `1.3.0.0` / `zh_female_vv_jupiter_bigtts`）。
+- 已知限制：macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
   Linux 需要 PulseAudio 或 pipewire-pulse。

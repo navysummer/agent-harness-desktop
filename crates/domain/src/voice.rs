@@ -38,8 +38,8 @@ pub const VOICE_ADAPTERS: &[VoiceAdapter] = &[
         id: "gemini-live",
         label: "Gemini Live",
         default_endpoint: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
-        default_model: "gemini-2.0-flash-live-preview-04-09",
-        default_voice: "Puck",
+        default_model: "gemini-3.8-live",
+        default_voice: "Kore",
         needs_profile: false,
     },
     VoiceAdapter {
@@ -54,7 +54,7 @@ pub const VOICE_ADAPTERS: &[VoiceAdapter] = &[
         id: "doubao-realtime",
         label: "Doubao Realtime",
         default_endpoint: "https://openspeech.bytedance.com/api/v3",
-        default_model: "seed-realtime",
+        default_model: "1.3.0.0",
         default_voice: "zh_female_vv_jupiter_bigtts",
         needs_profile: false,
     },
@@ -170,11 +170,11 @@ impl VoiceSettings {
     }
 
     /// Sample rate the adapter's realtime protocol expects: 24 kHz for
-    /// `OpenAI Realtime`, 16 kHz for Gemini Live (pi-harness downsamples for
-    /// the latter).
+    /// `OpenAI Realtime`, 16 kHz for Gemini Live and Doubao (pi-harness
+    /// downsamples for those two).
     #[must_use]
     pub fn pcm_rate(&self) -> u32 {
-        if self.adapter().id == "gemini-live" {
+        if matches!(self.adapter().id, "gemini-live" | "doubao-realtime") {
             16_000
         } else {
             24_000

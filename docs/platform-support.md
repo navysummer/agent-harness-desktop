@@ -46,7 +46,7 @@
 2. **实时语音 / 语音输入**：已接入采集与识别——`capta`（Linux PulseAudio 协议 / Windows WASAPI /
    macOS Core Audio，零 C 依赖）+ `tokio-tungstenite` 实时协议；macOS 需要麦克风权限
    （`.app` 声明 `NSMicrophoneUsageDescription`），Linux 需要 PulseAudio 或 pipewire-pulse；
-   `doubao-realtime` / `codex-live` 的协议尚未实现。
+   四个适配器均已接通。
 3. **桌宠窗口**：已实现（`crates/app/src/pet_window.rs` + `ui/pet-window.slint`）——按资源包的
    精灵表裁帧播放（`source-clip-*`），气泡显示会话状态（空闲/思考中/工作中/…），可拖动、
    可关闭；关闭或删除当前包会隐藏。Slint 未暴露置顶属性，macOS 通过 AppKit 把窗口层级提到

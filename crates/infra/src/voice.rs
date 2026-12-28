@@ -31,32 +31,29 @@ pub fn realtime_url(settings: &VoiceSettings, api_key: Option<&str>) -> Result<S
     if endpoint.is_empty() {
         return Err(Error::Storage("请先填写语音服务的 API 基础地址".into()));
     }
-    match settings.adapter().id {
-        "openai-realtime" | "codex-live" => {
-            let mut url = endpoint
-                .replacen("https://", "wss://", 1)
-                .replacen("http://", "ws://", 1);
-            if !url.ends_with("/realtime") {
-                url = format!("{}/realtime", url.trim_end_matches('/'));
-            }
-            if !url.contains("model=") {
-                url.push_str("?model=");
-                url.push_str(settings.resolved_model());
-            }
-            Ok(url)
+    if settings.adapter().id == "gemini-live" {
+        let mut url = endpoint.to_owned();
+        if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+            let separator = if url.contains('?') { '&' } else { '?' };
+            url.push(separator);
+            url.push_str("key=");
+            url.push_str(key.trim());
         }
-        "gemini-live" => {
-            let mut url = endpoint.to_owned();
-            if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
-                let separator = if url.contains('?') { '&' } else { '?' };
-                url.push(separator);
-                url.push_str("key=");
-                url.push_str(key.trim());
-            }
-            Ok(url)
-        }
-        other => Err(Error::Storage(format!("语音适配器 `{other}` 暂未支持"))),
+        return Ok(url);
     }
+    let mut url = endpoint
+        .replacen("https://", "wss://", 1)
+        .replacen("http://", "ws://", 1);
+    if !url.ends_with("/realtime") {
+        url = format!("{}/realtime", url.trim_end_matches('/'));
+    }
+    // Doubao does not take the model in the URL (it carries the model
+    // version in the session config instead).
+    if settings.adapter().id != "doubao-realtime" && !url.contains("model=") {
+        url.push_str("?model=");
+        url.push_str(settings.resolved_model());
+    }
+    Ok(url)
 }
 
 /// The session configuration message for `settings`.
@@ -85,6 +82,13 @@ pub fn session_message(settings: &VoiceSettings, instructions: &str) -> serde_js
         });
     }
     let ga = settings.profile.trim() == "realtime-ga";
+    // Doubao speaks the OpenAI-compatible variant (pi-harness sends it the
+    // same `session.update` as `realtime-compat-v1`).
+    let transcription_model = if settings.adapter().id == "doubao-realtime" {
+        "whisper-1"
+    } else {
+        "gpt-4o-mini-transcribe"
+    };
     if ga {
         serde_json::json!({
             "type": "session.update",
@@ -115,7 +119,7 @@ pub fn session_message(settings: &VoiceSettings, instructions: &str) -> serde_js
                 "modalities": ["text", "audio"],
                 "voice": voice,
                 "input_audio_format": "pcm16",
-                "input_audio_transcription": { "model": "gpt-4o-mini-transcribe" },
+                "input_audio_transcription": { "model": transcription_model },
                 "turn_detection": { "type": "server_vad" }
             }
         })
@@ -147,10 +151,11 @@ pub fn audio_message(settings: &VoiceSettings, samples: &[i16]) -> serde_json::V
 /// The end-of-audio message (`OpenAI` commits the buffer; `Gemini` ends on silence).
 #[must_use]
 pub fn commit_message(settings: &VoiceSettings) -> Option<serde_json::Value> {
-    if settings.adapter().id == "gemini-live" {
-        None
-    } else {
-        Some(serde_json::json!({ "type": "input_audio_buffer.commit" }))
+    match settings.adapter().id {
+        "gemini-live" => None,
+        // Doubao ends the turn when the session closes.
+        "doubao-realtime" => Some(serde_json::json!({ "type": "session.close" })),
+        _ => Some(serde_json::json!({ "type": "input_audio_buffer.commit" })),
     }
 }
 
@@ -189,13 +194,25 @@ pub fn parse_event(settings: &VoiceSettings, value: &serde_json::Value) -> Trans
         return delta;
     }
     match value.get("type").and_then(serde_json::Value::as_str) {
+        // Doubao (and Gemini's text side) stream user speech as
+        // `input_transcript.added`.
+        Some("input_transcript.added") => {
+            if let Some(text) = value.get("text").and_then(serde_json::Value::as_str) {
+                delta.text.push_str(text);
+            }
+        }
         Some("conversation.item.input_audio_transcription.delta") => {
             if let Some(text) = value.get("delta").and_then(serde_json::Value::as_str) {
                 delta.text.push_str(text);
             }
         }
         Some("conversation.item.input_audio_transcription.completed") => {
-            if let Some(text) = value.get("transcript").and_then(serde_json::Value::as_str) {
+            // Doubao reports the final text as `text`, OpenAI as `transcript`.
+            let text = value
+                .get("transcript")
+                .or_else(|| value.get("text"))
+                .and_then(serde_json::Value::as_str);
+            if let Some(text) = text {
                 delta.text.push_str(text);
             }
             delta.done = true;
@@ -264,6 +281,34 @@ impl RealtimeVoice for WsRealtimeVoice {
     }
 }
 
+/// Builds the WebSocket handshake: the bearer token (not for Gemini, which
+/// takes the key in the query) and the `OpenAI-Beta` header of `realtime-compat-v1`.
+fn build_request(
+    url: &str,
+    settings: &VoiceSettings,
+    api_key: Option<&str>,
+) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let mut request = url
+        .into_client_request()
+        .map_err(|e| Error::Storage(format!("语音连接地址无效：{e}")))?;
+    if let Some(key) = api_key.filter(|key| !key.trim().is_empty())
+        && settings.adapter().id != "gemini-live"
+    {
+        let header = format!("Bearer {}", key.trim());
+        if let Ok(value) = header.parse() {
+            request.headers_mut().insert("Authorization", value);
+        }
+    }
+    if settings.profile.trim() == "realtime-compat-v1"
+        && let Ok(value) = "realtime=v1".parse()
+    {
+        request.headers_mut().insert("OpenAI-Beta", value);
+    }
+    Ok(request)
+}
+
 /// Converts mono f32 samples to PCM16 and sends one audio frame.
 #[allow(clippy::cast_possible_truncation)]
 async fn send_chunk<S>(
@@ -296,20 +341,7 @@ async fn listen_inner(
     samples: Receiver<AudioChunk>,
     timeout: Duration,
 ) -> Result<String> {
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-
-    let mut request = url
-        .as_str()
-        .into_client_request()
-        .map_err(|e| Error::Storage(format!("语音连接地址无效：{e}")))?;
-    if let Some(key) = api_key.filter(|key| !key.trim().is_empty())
-        && settings.adapter().id != "gemini-live"
-    {
-        let header = format!("Bearer {}", key.trim());
-        if let Ok(value) = header.parse() {
-            request.headers_mut().insert("Authorization", value);
-        }
-    }
+    let request = build_request(&url, settings, api_key)?;
     let (mut socket, _response) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|e| Error::Storage(format!("连接语音服务失败：{e}")))?;
@@ -430,8 +462,12 @@ mod tests {
             "{url}"
         );
         assert!(url.ends_with("?key=gk"), "{url}");
+        // Doubao: no `model` in the URL (the version rides in the session).
         let doubao = settings("doubao-realtime", "");
-        assert!(realtime_url(&doubao, None).is_err());
+        assert_eq!(
+            realtime_url(&doubao, None).unwrap(),
+            "wss://openspeech.bytedance.com/api/v3/realtime"
+        );
         // An endpoint with a trailing slash still yields one `/realtime`.
         let custom = VoiceSettings {
             endpoint: "https://proxy.example/v1/".into(),
@@ -460,11 +496,19 @@ mod tests {
         assert_eq!(compat["session"]["input_audio_format"], "pcm16");
         assert_eq!(compat["session"]["voice"], "marin");
 
-        let gemini = session_message(&settings("gemini-live", ""), "hi");
+        // Doubao speaks the compat variant with whisper-1 transcription.
+        let doubao = session_message(&settings("doubao-realtime", ""), "hi");
+        assert_eq!(doubao["type"], "session.update");
+        assert_eq!(doubao["session"]["model"], "1.3.0.0");
+        assert_eq!(doubao["session"]["input_audio_format"], "pcm16");
         assert_eq!(
-            gemini["setup"]["model"],
-            "models/gemini-2.0-flash-live-preview-04-09"
+            doubao["session"]["input_audio_transcription"]["model"],
+            "whisper-1"
         );
+        assert_eq!(doubao["session"]["voice"], "zh_female_vv_jupiter_bigtts");
+
+        let gemini = session_message(&settings("gemini-live", ""), "hi");
+        assert_eq!(gemini["setup"]["model"], "models/gemini-3.8-live");
         assert_eq!(
             gemini["setup"]["generationConfig"]["responseModalities"][0],
             "AUDIO"
@@ -491,6 +535,14 @@ mod tests {
         assert!(commit_message(&gemini).is_none());
         assert_eq!(gemini.pcm_rate(), 16_000);
         assert_eq!(openai.pcm_rate(), 24_000);
+        // Doubao also takes 16 kHz PCM (same OpenAI-shaped append).
+        let doubao = settings("doubao-realtime", "");
+        assert_eq!(doubao.pcm_rate(), 16_000);
+        assert_eq!(
+            audio_message(&doubao, &[1])["type"],
+            "input_audio_buffer.append"
+        );
+        assert_eq!(commit_message(&doubao).unwrap()["type"], "session.close");
     }
 
     #[test]
@@ -524,6 +576,24 @@ mod tests {
             parse_event(&openai, &serde_json::json!({ "type": "session.created" })),
             TranscriptDelta::default()
         );
+
+        // Doubao reports the final text as `text` and streams
+        // `input_transcript.added` in between.
+        let doubao = settings("doubao-realtime", "");
+        let added = parse_event(
+            &doubao,
+            &serde_json::json!({ "type": "input_transcript.added", "text": "你" }),
+        );
+        assert_eq!(added.text, "你");
+        let done = parse_event(
+            &doubao,
+            &serde_json::json!({
+                "type": "conversation.item.input_audio_transcription.completed",
+                "text": "你好"
+            }),
+        );
+        assert_eq!(done.text, "你好");
+        assert!(done.done);
 
         let gemini = settings("gemini-live", "");
         let delta = parse_event(

@@ -180,4 +180,4 @@ flowchart TD
 2. 3.2 的 9 个补充依赖：**全部通过**（含 git CLI 方案与 JSONL 运行历史方案）。
 3. MCP / Skills / 提示词管理：**放 P2**。
 
-- 实时语音：配置项（适配器/协议/默认值/校验）已按 pi-harness 对齐；语音输入已接入——`capta` 采集（零 C 依赖）+ WebSocket 实时协议识别（ADR-0014）。`doubao-realtime` / `codex-live` 协议待补。
+- 实时语音：配置项（适配器/协议/默认值/校验）已按 pi-harness 对齐；语音输入已接入——`capta` 采集（零 C 依赖）+ WebSocket 实时协议识别（ADR-0014）。四个适配器（openai-realtime / gemini-live / codex-live / doubao-realtime）均已接通。
