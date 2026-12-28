@@ -279,6 +279,16 @@ export global Texts {
     in-out property <string> th-capabilities: "能力";
     in-out property <string> th-context: "上下文";
     in-out property <string> ph-filter-models: "筛选模型…";
+    in-out property <string> btn-new-model: "新建模型";
+    in-out property <string> btn-save-model: "保存模型";
+    in-out property <string> ph-model-provider: "提供商（如 sensenova）";
+    in-out property <string> ph-model-id: "模型 ID";
+    in-out property <string> ph-model-name: "显示名称";
+    in-out property <string> ph-model-api: "协议（如 openai-completions）";
+    in-out property <string> ph-model-context: "上下文窗口（tokens）";
+    in-out property <string> ph-model-max: "最大输出（tokens）";
+    in-out property <string> lbl-model-reasoning: "推理";
+    in-out property <string> lbl-model-vision: "视觉";
     in-out property <string> cap-reasoning: "推理";
     in-out property <string> cap-vision: "视觉";
     in-out property <string> models-catalog-unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。";
@@ -1283,6 +1293,24 @@ export component AppWindow inherits Window {
     in-out property <[ModelCatalogRow]> model-catalog;
     in-out property <string> model-filter: "";
     callback model-filter-changed(string);
+    // Model editor (only for kernels that expose an editable registry)
+    in-out property <bool> model-form-open: false;
+    in-out property <string> model-form-title: "新建模型";
+    in-out property <string> model-form-provider: "";
+    in-out property <string> model-form-id: "";
+    in-out property <string> model-form-name: "";
+    in-out property <string> model-form-api: "";
+    in-out property <string> model-form-context: "";
+    in-out property <string> model-form-max: "";
+    in-out property <bool> model-form-reasoning: true;
+    in-out property <bool> model-form-vision: false;
+    in-out property <string> model-form-status: "";
+    in-out property <bool> model-editable: false;
+    callback model-new();
+    callback model-edit(string, string);
+    callback model-delete(string, string);
+    callback model-save();
+    callback model-cancel();
     in-out property <string> catalog-updated: "";
     in-out property <bool> model-catalog-supported: true;
     in-out property <bool> mask-accounts: true;
@@ -3185,7 +3213,42 @@ export component AppWindow inherits Window {
                                         edited => { root.model-filter-changed(self.text); }
                                     }
                                     Text { text: root.catalog-updated; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                    RowButton { label: Texts.btn-new-model; primary: true; enabled: root.model-editable; clicked => { root.model-new(); } }
                                     RowButton { label: Texts.btn-refresh; primary: false; enabled: root.model-catalog-supported; clicked => { root.refresh-model-catalog(); } }
+                                }
+                                if root.model-form-open: Rectangle {
+                                    background: Theme.panel-raised;
+                                    border-radius: 12px;
+                                    border-width: 2px;
+                                    border-color: Theme.accent;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 8px;
+                                        Text { text: root.model-form-title; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
+                                        LineEdit { text <=> root.model-form-provider; placeholder-text: Texts.ph-model-provider; }
+                                        LineEdit { text <=> root.model-form-id; placeholder-text: Texts.ph-model-id; }
+                                        LineEdit { text <=> root.model-form-name; placeholder-text: Texts.ph-model-name; }
+                                        LineEdit { text <=> root.model-form-api; placeholder-text: Texts.ph-model-api; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            LineEdit { text <=> root.model-form-context; placeholder-text: Texts.ph-model-context; horizontal-stretch: 1; }
+                                            LineEdit { text <=> root.model-form-max; placeholder-text: Texts.ph-model-max; horizontal-stretch: 1; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 16px;
+                                            Text { text: Texts.lbl-model-reasoning; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                            GoldSwitch { checked <=> root.model-form-reasoning; }
+                                            Text { text: Texts.lbl-model-vision; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                            GoldSwitch { checked <=> root.model-form-vision; }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            RowButton { label: Texts.btn-save-model; primary: true; clicked => { root.model-save(); } }
+                                            RowButton { label: Texts.btn-cancel; primary: false; clicked => { root.model-cancel(); } }
+                                            Text { text: root.model-form-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        }
+                                    }
                                 }
                                 if !root.model-catalog-supported: Text {
                                     text: Texts.models-catalog-unsupported;
@@ -3232,6 +3295,8 @@ export component AppWindow inherits Window {
                                                     Text { text: model.protocol; font-size: Theme.font-small; color: Theme.text-dim; width: 130px; overflow: elide; vertical-alignment: center; }
                                                     Text { text: model.capabilities == "" ? "—" : model.capabilities; font-size: Theme.font-small; color: model.capabilities == "" ? Theme.text-dim : Theme.accent; width: 130px; overflow: elide; vertical-alignment: center; }
                                                     Text { text: model.context == "" ? "—" : model.context; font-size: Theme.font-small; color: Theme.text-dim; width: 80px; overflow: elide; vertical-alignment: center; }
+                                                    if root.model-editable: NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.model-edit(model.provider, model.model-id); } }
+                                                    if root.model-editable: NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.model-delete(model.provider, model.model-id); } }
                                                 }
                                             }
                                         }

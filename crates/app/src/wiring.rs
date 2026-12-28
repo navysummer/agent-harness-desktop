@@ -281,6 +281,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_manual_paths(app, state);
     wire_updates(app, state);
     wire_model_filter(app, state);
+    wire_model_editor(app, state);
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
@@ -1704,6 +1705,11 @@ fn refresh_settings_nav(app: &AppWindow, state: &AppState, needle: &str) {
     app.set_nav_vis_mcp(hits("mcp") && caps.supports_mcp);
     app.set_nav_vis_system(needle.is_empty() || hits(t.nav_diagnostics) || hits(t.nav_about));
     app.set_model_catalog_supported(caps.supports_model_catalog);
+    app.set_model_editable(
+        state
+            .kernel()
+            .supports_model_editing(&state.current_kernel()),
+    );
     app.set_nav_vis_agents(hits(t.nav_settings_agents) && caps.supports_agents);
     app.set_nav_vis_workspace(hits(t.nav_settings_workspace));
     app.set_nav_vis_stubs(
@@ -3702,6 +3708,183 @@ impl Mods {
     fn any(self) -> bool {
         self.ctrl || self.meta || self.alt || self.shift
     }
+}
+
+// ------------------------------------------------------- model editor
+
+/// Parses an optional token count ("128000" / "" / garbage → None).
+fn parse_tokens(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse().ok()
+}
+
+/// 模型页的编辑表单：新建 / 编辑 / 删除模型（仅当内核暴露可编辑注册表）。
+fn wire_model_editor(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_model_form_open(false);
+    wire_model_form(app, state);
+    wire_model_mutations(app, state);
+}
+
+/// 模型表单的打开/填充/取消（新建与编辑共用同一套字段）。
+fn wire_model_form(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_model_form_open(false);
+
+    app.on_model_new({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_model_form_title(state.text().model_form_new.into());
+            app.set_model_form_provider("".into());
+            app.set_model_form_id("".into());
+            app.set_model_form_name("".into());
+            app.set_model_form_api("".into());
+            app.set_model_form_context("".into());
+            app.set_model_form_max("".into());
+            app.set_model_form_reasoning(true);
+            app.set_model_form_vision(false);
+            app.set_model_form_status("".into());
+            app.set_model_form_open(true);
+        }
+    });
+
+    app.on_model_edit({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |provider, id| {
+            let Some(app) = weak.upgrade() else { return };
+            let provider = provider.to_string();
+            let id = id.to_string();
+            let found = state
+                .model_catalog()
+                .into_iter()
+                .find(|m| m.provider == provider && m.model_id == id);
+            app.set_model_form_title(state.text().model_form_edit.into());
+            app.set_model_form_provider(provider.into());
+            app.set_model_form_id(id.into());
+            app.set_model_form_name(
+                found
+                    .as_ref()
+                    .map_or_else(String::new, |m| m.name.clone())
+                    .into(),
+            );
+            app.set_model_form_api(
+                found
+                    .as_ref()
+                    .and_then(|m| m.api.clone())
+                    .unwrap_or_default()
+                    .into(),
+            );
+            app.set_model_form_context(
+                found
+                    .as_ref()
+                    .and_then(|m| m.context_window)
+                    .map_or_else(String::new, |v| v.to_string())
+                    .into(),
+            );
+            app.set_model_form_max("".into());
+            app.set_model_form_reasoning(found.as_ref().is_some_and(|m| m.reasoning));
+            app.set_model_form_vision(found.as_ref().is_some_and(|m| m.vision));
+            app.set_model_form_status("".into());
+            app.set_model_form_open(true);
+        }
+    });
+
+    app.on_model_cancel({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_model_form_open(false);
+            }
+        }
+    });
+}
+
+/// 保存与删除：写入内核注册表后刷新目录。
+fn wire_model_mutations(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_model_save({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let api = app.get_model_form_api().to_string();
+            let spec = ah_domain::ModelSpec {
+                provider: app.get_model_form_provider().to_string().trim().to_owned(),
+                id: app.get_model_form_id().to_string().trim().to_owned(),
+                name: app.get_model_form_name().to_string().trim().to_owned(),
+                api: (!api.trim().is_empty()).then(|| api.trim().to_owned()),
+                reasoning: app.get_model_form_reasoning(),
+                vision: app.get_model_form_vision(),
+                context_window: parse_tokens(&app.get_model_form_context()),
+                max_tokens: parse_tokens(&app.get_model_form_max()),
+            };
+            if let Err(e) = spec.validate() {
+                app.set_model_form_status(state.text().msg_model_failed.replace("{e}", &e).into());
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let kernel = state.current_kernel();
+                let result = state.kernel().save_model(&kernel, &spec);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_model_form_status(
+                                state.text().msg_model_saved.replace("{e}", &spec.id).into(),
+                            );
+                            app.set_model_form_open(false);
+                            app.invoke_refresh_model_catalog();
+                        }
+                        Err(e) => app.set_model_form_status(
+                            state
+                                .text()
+                                .msg_model_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_model_delete({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |provider, id| {
+            let provider = provider.to_string();
+            let id = id.to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let kernel = state.current_kernel();
+                let result = state.kernel().delete_model(&kernel, &provider, &id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_model_form_status(
+                                state.text().msg_model_deleted.replace("{e}", &id).into(),
+                            );
+                            app.invoke_refresh_model_catalog();
+                        }
+                        Err(e) => app.set_model_form_status(
+                            state
+                                .text()
+                                .msg_model_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
 }
 
 // ------------------------------------------------------- model catalog

@@ -361,6 +361,21 @@ pub struct UiTexts {
     pub ph_filter_models: &'static str,
     pub cap_reasoning: &'static str,
     pub cap_vision: &'static str,
+    pub btn_new_model: &'static str,
+    pub btn_save_model: &'static str,
+    pub ph_model_provider: &'static str,
+    pub ph_model_id: &'static str,
+    pub ph_model_name: &'static str,
+    pub ph_model_api: &'static str,
+    pub ph_model_context: &'static str,
+    pub ph_model_max: &'static str,
+    pub lbl_model_reasoning: &'static str,
+    pub lbl_model_vision: &'static str,
+    pub model_form_new: &'static str,
+    pub model_form_edit: &'static str,
+    pub msg_model_saved: &'static str,
+    pub msg_model_deleted: &'static str,
+    pub msg_model_failed: &'static str,
     pub msg_models_catalog: &'static str,
     pub msg_models_catalog_failed: &'static str,
     pub page_agents: &'static str,
@@ -416,7 +431,6 @@ pub struct UiTexts {
     pub msg_saved: &'static str,
     pub msg_add_failed: &'static str,
     pub msg_no_session: &'static str,
-    pub msg_model_failed: &'static str,
     pub msg_thinking_failed: &'static str,
     pub msg_start_failed: &'static str,
     pub msg_still_running: &'static str,
@@ -799,6 +813,21 @@ const ZH: UiTexts = UiTexts {
     ph_filter_models: "筛选模型…",
     cap_reasoning: "推理",
     cap_vision: "视觉",
+    btn_new_model: "新建模型",
+    btn_save_model: "保存模型",
+    ph_model_provider: "提供商（如 sensenova）",
+    ph_model_id: "模型 ID",
+    ph_model_name: "显示名称",
+    ph_model_api: "协议（如 openai-completions）",
+    ph_model_context: "上下文窗口（tokens）",
+    ph_model_max: "最大输出（tokens）",
+    lbl_model_reasoning: "推理",
+    lbl_model_vision: "视觉",
+    model_form_new: "新建模型",
+    model_form_edit: "编辑模型",
+    msg_model_saved: "已保存模型 {e}",
+    msg_model_deleted: "已删除模型 {e}",
+    msg_model_failed: "模型操作失败：{e}",
     models_catalog_hint: "从内核目录加载可用模型（无需启动会话）",
     msg_models_catalog: "共 {e} 个模型",
     msg_models_catalog_failed: "模型目录加载失败：{e}",
@@ -855,7 +884,6 @@ const ZH: UiTexts = UiTexts {
     msg_saved: "已保存",
     msg_add_failed: "添加失败：{e}",
     msg_no_session: "没有可恢复的会话",
-    msg_model_failed: "切换模型失败：{e}",
     msg_thinking_failed: "设置思考等级失败：{e}",
     msg_start_failed: "启动失败：{e}",
     msg_still_running: "正在运行，请先中断或等待完成",
@@ -1238,6 +1266,21 @@ const EN: UiTexts = UiTexts {
     ph_filter_models: "Filter models…",
     cap_reasoning: "Reasoning",
     cap_vision: "Vision",
+    btn_new_model: "New model",
+    btn_save_model: "Save model",
+    ph_model_provider: "Provider (e.g. sensenova)",
+    ph_model_id: "Model ID",
+    ph_model_name: "Display name",
+    ph_model_api: "Protocol (e.g. openai-completions)",
+    ph_model_context: "Context window (tokens)",
+    ph_model_max: "Max output (tokens)",
+    lbl_model_reasoning: "Reasoning",
+    lbl_model_vision: "Vision",
+    model_form_new: "New model",
+    model_form_edit: "Edit model",
+    msg_model_saved: "Saved model {e}",
+    msg_model_deleted: "Deleted model {e}",
+    msg_model_failed: "Model operation failed: {e}",
     models_catalog_hint: "Load the kernel model catalog (no session needed)",
     msg_models_catalog: "{e} models available",
     msg_models_catalog_failed: "Model catalog failed: {e}",
@@ -1294,7 +1337,6 @@ const EN: UiTexts = UiTexts {
     msg_saved: "Saved",
     msg_add_failed: "Add failed: {e}",
     msg_no_session: "No session to resume",
-    msg_model_failed: "Model switch failed: {e}",
     msg_thinking_failed: "Setting thinking level failed: {e}",
     msg_start_failed: "Start failed: {e}",
     msg_still_running: "Still running; abort or wait for it to finish",
@@ -1546,6 +1588,16 @@ fn apply_models_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_filter_models(t.ph_filter_models.into());
     global.set_cap_reasoning(t.cap_reasoning.into());
     global.set_cap_vision(t.cap_vision.into());
+    global.set_btn_new_model(t.btn_new_model.into());
+    global.set_btn_save_model(t.btn_save_model.into());
+    global.set_ph_model_provider(t.ph_model_provider.into());
+    global.set_ph_model_id(t.ph_model_id.into());
+    global.set_ph_model_name(t.ph_model_name.into());
+    global.set_ph_model_api(t.ph_model_api.into());
+    global.set_ph_model_context(t.ph_model_context.into());
+    global.set_ph_model_max(t.ph_model_max.into());
+    global.set_lbl_model_reasoning(t.lbl_model_reasoning.into());
+    global.set_lbl_model_vision(t.lbl_model_vision.into());
 }
 
 /// Command palette strings.
