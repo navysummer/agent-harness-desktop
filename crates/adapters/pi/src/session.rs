@@ -365,6 +365,33 @@ impl KernelSession for RpcSession {
         self.send_line(command.to_string())
     }
 
+    fn prompt_with_images(
+        &self,
+        message: String,
+        images: Vec<ah_domain::ImageAttachment>,
+    ) -> SessionResult<()> {
+        if images.is_empty() {
+            return self.prompt(message);
+        }
+        let encoded: Vec<serde_json::Value> = images
+            .iter()
+            .map(|image| {
+                serde_json::json!({
+                    "type": "image",
+                    "data": image.data,
+                    "mimeType": image.mime_type,
+                })
+            })
+            .collect();
+        let command = serde_json::json!({
+            "id": format!("req-{}", self.request_ids.fetch_add(1, Ordering::SeqCst)),
+            "type": "prompt",
+            "message": message,
+            "images": encoded,
+        });
+        self.send_line(command.to_string())
+    }
+
     #[instrument(skip(self), name = "session.compact")]
     fn compact(&self) -> SessionResult<()> {
         self.send_line(r#"{"type":"compact"}"#.to_owned())

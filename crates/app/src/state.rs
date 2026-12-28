@@ -110,6 +110,8 @@ pub struct AppState {
     pub config_dir: std::path::PathBuf,
     /// Directory of the daily log files (settings page "open logs").
     log_dir: std::path::PathBuf,
+    /// Images attached to the next prompt (composer chips) + display names.
+    pending_images: std::sync::Mutex<Vec<(String, ah_domain::ImageAttachment)>>,
     /// Project whose MCP config the settings page edits.
     mcp_project: std::sync::RwLock<std::path::PathBuf>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
@@ -173,6 +175,7 @@ impl AppState {
             detections: std::sync::RwLock::new(Vec::new()),
             chat: std::sync::Mutex::new(ChatHub::new()),
             project_dir: std::sync::RwLock::new(project_dir.clone()),
+            pending_images: std::sync::Mutex::new(Vec::new()),
             mcp_project: std::sync::RwLock::new(project_dir),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
@@ -290,6 +293,37 @@ impl AppState {
             .read()
             .expect("poisoned project_dir")
             .clone()
+    }
+
+    /// Adds one image to the next prompt (`name` is the chip label).
+    pub fn push_pending_image(&self, name: String, image: ah_domain::ImageAttachment) {
+        if let Ok(mut images) = self.pending_images.lock() {
+            images.push((name, image));
+        }
+    }
+
+    /// Display names of the pending images (composer chips).
+    #[must_use]
+    pub fn pending_image_names(&self) -> Vec<String> {
+        self.pending_images.lock().map_or_else(
+            |_| Vec::new(),
+            |images| images.iter().map(|(name, _)| name.clone()).collect(),
+        )
+    }
+
+    /// Drops the pending images (chip clear button).
+    pub fn clear_pending_images(&self) {
+        if let Ok(mut images) = self.pending_images.lock() {
+            images.clear();
+        }
+    }
+
+    /// Takes the pending images (called when a prompt is sent).
+    pub fn take_pending_images(&self) -> Vec<ah_domain::ImageAttachment> {
+        self.pending_images.lock().map_or_else(
+            |_| Vec::new(),
+            |mut images| images.drain(..).map(|(_, image)| image).collect(),
+        )
     }
 
     /// Snapshot of the project whose MCP config the settings page edits.

@@ -280,6 +280,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_developer(app, state);
     wire_manual_paths(app, state);
     wire_export_session(app, state);
+    wire_attach_image(app, state);
     wire_updates(app, state);
     wire_model_filter(app, state);
     wire_model_editor(app, state);
@@ -3479,12 +3480,15 @@ fn send_prompt_text(app: &AppWindow, state: &Arc<AppState>, text: &str) {
         return;
     }
     app.set_prompt_input("".into());
+    let images = state.take_pending_images();
+    app.set_pending_images(ModelRc::default());
     let state = Arc::clone(state);
     let weak = app.as_weak();
     let text = text.to_owned();
     std::thread::spawn(move || {
         let result = match state.chat.lock() {
-            Ok(mut hub) => hub.prompt(text.as_str()),
+            Ok(mut hub) if images.is_empty() => hub.prompt(text.as_str()),
+            Ok(mut hub) => hub.prompt_with_images(text.as_str(), images),
             Err(e) => Err(e.to_string()),
         };
         if result.is_ok() {
@@ -4193,6 +4197,89 @@ fn wire_updates(app: &AppWindow, state: &Arc<AppState>) {
             let url = app.get_update_url().to_string();
             if !url.is_empty() {
                 let _ = open_external(&url);
+            }
+        }
+    });
+}
+
+// ------------------------------------------------------- image attachments
+
+/// MIME type of an image file (the kernels' wire protocols need it).
+fn image_mime(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Composer「添加图片」：读文件 → base64 → 挂到下一次提问上。
+fn wire_attach_image(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_attach_image({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(paths) = rfd::FileDialog::new()
+                    .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+                    .pick_files()
+                else {
+                    return;
+                };
+                let mut error = None;
+                for path in paths {
+                    match std::fs::read(&path) {
+                        Ok(bytes) => {
+                            use base64::Engine as _;
+                            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                            let name = path
+                                .file_name()
+                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                            state.push_pending_image(
+                                name,
+                                ah_domain::ImageAttachment {
+                                    data,
+                                    mime_type: image_mime(&path).to_owned(),
+                                },
+                            );
+                        }
+                        Err(e) => error = Some(e.to_string()),
+                    }
+                }
+                let names: Vec<slint::SharedString> = state
+                    .pending_image_names()
+                    .into_iter()
+                    .map(Into::into)
+                    .collect();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_pending_images(ModelRc::from(Rc::new(VecModel::from(names))));
+                    if let Some(error) = error {
+                        app.set_session_status(
+                            state.text().msg_image_failed.replace("{e}", &error).into(),
+                        );
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_clear_images({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            state.clear_pending_images();
+            if let Some(app) = weak.upgrade() {
+                app.set_pending_images(ModelRc::default());
             }
         }
     });
@@ -6358,6 +6445,17 @@ mod tests {
         assert_eq!(parse_position(""), None);
         assert_eq!(parse_position("120"), None);
         assert_eq!(parse_position("a,b"), None);
+    }
+
+    #[test]
+    fn image_mime_maps_extensions() {
+        use std::path::Path;
+        assert_eq!(image_mime(Path::new("a.png")), "image/png");
+        assert_eq!(image_mime(Path::new("a.JPG")), "image/jpeg");
+        assert_eq!(image_mime(Path::new("a.jpeg")), "image/jpeg");
+        assert_eq!(image_mime(Path::new("a.gif")), "image/gif");
+        assert_eq!(image_mime(Path::new("a.webp")), "image/webp");
+        assert_eq!(image_mime(Path::new("a.bin")), "application/octet-stream");
     }
 
     #[test]

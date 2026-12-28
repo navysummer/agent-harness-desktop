@@ -22,8 +22,8 @@ pub use error::{Error, Result};
 pub use fs::FileEntry;
 pub use git::{CommitInfo, GitChange};
 pub use kernel::{
-    FileChangeKind, KernelDetection, KernelEvent, KernelId, KernelState, ModelInfo, ModelSpec,
-    SessionSummary,
+    FileChangeKind, ImageAttachment, KernelDetection, KernelEvent, KernelId, KernelState,
+    ModelInfo, ModelSpec, SessionSummary,
 };
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};

@@ -29,6 +29,22 @@ pub trait KernelSession: Send {
     /// return value; completion arrives as [`KernelEvent::TurnFinished`].
     fn prompt(&self, message: String) -> SessionResult<()>;
 
+    /// Send a prompt with attached images. Kernels that cannot take images
+    /// reject the call instead of silently dropping them.
+    fn prompt_with_images(
+        &self,
+        message: String,
+        images: Vec<ah_domain::ImageAttachment>,
+    ) -> SessionResult<()> {
+        if images.is_empty() {
+            return self.prompt(message);
+        }
+        let _ = message;
+        Err(SessionError::Transport(
+            "this kernel does not support image input".into(),
+        ))
+    }
+
     /// Abort the current operation.
     fn abort(&self) -> SessionResult<()>;
 

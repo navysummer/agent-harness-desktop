@@ -2096,6 +2096,7 @@ dependencies = [
  "ah-kernel-pi",
  "ah-ports",
  "ah-services",
+ "base64 0.22.1",
  "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",

@@ -471,6 +471,24 @@ impl ChatHub {
         }
     }
 
+    /// Sends a prompt with attached images (kernels without image input
+    /// reject the call, and the failure is surfaced as an error block).
+    pub fn prompt_with_images(
+        &mut self,
+        text: &str,
+        images: Vec<ah_domain::ImageAttachment>,
+    ) -> Result<(), String> {
+        self.vm.push_user(text);
+        match self.controller.prompt_with_images(text, images) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                self.vm.force_stop();
+                self.vm.apply(&KernelEvent::Error { message: e.clone() });
+                Err(e)
+            }
+        }
+    }
+
     pub fn abort(&self) -> Result<(), String> {
         self.controller.abort()
     }
@@ -678,6 +696,19 @@ impl SessionController {
         match &self.session {
             Some(session) => session
                 .prompt(message.to_owned())
+                .map_err(|e| e.to_string()),
+            None => Err("会话未启动".into()),
+        }
+    }
+
+    fn prompt_with_images(
+        &self,
+        message: &str,
+        images: Vec<ah_domain::ImageAttachment>,
+    ) -> Result<(), String> {
+        match &self.session {
+            Some(session) => session
+                .prompt_with_images(message.to_owned(), images)
                 .map_err(|e| e.to_string()),
             None => Err("会话未启动".into()),
         }

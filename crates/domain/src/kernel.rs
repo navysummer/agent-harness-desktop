@@ -106,6 +106,16 @@ pub struct ModelInfo {
     pub context_window: Option<u64>,
 }
 
+/// One image attached to a prompt (base64 + MIME type, as the kernels'
+/// wire protocols expect).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageAttachment {
+    /// Base64-encoded image bytes (no data: prefix).
+    pub data: String,
+    /// e.g. `image/png`, `image/jpeg`.
+    pub mime_type: String,
+}
+
 /// One editable model entry in a kernel's own config (the model editor).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSpec {

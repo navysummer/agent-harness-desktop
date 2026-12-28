@@ -72,6 +72,7 @@ export global Texts {
     in-out property <string> btn-clear: "清除";
     in-out property <string> btn-compact: "压缩上下文";
     in-out property <string> btn-export-session: "导出会话";
+    in-out property <string> btn-attach-image: "添加图片";
     in-out property <string> label-sound: "完成提示音";
     in-out property <string> label-branch: "当前分支";
     in-out property <string> ph-branch-name: "新分支名，如 feat/xxx";
@@ -604,6 +605,7 @@ component NavIcon inherits Rectangle {
                     : root.icon == "copy" ? "M8 8 h10 v12 h-10 z M6 16 h-2 v-12 h10 v2"
                     : root.icon == "box" ? "M12 3 l8 4 v10 l-8 4 -8 -4 v-10 z M4 7 l8 4 8 -4 M12 11 v10"
                     : root.icon == "chart" ? "M4 20 v-6 M10 20 v-10 M16 20 v-4 M3 20 h18"
+                    : root.icon == "image" ? "M4 5 h16 v14 h-16 z M8 10 a1.5 1.5 0 1 0 0 -3 a1.5 1.5 0 0 0 0 3 M4 17 l5 -4 4 3 3 -2 4 3"
                     : root.icon == "export" ? "M12 4 v10 M8 10 l4 4 4 -4 M5 20 h14 M5 15 v5 M19 15 v5"
                     : root.icon == "compact" ? "M9 4 v4 h-4 M15 4 v4 h4 M9 20 v-4 h-4 M15 20 v-4 h4 M12 8 v8 M9 11 l3 -3 3 3 M9 13 l3 3 3 -3"
                     : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
@@ -1416,6 +1418,9 @@ export component AppWindow inherits Window {
     callback session-search-changed(string);
     callback compact-context();
     callback export-session();
+    in-out property <[string]> pending-images;
+    callback attach-image();
+    callback clear-images();
     in-out property <string> git-branch: "";
     in-out property <string> git-branch-input: "";
     in-out property <string> git-branch-status: "";
@@ -2449,6 +2454,23 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     alignment: end;
 
+                                    if root.pending-images.length > 0: HorizontalLayout {
+                                        spacing: 6px;
+                                        for name in root.pending-images: Rectangle {
+                                            border-radius: 8px;
+                                            background: Theme.accent-soft;
+                                            HorizontalLayout {
+                                                padding-left: 8px;
+                                                padding-right: 8px;
+                                                padding-top: 2px;
+                                                padding-bottom: 2px;
+                                                spacing: 6px;
+                                                Text { text: name; font-size: 11px; color: Theme.accent; vertical-alignment: center; overflow: elide; }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        NavIcon { icon: "trash"; size: 13px; tint: Theme.text-dim; clicked => { root.clear-images(); } }
+                                    }
                                     Rectangle {
                                         border-radius: 28px;
                                         background: Theme.panel;
@@ -2506,6 +2528,12 @@ export component AppWindow inherits Window {
                                                     size: 15px;
                                                     tint: Theme.text-dim;
                                                     clicked => { root.compact-context(); }
+                                                }
+                                                NavIcon {
+                                                    icon: "image";
+                                                    size: 15px;
+                                                    tint: Theme.text-dim;
+                                                    clicked => { root.attach-image(); }
                                                 }
                                                 NavIcon {
                                                     icon: "export";
