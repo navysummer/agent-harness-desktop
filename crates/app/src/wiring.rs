@@ -5805,6 +5805,34 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
 mod tests {
     use super::*;
 
+    /// Guards against dead or unwired UI callbacks: every `callback` declared
+    /// on the root component must have an `on_<name>` handler in this file.
+    #[test]
+    fn every_root_callback_is_wired() {
+        let slint = include_str!("../ui/app-window.slint");
+        let start = slint
+            .find("export component AppWindow inherits Window {")
+            .expect("root component");
+        let wiring = include_str!("wiring.rs");
+        let mut missing = Vec::new();
+        for line in slint[start..].lines() {
+            let Some(rest) = line.strip_prefix("    callback ") else {
+                continue;
+            };
+            let Some(name) = rest.split('(').next() else {
+                continue;
+            };
+            let handler = format!(".on_{}(", name.replace('-', "_"));
+            if !wiring.contains(&handler) {
+                missing.push(name.to_owned());
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "callbacks declared in the UI but not wired: {missing:?}"
+        );
+    }
+
     #[test]
     fn pet_position_parses_only_pairs() {
         assert_eq!(parse_position("120,340"), Some((120, 340)));

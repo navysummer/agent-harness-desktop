@@ -21,11 +21,12 @@ mod imp {
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconEvent};
 
     /// Logical size of the embedded tray glyph.
-    const ICON_SIZE: u32 = 22;
+    pub(super) const ICON_SIZE: u32 = 22;
     /// Coloured glyph for the Windows notification area.
-    const ICON_RGBA: &[u8] = include_bytes!("../../../assets/icons/tray-22.rgba");
+    pub(super) const ICON_RGBA: &[u8] = include_bytes!("../../../assets/icons/tray-22.rgba");
     /// macOS template glyph (black + alpha); the system recolours it.
-    const TEMPLATE_RGBA: &[u8] = include_bytes!("../../../assets/icons/tray-template-22.rgba");
+    pub(super) const TEMPLATE_RGBA: &[u8] =
+        include_bytes!("../../../assets/icons/tray-template-22.rgba");
 
     /// Keeps the tray icon alive for the whole process lifetime.
     pub struct Tray {
@@ -112,3 +113,28 @@ mod imp {
 }
 
 pub use imp::install;
+
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
+mod tests {
+    use super::imp::{ICON_RGBA, ICON_SIZE, TEMPLATE_RGBA};
+
+    #[test]
+    fn embedded_tray_icons_are_rgba_of_the_expected_size() {
+        let expected = (ICON_SIZE * ICON_SIZE * 4) as usize;
+        assert_eq!(ICON_RGBA.len(), expected, "tray-22.rgba is 22x22 RGBA");
+        assert_eq!(
+            TEMPLATE_RGBA.len(),
+            expected,
+            "tray-template-22.rgba is 22x22 RGBA"
+        );
+        // A template icon must be black with alpha (the system tints it).
+        assert!(
+            TEMPLATE_RGBA
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0),
+            "template pixels must be black"
+        );
+    }
+}

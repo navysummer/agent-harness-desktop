@@ -5,6 +5,13 @@
 //! is isolated behind `cfg`, and unsupported platforms get a no-op (the pet
 //! still works, it just follows the normal window stacking order).
 
+/// Whether any window title equals `wanted` (pure, so it can be tested on
+/// every platform even though the native lookup is per-OS).
+#[must_use]
+pub fn title_matches(titles: &[String], wanted: &str) -> bool {
+    titles.iter().any(|title| title == wanted)
+}
+
 /// Raises the window titled `title` above other windows (macOS: floating
 /// level; Windows: `HWND_TOPMOST`). No-op elsewhere.
 #[cfg(target_os = "macos")]
@@ -19,14 +26,18 @@ pub fn set_always_on_top(title: &str) {
         return;
     };
     let app = NSApplication::sharedApplication(marker);
+    let titles: Vec<String> = app
+        .windows()
+        .iter()
+        .map(|window| window.title().to_string())
+        .collect();
     let mut raised = 0usize;
-    let mut titles = Vec::new();
-    for window in app.windows().iter() {
-        let current = window.title().to_string();
-        titles.push(current.clone());
-        if current == title {
-            window.setLevel(NSFloatingWindowLevel);
-            raised += 1;
+    if title_matches(&titles, title) {
+        for window in app.windows().iter() {
+            if window.title().to_string() == title {
+                window.setLevel(NSFloatingWindowLevel);
+                raised += 1;
+            }
         }
     }
     tracing::debug!(title, raised, ?titles, "raised window to floating level");
@@ -38,3 +49,25 @@ pub fn set_always_on_top(title: &str) {
 /// Windows runner (docs/platform-support.md §3).
 #[cfg(not(target_os = "macos"))]
 pub fn set_always_on_top(_title: &str) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_matching_is_exact() {
+        let titles = vec![
+            "Agent Harness".to_owned(),
+            "Agent Harness Pet".to_owned(),
+            "Item-0".to_owned(),
+        ];
+        assert!(title_matches(&titles, "Agent Harness Pet"));
+        assert!(title_matches(&titles, "Agent Harness"));
+        assert!(!title_matches(&titles, "Agent Harness Pet 2"));
+        assert!(
+            !title_matches(&titles, "agent harness pet"),
+            "case-sensitive"
+        );
+        assert!(!title_matches(&[], "Agent Harness Pet"));
+    }
+}
