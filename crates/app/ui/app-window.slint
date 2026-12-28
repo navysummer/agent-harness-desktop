@@ -72,6 +72,9 @@ export global Texts {
     in-out property <string> btn-clear: "清除";
     in-out property <string> btn-compact: "压缩上下文";
     in-out property <string> label-sound: "完成提示音";
+    in-out property <string> label-branch: "当前分支";
+    in-out property <string> ph-branch-name: "新分支名，如 feat/xxx";
+    in-out property <string> btn-create-branch: "新建分支";
     in-out property <string> hint-sound: "回合结束时播放提示音";
     in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
     in-out property <string> btn-refresh-probe: "重新探测内核";
@@ -1410,6 +1413,10 @@ export component AppWindow inherits Window {
     in-out property <string> session-search: "";
     callback session-search-changed(string);
     callback compact-context();
+    in-out property <string> git-branch: "";
+    in-out property <string> git-branch-input: "";
+    in-out property <string> git-branch-status: "";
+    callback create-branch();
     in-out property <bool> sound-enabled: true;
     callback sound-changed(bool);
     in-out property <[string]> console-tabs;
@@ -2793,6 +2800,16 @@ export component AppWindow inherits Window {
                                     primary: true;
                                     clicked => { root.commit(); }
                                 }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: Texts.label-branch; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                Text { text: root.git-branch == "" ? "—" : root.git-branch; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; overflow: elide; }
+                                Rectangle { horizontal-stretch: 1; }
+                                LineEdit { text <=> root.git-branch-input; placeholder-text: Texts.ph-branch-name; width: 240px; }
+                                RowButton { label: Texts.btn-create-branch; primary: false; clicked => { root.create-branch(); } }
+                                Text { text: root.git-branch-status; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
                             }
 
                             HorizontalLayout {

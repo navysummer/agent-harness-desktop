@@ -19,6 +19,22 @@ pub trait GitRunner: Send + Sync {
     /// Commits staged changes; returns the new short hash.
     fn commit(&self, repo: &Path, message: &str) -> Result<String>;
 
+    /// Name of the checked-out branch ("HEAD" when detached).
+    fn current_branch(&self, repo: &Path) -> Result<String> {
+        let _ = repo;
+        Err(ah_domain::Error::Storage(
+            "branch lookup unsupported".into(),
+        ))
+    }
+
+    /// Creates a branch at HEAD and switches to it.
+    fn create_branch(&self, repo: &Path, name: &str) -> Result<()> {
+        let _ = (repo, name);
+        Err(ah_domain::Error::Storage(
+            "branch creation unsupported".into(),
+        ))
+    }
+
     #[must_use]
     fn is_repo(&self, repo: &Path) -> bool;
 }

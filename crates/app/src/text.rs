@@ -211,6 +211,11 @@ pub struct UiTexts {
     pub btn_clear: &'static str,
     pub btn_compact: &'static str,
     pub label_sound: &'static str,
+    pub label_branch: &'static str,
+    pub ph_branch_name: &'static str,
+    pub btn_create_branch: &'static str,
+    pub msg_branch_created: &'static str,
+    pub msg_branch_failed: &'static str,
     pub hint_sound: &'static str,
     pub msg_compacting: &'static str,
     pub msg_compacted: &'static str,
@@ -671,6 +676,11 @@ const ZH: UiTexts = UiTexts {
     btn_clear: "清除",
     btn_compact: "压缩上下文",
     label_sound: "完成提示音",
+    label_branch: "当前分支",
+    ph_branch_name: "新分支名，如 feat/xxx",
+    btn_create_branch: "新建分支",
+    msg_branch_created: "已创建并切换到 {e}",
+    msg_branch_failed: "创建分支失败：{e}",
     hint_sound: "回合结束时播放提示音",
     msg_compacting: "正在压缩上下文…",
     msg_compacted: "上下文已压缩",
@@ -1131,6 +1141,11 @@ const EN: UiTexts = UiTexts {
     btn_clear: "Clear",
     btn_compact: "Compact context",
     label_sound: "Completion sound",
+    label_branch: "Branch",
+    ph_branch_name: "New branch name, e.g. feat/xxx",
+    btn_create_branch: "New branch",
+    msg_branch_created: "Created and switched to {e}",
+    msg_branch_failed: "Branch creation failed: {e}",
     hint_sound: "Play a sound when a turn finishes",
     msg_compacting: "Compacting context…",
     msg_compacted: "Context compacted",
@@ -1656,6 +1671,9 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_clear(t.btn_clear.into());
     global.set_btn_compact(t.btn_compact.into());
     global.set_label_sound(t.label_sound.into());
+    global.set_label_branch(t.label_branch.into());
+    global.set_ph_branch_name(t.ph_branch_name.into());
+    global.set_btn_create_branch(t.btn_create_branch.into());
     global.set_hint_sound(t.hint_sound.into());
     global.set_developer_sub(t.developer_sub.into());
     global.set_btn_refresh_probe(t.btn_refresh_probe.into());

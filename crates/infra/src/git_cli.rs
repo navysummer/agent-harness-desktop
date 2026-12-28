@@ -107,7 +107,39 @@ impl GitRunner for GitCli {
         Ok(hash)
     }
 
+    fn current_branch(&self, repo: &Path) -> Result<String> {
+        let out = Self::run(repo, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+        Ok(out.trim().to_owned())
+    }
+
+    fn create_branch(&self, repo: &Path, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(char::is_whitespace) || name.starts_with('-') {
+            return Err(ah_domain::Error::Storage(format!(
+                "invalid branch name `{name}`"
+            )));
+        }
+        Self::run(repo, &["checkout", "-b", name]).map(|_| ())
+    }
+
     fn is_repo(&self, repo: &Path) -> bool {
         repo.join(".git").exists()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branch_names_are_validated_before_running_git() {
+        let git = GitCli::new();
+        let repo = Path::new(".");
+        for bad in ["", "  ", "feat branch", "-b", "--force"] {
+            assert!(
+                git.create_branch(repo, bad).is_err(),
+                "`{bad}` must be rejected without touching git"
+            );
+        }
     }
 }

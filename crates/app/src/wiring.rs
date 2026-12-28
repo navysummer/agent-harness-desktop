@@ -285,6 +285,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_model_controls(app, state);
     wire_files(app, Arc::clone(state));
     wire_git(app, state);
+    wire_create_branch(app, state);
     wire_runs(app, state);
     wire_language(app, state);
     wire_project_switch(app, state);
@@ -2383,6 +2384,46 @@ fn wire_save_file(app: &AppWindow, state: Arc<AppState>) {
 
 // ------------------------------------------------------------------- git page
 
+/// Git 页：新建分支（checkout -b）。
+fn wire_create_branch(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_create_branch({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let name = app.get_git_branch_input().to_string();
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.git().create_branch(&state.project_dir(), &name);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_git_branch_input("".into());
+                            app.set_git_branch_status(
+                                state
+                                    .text()
+                                    .msg_branch_created
+                                    .replace("{e}", name.trim())
+                                    .into(),
+                            );
+                            refresh_git_view(&app, &state);
+                        }
+                        Err(e) => app.set_git_branch_status(
+                            state
+                                .text()
+                                .msg_branch_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
 fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
     app.set_commit_message("".into());
     wire_git_refresh(app, state);
@@ -2488,6 +2529,7 @@ fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
         return;
     }
     app.set_is_git_repo(true);
+    app.set_git_branch(state.git().current_branch(repo).unwrap_or_default().into());
     let changes = state.git().status(repo);
     let log = state.git().log(repo, 20);
     match (changes, log) {

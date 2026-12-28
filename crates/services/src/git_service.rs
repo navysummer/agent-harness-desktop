@@ -17,6 +17,16 @@ impl GitService {
         Self { runner }
     }
 
+    /// Name of the checked-out branch.
+    pub fn current_branch(&self, repo: &Path) -> Result<String> {
+        self.runner.current_branch(repo)
+    }
+
+    /// Creates a branch at HEAD and switches to it.
+    pub fn create_branch(&self, repo: &Path, name: &str) -> Result<()> {
+        self.runner.create_branch(repo, name)
+    }
+
     #[must_use]
     pub fn is_repo(&self, repo: &Path) -> bool {
         self.runner.is_repo(repo)
