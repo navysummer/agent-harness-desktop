@@ -21,6 +21,7 @@ pub mod secret_store;
 pub mod settings_store;
 pub mod theme_store;
 pub mod update_source;
+pub mod voice;
 
 pub use backup_store::FsBackupStore;
 pub use checkpoint_store::TomlCheckpointStore;
@@ -45,6 +46,7 @@ pub use secret_store::InMemorySecretStore;
 pub use settings_store::TomlSettingsStore;
 pub use theme_store::{BUILTIN_THEMES, FsThemeStore, builtin_theme};
 pub use update_source::GitHubReleases;
+pub use voice::{CaptaCapture, WsRealtimeVoice};
 
 /// Re-export so the composition root can initialize logging through infra
 /// without depending on tracing-subscriber directly.

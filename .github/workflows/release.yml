@@ -69,6 +69,7 @@ jobs:
             <key>CFBundleIconName</key><string>AppIcon</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>语音输入需要麦克风：音频会发送给你在设置中配置的语音服务商进行识别。</string>
           </dict></plist>
           PLIST
           zip -r agent-harness-${{ matrix.target }}.zip AgentHarness.app

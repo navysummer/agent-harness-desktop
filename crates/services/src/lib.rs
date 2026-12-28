@@ -17,6 +17,7 @@ pub mod remote_service;
 pub mod run_service;
 pub mod theme_service;
 pub mod update_service;
+pub mod voice_input_service;
 
 pub use backup_service::BackupService;
 pub use checkpoint_service::CheckpointService;
@@ -34,3 +35,4 @@ pub use remote_service::RemoteService;
 pub use run_service::RunService;
 pub use theme_service::ThemeService;
 pub use update_service::{UpdateService, UpdateStatus};
+pub use voice_input_service::{VoiceInputService, VoiceSession};

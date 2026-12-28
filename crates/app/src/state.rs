@@ -32,6 +32,8 @@ pub struct AppServices {
     pub orchestrations: std::sync::Arc<ah_services::OrchestrationService>,
     /// Remote host pairing + remote session control (设置 → 远程).
     pub remote: std::sync::Arc<ah_services::RemoteService>,
+    /// Voice input: microphone capture + realtime voice service (语音输入).
+    pub voice_input: std::sync::Arc<ah_services::VoiceInputService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     /// Keyring-backed secrets (provider keys, realtime voice key).
     pub secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
@@ -94,6 +96,9 @@ pub struct AppState {
     updates: std::sync::Arc<ah_services::UpdateService>,
     orchestrations: std::sync::Arc<ah_services::OrchestrationService>,
     remote: std::sync::Arc<ah_services::RemoteService>,
+    voice_input: std::sync::Arc<ah_services::VoiceInputService>,
+    /// The dictation session in progress, if any (composer microphone).
+    voice_session: std::sync::Mutex<Option<ah_services::VoiceSession>>,
     /// The in-process remote service, when the user started it from
     /// 设置 → 远程 on this machine.
     local_remote: std::sync::Mutex<Option<LocalRemoteServer>>,
@@ -164,6 +169,7 @@ impl AppState {
             updates,
             orchestrations,
             remote,
+            voice_input,
             settings,
             secrets,
             text_files,
@@ -186,6 +192,8 @@ impl AppState {
             updates,
             orchestrations,
             remote,
+            voice_input,
+            voice_session: std::sync::Mutex::new(None),
             local_remote: std::sync::Mutex::new(None),
             tools_allowlist: std::sync::RwLock::new(settings.tools_allowlist()),
             settings,
@@ -320,6 +328,40 @@ impl AppState {
     #[must_use]
     pub fn remote(&self) -> &std::sync::Arc<ah_services::RemoteService> {
         &self.remote
+    }
+
+    /// Voice input (microphone + realtime voice service).
+    #[must_use]
+    pub fn voice_input(&self) -> &std::sync::Arc<ah_services::VoiceInputService> {
+        &self.voice_input
+    }
+
+    /// Whether a dictation session is running.
+    #[must_use]
+    pub fn is_listening(&self) -> bool {
+        self.voice_session.lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Starts a dictation session (blocking: call from a worker thread) and
+    /// remembers it.
+    pub fn start_listening(
+        &self,
+        settings: &ah_domain::VoiceSettings,
+        api_key: Option<&str>,
+    ) -> Result<(), String> {
+        let session = self
+            .voice_input()
+            .start(settings, api_key, std::time::Duration::from_secs(120))
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut slot) = self.voice_session.lock() {
+            *slot = Some(session);
+        }
+        Ok(())
+    }
+
+    /// Takes the running dictation session (stops it at the caller's leisure).
+    pub fn take_voice_session(&self) -> Option<ah_services::VoiceSession> {
+        self.voice_session.lock().ok()?.take()
     }
 
     /// Starts the in-process remote service (this machine as a remote host)

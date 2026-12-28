@@ -285,6 +285,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_export_session(app, state);
     wire_attach_image(app, state);
     wire_full_history(app, state);
+    wire_voice_input(app, state);
     wire_orchestration(app, state);
     wire_remote(app, state);
     wire_updates(app, state);
@@ -6593,6 +6594,109 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
     app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
     app.set_app_platform(format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).into());
     app.set_config_dir(state.config_dir.display().to_string().into());
+}
+
+// ------------------------------------------- voice input (composer microphone)
+
+/// The voice configuration persisted in settings (设置 → 实时语音).
+fn voice_settings(state: &AppState) -> ah_domain::VoiceSettings {
+    let store = state.ui_settings();
+    ah_domain::VoiceSettings {
+        enabled: store.voice_enabled(),
+        adapter: store.voice_service(),
+        provider_key: store.voice_account(),
+        endpoint: store.voice_base_url(),
+        model: store.voice_model(),
+        voice: store.voice_timbre(),
+        profile: store.voice_protocol(),
+    }
+}
+
+/// Composer microphone toggle: start a dictation session (microphone →
+/// realtime AI voice service), then stop it and paste the transcript into the
+/// prompt input.
+fn wire_voice_input(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_toggle_voice_input({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            if !state.is_listening() {
+                let settings = voice_settings(&state);
+                if let Err(error) = settings.validate() {
+                    app.set_session_status(texts.msg_voice_failed.replace("{e}", &error).into());
+                    return;
+                }
+                let key = state.voice_api_key();
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                std::thread::spawn(move || {
+                    let result = state.start_listening(&settings, key.as_deref());
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(app) = weak.upgrade() else { return };
+                        let texts = state.text();
+                        match result {
+                            Ok(()) => {
+                                app.set_voice_input_active(true);
+                                app.set_session_status(texts.msg_voice_recording.into());
+                            }
+                            Err(error) => {
+                                app.set_voice_input_active(false);
+                                app.set_session_status(
+                                    texts.msg_voice_failed.replace("{e}", &error).into(),
+                                );
+                            }
+                        }
+                    });
+                });
+                return;
+            }
+            let Some(session) = state.take_voice_session() else {
+                app.set_voice_input_active(false);
+                return;
+            };
+            app.set_voice_input_active(false);
+            app.set_session_status(texts.msg_voice_transcribing.into());
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = ah_services::VoiceInputService::finish(session);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(text) if text.trim().is_empty() => {
+                            app.set_session_status(texts.msg_voice_empty.into());
+                        }
+                        Ok(text) => {
+                            let current = app.get_prompt_input().to_string();
+                            let joined = if current.trim().is_empty() {
+                                text.clone()
+                            } else {
+                                format!("{current}{text}")
+                            };
+                            app.set_prompt_input(joined.into());
+                            app.set_session_status(
+                                texts
+                                    .msg_voice_transcribed
+                                    .replace("{e}", &text.chars().count().to_string())
+                                    .into(),
+                            );
+                        }
+                        Err(error) => {
+                            app.set_session_status(
+                                texts
+                                    .msg_voice_failed
+                                    .replace("{e}", &error.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                });
+            });
+        }
+    });
 }
 
 // ------------------------------------------- multi-kernel orchestration (P2-13)

@@ -27,7 +27,7 @@
 | 供应商 / 授权写入内核配置 | ✅ | ✅ | ✅ | 原子写 + `.bak`；密钥进钥匙串 |
 | 主题包 / 桌宠包 / 资源市场 | ✅ | ✅ | ✅ | 纯数据 + 本地目录，离线可用 |
 | 能力中心（按内核） | ✅ | ✅ | ✅ | 元数据表 + 官方入口链接 |
-| 实时语音 | ✅ | ✅ | ✅ | 配置 + 密钥（与参考实现一致，参考实现同样未接音频管线） |
+| 实时语音 / 语音输入 | ✅ | ✅ | ✅ | 配置 + 密钥 + 采集与实时识别（`capta` 纯 Rust，零 C 依赖） |
 | 桌宠窗口 | ✅ | ✅ | ✅ | 可拖动、跟随会话状态；macOS 置顶（浮动层级），Windows/Linux 普通窗口 |
 | 系统托盘 | ✅ | ✅ | ❌ | 菜单：显示主窗口 / 退出；见 §3 |
 | 内核安装检测 | ✅ | ✅ | ✅ | arm32 上 Node 系内核"尽力而为" |
@@ -43,7 +43,10 @@
    在主线程、`app.run()` 之前创建；菜单"显示主窗口 / 退出"，左键唤回窗口）。
    Linux 需 GTK + libappindicator（C 依赖，破坏 armv7/arm64 交叉编译），因此不提供；
    降级：窗口从任务栏恢复，其余功能不受影响。
-2. **实时语音**：只做配置与密钥管理，音频采集/回放依赖系统能力，未接入。
+2. **实时语音 / 语音输入**：已接入采集与识别——`capta`（Linux PulseAudio 协议 / Windows WASAPI /
+   macOS Core Audio，零 C 依赖）+ `tokio-tungstenite` 实时协议；macOS 需要麦克风权限
+   （`.app` 声明 `NSMicrophoneUsageDescription`），Linux 需要 PulseAudio 或 pipewire-pulse；
+   `doubao-realtime` / `codex-live` 的协议尚未实现。
 3. **桌宠窗口**：已实现（`crates/app/src/pet_window.rs` + `ui/pet-window.slint`）——按资源包的
    精灵表裁帧播放（`source-clip-*`），气泡显示会话状态（空闲/思考中/工作中/…），可拖动、
    可关闭；关闭或删除当前包会隐藏。Slint 未暴露置顶属性，macOS 通过 AppKit 把窗口层级提到

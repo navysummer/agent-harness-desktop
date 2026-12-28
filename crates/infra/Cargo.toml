@@ -19,6 +19,12 @@ toml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+# Microphone capture with no C dependency: PulseAudio protocol on Linux,
+# WASAPI on Windows, Core Audio on macOS (ADR-0015).
+capta = "0.2"
+futures-util = "0.3.34"
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 [dev-dependencies]
 tempfile = "3"

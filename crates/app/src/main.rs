@@ -24,6 +24,15 @@ use state::AppState;
 
 slint::include_modules!();
 
+/// Voice input: microphone capture (`capta`, no C dependency) + realtime
+/// voice client.
+fn voice_input_service() -> Arc<ah_services::VoiceInputService> {
+    Arc::new(ah_services::VoiceInputService::new(
+        Arc::new(ah_infra::CaptaCapture),
+        Arc::new(ah_infra::WsRealtimeVoice),
+    ))
+}
+
 /// The tokio runtime kernel processes are driven on (composition root only).
 fn kernel_runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
@@ -133,6 +142,9 @@ fn main() {
             std::time::Duration::from_secs(8),
         )),
     ));
+    // Voice input: `capta` (no C dependency) captures the microphone and the
+    // realtime voice service transcribes it (设置 → 实时语音 configures it).
+    let voice_input = voice_input_service();
     let app_state = Arc::new(AppState::new(
         state::AppServices {
             kernel: kernel_service,
@@ -148,6 +160,7 @@ fn main() {
             updates,
             orchestrations,
             remote,
+            voice_input,
             settings: settings_store,
             secrets: secrets.clone(),
             text_files: Arc::new(LocalFileStore::new()),

@@ -425,6 +425,7 @@ export global Texts {
     in-out property <string> remote-roots-hint: "";
     in-out property <string> remote-save-roots: "保存目录限制";
     in-out property <string> remote-upload: "上传…";
+    in-out property <string> btn-voice-input: "语音输入";
     in-out property <string> remote-download: "下载…";
 }
 
@@ -1253,6 +1254,7 @@ export component AppWindow inherits Window {
     in-out property <[ChatBlock]> chat-blocks;
     in-out property <bool> chat-running;
     in-out property <string> prompt-input;
+    in-out property <bool> voice-input-active: false;
     in-out property <string> project-dir;
     in-out property <string> session-status: "未启动";
 
@@ -1631,6 +1633,7 @@ export component AppWindow inherits Window {
     callback export-session();
     in-out property <[string]> pending-images;
     callback attach-image();
+    callback toggle-voice-input();
     callback clear-images();
     // 完整历史（只读查看已持久化会话的全部消息）
     in-out property <bool> history-open: false;
@@ -2761,6 +2764,12 @@ export component AppWindow inherits Window {
                                                     size: 15px;
                                                     tint: Theme.text-dim;
                                                     clicked => { root.export-session(); }
+                                                }
+                                                NavIcon {
+                                                    icon: "voice";
+                                                    size: 15px;
+                                                    tint: root.voice-input-active ? Theme.accent : Theme.text-dim;
+                                                    clicked => { root.toggle-voice-input(); }
                                                 }
                                                 NavIcon {
                                                     icon: "clipboard";

@@ -560,6 +560,12 @@ pub struct UiTexts {
     pub remote_roots: &'static str,
     pub remote_roots_hint: &'static str,
     pub remote_save_roots: &'static str,
+    pub btn_voice_input: &'static str,
+    pub msg_voice_recording: &'static str,
+    pub msg_voice_transcribing: &'static str,
+    pub msg_voice_transcribed: &'static str,
+    pub msg_voice_failed: &'static str,
+    pub msg_voice_empty: &'static str,
     pub remote_upload: &'static str,
     pub remote_download: &'static str,
     pub msg_remote_uploaded: &'static str,
@@ -1126,6 +1132,12 @@ const ZH: UiTexts = UiTexts {
     remote_roots: "允许访问的目录",
     remote_roots_hint: "每行一个目录（或分号分隔）；留空 = 不限制。本机服务启动后生效，修改后需重启服务。",
     remote_save_roots: "保存目录限制",
+    btn_voice_input: "语音输入",
+    msg_voice_recording: "正在录音，再点一次结束",
+    msg_voice_transcribing: "正在转写…",
+    msg_voice_transcribed: "已转写 {e} 字",
+    msg_voice_failed: "语音输入失败：{e}",
+    msg_voice_empty: "没有识别到语音内容",
     remote_upload: "上传…",
     remote_download: "下载…",
     msg_remote_uploaded: "已上传 {e} 到远端",
@@ -1692,6 +1704,12 @@ const EN: UiTexts = UiTexts {
     remote_roots: "Allowed directories",
     remote_roots_hint: "One directory per line (or separated by `;`); empty = unrestricted. Applies when the local service starts; restart it after changing.",
     remote_save_roots: "Save directory limits",
+    btn_voice_input: "Voice input",
+    msg_voice_recording: "Recording — click again to stop",
+    msg_voice_transcribing: "Transcribing…",
+    msg_voice_transcribed: "Transcribed {e} characters",
+    msg_voice_failed: "Voice input failed: {e}",
+    msg_voice_empty: "No speech was recognized",
     remote_upload: "Upload…",
     remote_download: "Download…",
     msg_remote_uploaded: "Uploaded {e} to the remote",
@@ -2067,6 +2085,7 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_remote_roots_hint(t.remote_roots_hint.into());
     global.set_remote_save_roots(t.remote_save_roots.into());
     global.set_remote_upload(t.remote_upload.into());
+    global.set_btn_voice_input(t.btn_voice_input.into());
     global.set_remote_download(t.remote_download.into());
 }
 

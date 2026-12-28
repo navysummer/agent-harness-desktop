@@ -164,18 +164,22 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 （越界 403；配置了白名单时 `/v1/sessions` 必须显式给出 `cwd`），但**不限制内核进程自身的文件权限**——
 需要更强隔离时由部署层用受限账号或只读挂载。
 
-### ADR-0014 实时语音：配置与 pi-harness 对齐，音频管线暂不接
+### ADR-0014 语音输入：capta 采集（零 C 依赖）+ 实时语音协议（tokio-tungstenite）
 
-参考实现（pi-harness）的实时语音是**通话**：渲染进程用浏览器麦克风采集（getUserMedia），
-主进程与所选 AI 语音服务建立 WebSocket，把音频帧发给模型，由模型做语音识别/合成。
-配置项（`ah_domain::voice`）已按其 schema 对齐：适配器 `openai-realtime` / `gemini-live` /
-`codex-live` / `doubao-realtime`，协议 `realtime-ga` / `realtime-compat-v1`（仅 OpenAI Realtime），
-默认值 `https://api.openai.com/v1` / `gpt-realtime` / `marin` / `realtime-ga`，校验规则同源。
+参考实现（pi-harness）的语音是**通话**：渲染进程用浏览器麦克风采集，主进程与所选 AI 语音服务
+建立 WebSocket，把音频帧发给模型，由模型做识别/合成。本应用没有渲染进程的 `getUserMedia`，
+因此按平台拆开实现，并且**不引入 C 构建依赖**：
 
-**音频管线未接**的原因（按本仓库"不背 C 依赖、保持 12 平台矩阵"的约束）：
-1. 麦克风采集需要平台音频 API；纯 Rust 侧没有可用的离线 crate，Linux 走 ALSA/Pulse 会引入 C 依赖；
-2. 实时协议是 WebSocket；本仓库没有可用的 WebSocket 客户端 crate，手写需要额外的 TLS 栈；
-3. 参考实现依赖渲染进程的 getUserMedia，本应用是 Slint 原生窗口，没有等价的浏览器能力。
-
-因此目前保持"配置 + 密钥"（与参考实现文档一致），并把上述约束记录在此，
-待引入平台音频采集与 WebSocket 客户端后再接实时语音通话。
+- **采集**用 `capta`（纯 Rust）：Linux 走 PulseAudio 原生协议（Unix socket，兼容 PipeWire 的
+  `pipewire-pulse`）、Windows 走 WASAPI、macOS 走 Core Audio，直接调用系统库，不链接 libasound；
+  `capta::open` 给出单声道 f32 采样与采样率，`drop` 即停。
+- **实时协议**用 `tokio-tungstenite`（rustls，纯 Rust）：按 `ah_domain::voice` 的适配器/协议
+  生成 `session.update`（OpenAI Realtime `realtime-ga` / `realtime-compat-v1`）或 Gemini Live 的
+  `setup`，音频以 base64 PCM16 帧发送（24 kHz，Gemini 16 kHz），从
+  `conversation.item.input_audio_transcription.*` / `serverContent.inputTranscription` 收文本。
+- **不做本地转换**：没有本地录音工具链（ffmpeg/arecord）与本地转写；采样在内存里转 PCM16 后
+  直接送给模型，识别由 AI 模型完成。
+- 设置页的适配器/协议/默认值/校验与 pi-harness 同源（见 ADR-0013 的配置部分）。
+- 已知限制：`doubao-realtime` 与 `codex-live` 的协议尚未实现（明确报错而不是静默失败）；
+  macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
+  Linux 需要 PulseAudio 或 pipewire-pulse。

@@ -169,6 +169,18 @@ impl VoiceSettings {
         }
     }
 
+    /// Sample rate the adapter's realtime protocol expects: 24 kHz for
+    /// `OpenAI Realtime`, 16 kHz for Gemini Live (pi-harness downsamples for
+    /// the latter).
+    #[must_use]
+    pub fn pcm_rate(&self) -> u32 {
+        if self.adapter().id == "gemini-live" {
+            16_000
+        } else {
+            24_000
+        }
+    }
+
     /// Validates the configuration the way pi-harness does: an unknown
     /// adapter or protocol is rejected, the protocol only applies to
     /// `OpenAI Realtime` (and is required for it).
