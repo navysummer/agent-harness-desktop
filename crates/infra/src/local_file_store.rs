@@ -69,4 +69,22 @@ impl FileStore for LocalFileStore {
         crate::atomic_write_with_backup(path, content.as_bytes())
             .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
     }
+
+    #[instrument(skip(self), name = "files.read_bytes")]
+    fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>> {
+        let meta = std::fs::metadata(path).map_err(|e| read_error(&e))?;
+        if meta.len() > limit {
+            return Err(Error::Storage(format!(
+                "file is {} bytes; the transfer limit is {limit} bytes",
+                meta.len()
+            )));
+        }
+        std::fs::read(path).map_err(|e| read_error(&e))
+    }
+
+    #[instrument(skip(self, bytes), name = "files.write_bytes")]
+    fn write_bytes(&self, path: &Path, bytes: &[u8]) -> Result<()> {
+        crate::atomic_write_with_backup(path, bytes)
+            .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+    }
 }

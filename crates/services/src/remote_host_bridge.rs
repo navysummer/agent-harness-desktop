@@ -105,4 +105,13 @@ impl RemoteKernelHost for KernelHostBridge {
         self.files.write_text(path, text)?;
         Ok(u64::try_from(text.len()).unwrap_or(u64::MAX))
     }
+
+    fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>> {
+        self.files.read_bytes(path, limit)
+    }
+
+    fn write_bytes(&self, path: &Path, bytes: &[u8]) -> Result<u64> {
+        self.files.write_bytes(path, bytes)?;
+        Ok(u64::try_from(bytes.len()).unwrap_or(u64::MAX))
+    }
 }

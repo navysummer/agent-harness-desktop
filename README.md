@@ -41,6 +41,8 @@ crates/
 
 ## 状态
 
+- **远端目录白名单**：`ServerConfig::with_roots` 让文件路由只允许访问指定目录——服务端启动时把根目录规范化，每个请求路径先 `canonicalize` 再按路径前缀判定（`/a/bc` 不算 `/a/b` 的子路径），越界返回 403；留空仍是不限制（并在启动时打日志提醒）。配置入口：设置 → 远程 的「允许访问的目录」（`settings.toml` 的 `remote_roots`，每行一个或分号分隔）与 `--remote-serve` 的 `AH_REMOTE_ROOTS`；配置了不存在的根目录会在启动时直接失败而不是静默放开。带服务端单测（含 `..` 绕行）与回环集成测试。
+- **远端二进制传输**：协议新增 `GET /v1/blob?path=`、`POST /v1/blob`（base64 over JSON，上限 8 MiB，同样受目录白名单约束）；`FileStore` 新增 `read_bytes`/`write_bytes`（写入原子），客户端/服务层对应用例；设置 → 远程 的远端文件区新增「上传… / 下载…」（本地文件选择与保存对话框，二进制安全）。回环集成测试覆盖二进制往返与文本路由拒绝二进制；真机验证 6 字节非 UTF-8 文件往返一致。
 - **编排分支合并**：`GitRunner::merge_branch`（`git merge --no-ff`）把任务分支合回当前分支；冲突时列出未合并路径并 `merge --abort` 还原仓库（`MergeStatus::{Merged,UpToDate,Conflict}`，纯函数 `classify_merge` 带单测）；服务层 `merge_task` / `merge_plan`（遇冲突即停），界面结果区新增「合并分支 / 合并全部」。带真实 git 集成测试（worktree 建分支 → 提交 → 合并 → 再合并为 UpToDate → 冲突还原）。
 - **远端文件**：协议新增 `GET /v1/files?path=`、`GET /v1/file?path=`、`POST /v1/file`（均需 Bearer 令牌）；服务端经 `RemoteKernelHost` 文件端口实现（宿主注入 `FileStore`，写入原子），客户端 `list_dir`/`read_file`/`write_file`；设置 → 远程 新增「远端文件」区：目录浏览（点目录进入 / 点文件打开）、路径直接打开、编辑后保存到远端。带真实客户端↔服务端回环测试与真机验证（列目录带大小、读文件、写文件、无令牌 401）。
 - **编排 DAG（任务依赖）**：任务可声明上游任务（`depends_on`，界面「依赖」输入框填上游任务 id，草稿行会显示 id）。领域层用 Kahn 拓扑校验未知依赖 / 自依赖 / 环（带单测），`task_prompt_with_upstream` 把上游输出注入下游提示词；服务层下游任务在上游全部成功后才启动（条件变量唤醒，取消可感知），上游失败则下游直接标记失败且不执行。

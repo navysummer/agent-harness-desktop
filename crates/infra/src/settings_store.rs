@@ -15,6 +15,8 @@ struct Settings {
     #[serde(default)]
     tools_allowlist: String,
     #[serde(default)]
+    remote_roots: String,
+    #[serde(default)]
     budget_usd: f64,
     #[serde(default)]
     my_name: String,
@@ -99,6 +101,7 @@ impl Default for Settings {
         Self {
             language: String::new(),
             tools_allowlist: String::new(),
+            remote_roots: String::new(),
             budget_usd: 0.0,
             my_name: String::new(),
             accent_index: 0,
@@ -285,6 +288,19 @@ impl UiSettingsStore for TomlSettingsStore {
 
     fn tools_allowlist(&self) -> String {
         self.read().tools_allowlist
+    }
+
+    fn remote_roots(&self) -> String {
+        self.read().remote_roots
+    }
+
+    fn set_remote_roots(&self, roots: &str) -> Result<()> {
+        let mut settings = self.read();
+        roots
+            .trim()
+            .to_owned()
+            .clone_into(&mut settings.remote_roots);
+        self.write(&settings)
     }
 
     fn budget_usd(&self) -> f64 {

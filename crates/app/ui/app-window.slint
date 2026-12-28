@@ -416,6 +416,11 @@ export global Texts {
     in-out property <string> remote-file-save: "保存到远端";
     in-out property <string> remote-file-open: "打开";
     in-out property <string> remote-up: "上级";
+    in-out property <string> remote-roots: "允许访问的目录";
+    in-out property <string> remote-roots-hint: "";
+    in-out property <string> remote-save-roots: "保存目录限制";
+    in-out property <string> remote-upload: "上传…";
+    in-out property <string> remote-download: "下载…";
 }
 
 export struct KernelRow {
@@ -1355,6 +1360,10 @@ export component AppWindow inherits Window {
     in-out property <string> remote-file-dir: "";
     in-out property <string> remote-file-path: "";
     in-out property <string> remote-file-text: "";
+    in-out property <string> remote-roots-text: "";
+    callback remote-save-roots();
+    callback remote-upload-file();
+    callback remote-download-file();
     in-out property <[RemoteEntryRow]> remote-file-entries;
     callback remote-browse();
     callback remote-open-entry(string);
@@ -4240,6 +4249,8 @@ export component AppWindow inherits Window {
                                         LineEdit { text <=> root.remote-file-path; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
                                         RowButton { label: Texts.remote-file-open; primary: false; clicked => { root.remote-open-file(); } }
                                         RowButton { label: Texts.remote-file-save; primary: true; clicked => { root.remote-save-file(); } }
+                                        RowButton { label: Texts.remote-upload; primary: false; clicked => { root.remote-upload-file(); } }
+                                        RowButton { label: Texts.remote-download; primary: false; clicked => { root.remote-download-file(); } }
                                     }
                                     Rectangle {
                                         height: 200px;
@@ -4253,6 +4264,20 @@ export component AppWindow inherits Window {
                                             font-size: 11px;
                                             wrap: no-wrap;
                                         }
+                                    }
+
+                                    Text { text: Texts.remote-roots; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    Text { text: Texts.remote-roots-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        TextEdit {
+                                            text <=> root.remote-roots-text;
+                                            font-family: Theme.mono-font;
+                                            font-size: 11px;
+                                            height: 60px;
+                                            horizontal-stretch: 1;
+                                        }
+                                        RowButton { label: Texts.remote-save-roots; primary: false; clicked => { root.remote-save-roots(); } }
                                     }
 
                                     Text { text: Texts.remote-local-title; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }

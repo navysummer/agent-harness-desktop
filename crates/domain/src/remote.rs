@@ -112,6 +112,38 @@ pub struct RemoteReply {
     pub output: String,
 }
 
+/// Parses the "allowed roots" text: one directory per line, or separated by
+/// `;`. Empty entries are dropped and duplicates removed, so an empty result
+/// means "unrestricted".
+#[must_use]
+pub fn parse_roots(text: &str) -> Vec<std::path::PathBuf> {
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    for part in text.split([';', '\n', '\r']) {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let path = std::path::PathBuf::from(part);
+        if !roots.contains(&path) {
+            roots.push(path);
+        }
+    }
+    roots
+}
+
+/// Whether `candidate` (already canonicalized) lives inside `root` (also
+/// canonicalized). Pure prefix rule: `/a/bc` is **not** inside `/a/b`.
+#[must_use]
+pub fn path_within_root(root: &std::path::Path, candidate: &std::path::Path) -> bool {
+    candidate.starts_with(root)
+}
+
+/// Whether `candidate` is allowed by `roots`; an empty list allows anything.
+#[must_use]
+pub fn path_allowed(roots: &[std::path::PathBuf], candidate: &std::path::Path) -> bool {
+    roots.is_empty() || roots.iter().any(|root| path_within_root(root, candidate))
+}
+
 /// Host ids double as keyring references and file names.
 #[must_use]
 pub fn is_valid_host_id(id: &str) -> bool {
@@ -246,6 +278,42 @@ mod tests {
         assert!(is_valid_host_id(&host_id("../../etc", &[])));
         assert!(!is_valid_host_id("../x"));
         assert_eq!(RemoteHost::key_ref("build-box"), "ah/remote/build-box");
+    }
+
+    #[test]
+    fn roots_parse_lines_and_semicolons_and_dedupe() {
+        assert_eq!(parse_roots(""), Vec::<std::path::PathBuf>::new());
+        assert_eq!(
+            parse_roots(" /a ; /b\n/a\n\n"),
+            vec![
+                std::path::PathBuf::from("/a"),
+                std::path::PathBuf::from("/b")
+            ]
+        );
+        assert_eq!(
+            parse_roots("C:\\work"),
+            vec![std::path::PathBuf::from("C:\\work")]
+        );
+    }
+
+    #[test]
+    fn root_prefix_rule_is_path_aware() {
+        let root = std::path::Path::new("/a/b");
+        assert!(path_within_root(root, std::path::Path::new("/a/b")));
+        assert!(path_within_root(root, std::path::Path::new("/a/b/c.txt")));
+        // `/a/bc` is a sibling, not a child.
+        assert!(!path_within_root(root, std::path::Path::new("/a/bc")));
+        assert!(!path_within_root(root, std::path::Path::new("/a")));
+        // An empty allowlist means unrestricted.
+        assert!(path_allowed(&[], std::path::Path::new("/anything")));
+        assert!(path_allowed(
+            &[std::path::PathBuf::from("/a")],
+            std::path::Path::new("/a/x")
+        ));
+        assert!(!path_allowed(
+            &[std::path::PathBuf::from("/a")],
+            std::path::Path::new("/b/x")
+        ));
     }
 
     #[test]

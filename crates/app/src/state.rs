@@ -342,7 +342,11 @@ impl AppState {
             std::sync::Arc::clone(&self.kernel),
             std::sync::Arc::clone(&self.text_files),
         ));
-        let config = ah_remote_server::ServerConfig::new(token.clone()).with_bind(bind);
+        // The file routes are limited to the configured roots (设置 → 远程).
+        let roots = ah_domain::parse_roots(&self.settings.remote_roots());
+        let config = ah_remote_server::ServerConfig::new(token.clone())
+            .with_bind(bind)
+            .with_roots(roots);
         let handle = ah_remote_server::start(&config, host).map_err(|e| e.to_string())?;
         let url = handle.base_url();
         if let Ok(mut slot) = self.local_remote.lock() {

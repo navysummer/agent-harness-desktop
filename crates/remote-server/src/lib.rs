@@ -18,18 +18,21 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use ah_domain::{Error, KernelId, Result, is_valid_host_id};
 use ah_ports::RemoteKernelHost;
+use base64::Engine as _;
 
 /// Default port the remote service listens on.
 pub const DEFAULT_PORT: u16 = 7788;
 /// Largest accepted request body (a prompt with context fits easily).
 const MAX_BODY: usize = 4 * 1024 * 1024;
+/// Size cap for binary transfers (8 MiB before base64 expansion).
+const BLOB_LIMIT: u64 = 8 * 1024 * 1024;
 /// How long one remote prompt may run on the local kernel.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -42,6 +45,10 @@ pub struct ServerConfig {
     pub token: String,
     /// Version string reported by `/v1/health`.
     pub version: String,
+    /// Directories the file routes may touch (设置 → 远程 的「允许访问的目录」).
+    /// Empty = unrestricted; otherwise every path is canonicalized and must
+    /// live inside one of these roots.
+    pub roots: Vec<PathBuf>,
 }
 
 impl ServerConfig {
@@ -52,7 +59,16 @@ impl ServerConfig {
             bind: format!("0.0.0.0:{DEFAULT_PORT}"),
             token: token.into(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            roots: Vec::new(),
         }
+    }
+
+    /// Restricts the file routes to these directories (canonicalized at
+    /// start; a root that does not exist is an error, not a silent no-op).
+    #[must_use]
+    pub fn with_roots(mut self, roots: Vec<PathBuf>) -> Self {
+        self.roots = roots;
+        self
     }
 
     /// Overrides the bind address (tests bind an ephemeral port).
@@ -109,11 +125,31 @@ pub fn start(config: &ServerConfig, host: Arc<dyn RemoteKernelHost>) -> Result<R
         .set_nonblocking(true)
         .map_err(|e| Error::Storage(format!("set_nonblocking: {e}")))?;
     let shutdown = Arc::new(AtomicBool::new(false));
+    // Roots are canonicalized once: comparisons then never depend on
+    // symlinks or relative segments in the incoming request.
+    let mut roots = Vec::with_capacity(config.roots.len());
+    for root in &config.roots {
+        let canonical = std::fs::canonicalize(root).map_err(|e| {
+            Error::Storage(format!(
+                "allowed root {} is not usable: {e}",
+                root.display()
+            ))
+        })?;
+        roots.push(canonical);
+    }
+    if roots.is_empty() {
+        tracing::warn!(
+            "remote file routes are unrestricted; configure allowed roots to limit them"
+        );
+    } else {
+        tracing::info!(roots = roots.len(), "remote file routes are restricted");
+    }
     let state = Arc::new(ServerState {
         host,
         token: config.token.clone(),
         version: config.version.clone(),
         host_id: machine_id(),
+        roots,
     });
     let stop = Arc::clone(&shutdown);
     std::thread::Builder::new()
@@ -129,6 +165,8 @@ struct ServerState {
     token: String,
     version: String,
     host_id: String,
+    /// Canonicalized allowlist for the file routes (empty = unrestricted).
+    roots: Vec<PathBuf>,
 }
 
 fn accept_loop(listener: &TcpListener, state: &Arc<ServerState>, stop: &Arc<AtomicBool>) {
@@ -331,6 +369,20 @@ fn route(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
                 unauthorized()
             }
         }
+        ("GET", "/v1/blob") => {
+            if authorized(request, state) {
+                handle_read_blob(request, state)
+            } else {
+                unauthorized()
+            }
+        }
+        ("POST", "/v1/blob") => {
+            if authorized(request, state) {
+                handle_write_blob(request, state)
+            } else {
+                unauthorized()
+            }
+        }
         ("POST", "/v1/file") => {
             if authorized(request, state) {
                 handle_write_file(request, state)
@@ -455,12 +507,57 @@ fn handle_sessions(request: &Request, state: &ServerState) -> (u16, serde_json::
     }
 }
 
+/// Canonicalizes a request path and checks it against the allowlist.
+/// `must_exist` = false is used for writes: the parent directory must exist
+/// and be inside the roots, the file itself may be new.
+fn resolve_path(
+    raw: &str,
+    roots: &[PathBuf],
+    must_exist: bool,
+) -> std::result::Result<PathBuf, (u16, serde_json::Value)> {
+    let path = PathBuf::from(raw);
+    let canonical = if must_exist {
+        std::fs::canonicalize(&path).map_err(|e| {
+            (
+                400,
+                serde_json::json!({ "error": format!("invalid path: {e}") }),
+            )
+        })?
+    } else {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let Some(name) = path.file_name() else {
+            return Err((400, serde_json::json!({ "error": "invalid path" })));
+        };
+        let canonical_parent = std::fs::canonicalize(parent).map_err(|e| {
+            (
+                400,
+                serde_json::json!({ "error": format!("invalid path: {e}") }),
+            )
+        })?;
+        canonical_parent.join(name)
+    };
+    if !ah_domain::path_allowed(roots, &canonical) {
+        return Err((
+            403,
+            serde_json::json!({ "error": format!("path outside the allowed roots: {raw}") }),
+        ));
+    }
+    Ok(canonical)
+}
+
 /// `GET /v1/files?path=<dir>`: directory listing on this machine.
 fn handle_list_dir(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
     let Some(dir) = request.query("path").filter(|path| !path.is_empty()) else {
         return (400, serde_json::json!({ "error": "path is required" }));
     };
-    match state.host.list_dir(PathBuf::from(dir).as_path()) {
+    let resolved = match resolve_path(dir, &state.roots, true) {
+        Ok(path) => path,
+        Err(reply) => return reply,
+    };
+    match state.host.list_dir(&resolved) {
         Ok(entries) => {
             let list: Vec<serde_json::Value> = entries
                 .iter()
@@ -485,7 +582,11 @@ fn handle_read_file(request: &Request, state: &ServerState) -> (u16, serde_json:
     let Some(path) = request.query("path").filter(|path| !path.is_empty()) else {
         return (400, serde_json::json!({ "error": "path is required" }));
     };
-    match state.host.read_text(PathBuf::from(path).as_path()) {
+    let resolved = match resolve_path(path, &state.roots, true) {
+        Ok(path) => path,
+        Err(reply) => return reply,
+    };
+    match state.host.read_text(&resolved) {
         Ok(text) => (
             200,
             serde_json::json!({ "path": path, "text": text, "size": text.len() }),
@@ -510,8 +611,73 @@ fn handle_write_file(request: &Request, state: &ServerState) -> (u16, serde_json
     if path.is_empty() {
         return (400, serde_json::json!({ "error": "path is required" }));
     }
+    let resolved = match resolve_path(path, &state.roots, false) {
+        Ok(path) => path,
+        Err(reply) => return reply,
+    };
     tracing::info!(%path, bytes = text.len(), "remote file write");
-    match state.host.write_text(PathBuf::from(path).as_path(), text) {
+    match state.host.write_text(&resolved, text) {
+        Ok(size) => (200, serde_json::json!({ "ok": true, "size": size })),
+        Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// `GET /v1/blob?path=<file>`: download raw bytes (base64 in JSON).
+fn handle_read_blob(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let Some(path) = request.query("path").filter(|path| !path.is_empty()) else {
+        return (400, serde_json::json!({ "error": "path is required" }));
+    };
+    let resolved = match resolve_path(path, &state.roots, true) {
+        Ok(path) => path,
+        Err(reply) => return reply,
+    };
+    match state.host.read_bytes(&resolved, BLOB_LIMIT) {
+        Ok(bytes) => (
+            200,
+            serde_json::json!({
+                "path": path,
+                "size": bytes.len(),
+                "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            }),
+        ),
+        Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// `POST /v1/blob`: upload raw bytes (base64 in JSON, written atomically).
+fn handle_write_blob(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let Ok(body) = request.json() else {
+        return (400, serde_json::json!({ "error": "invalid JSON body" }));
+    };
+    let path = body
+        .get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .trim();
+    let Some(data) = body.get("data").and_then(|v| v.as_str()) else {
+        return (400, serde_json::json!({ "error": "data is required" }));
+    };
+    if path.is_empty() {
+        return (400, serde_json::json!({ "error": "path is required" }));
+    }
+    let resolved = match resolve_path(path, &state.roots, false) {
+        Ok(path) => path,
+        Err(reply) => return reply,
+    };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
+        return (
+            400,
+            serde_json::json!({ "error": "data is not valid base64" }),
+        );
+    };
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > BLOB_LIMIT {
+        return (
+            413,
+            serde_json::json!({ "error": format!("file exceeds the {BLOB_LIMIT} byte limit") }),
+        );
+    }
+    tracing::info!(%path, bytes = bytes.len(), "remote binary write");
+    match state.host.write_bytes(&resolved, &bytes) {
         Ok(size) => (200, serde_json::json!({ "ok": true, "size": size })),
         Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
     }
@@ -764,6 +930,40 @@ mod tests {
     #[test]
     fn machine_id_is_host_safe() {
         assert!(is_valid_host_id(&machine_id()));
+    }
+
+    #[test]
+    fn resolve_path_enforces_the_allowlist() {
+        let base = std::env::temp_dir().join(format!("ah-roots-{}", std::process::id()));
+        let inside = base.join("inside");
+        let outside = base.join("outside");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&inside).expect("inside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::fs::write(inside.join("a.txt"), "x").expect("file");
+        let root = std::fs::canonicalize(&inside).expect("canonical root");
+        let roots = vec![root.clone()];
+
+        // Inside the root: allowed (existing and new files).
+        assert!(resolve_path(root.join("a.txt").to_str().unwrap_or(""), &roots, true).is_ok());
+        assert!(resolve_path(root.join("new.txt").to_str().unwrap_or(""), &roots, false).is_ok());
+        // Outside the root: refused with 403.
+        let err = resolve_path(
+            std::fs::canonicalize(&outside)
+                .unwrap()
+                .to_str()
+                .unwrap_or(""),
+            &roots,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(err.0, 403);
+        // A ".." detour is canonicalized before the check.
+        let sneaky = format!("{}/../outside", root.display());
+        assert_eq!(resolve_path(&sneaky, &roots, true).unwrap_err().0, 403);
+        // An empty allowlist means unrestricted.
+        assert!(resolve_path(&sneaky, &[], true).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

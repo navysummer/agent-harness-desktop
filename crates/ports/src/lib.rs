@@ -25,7 +25,7 @@ pub mod update;
 pub use adapter::{KernelAdapter, SessionOptions};
 pub use backup::BackupStore;
 pub use checkpoints::CheckpointStore;
-pub use fs::{FileStore, MAX_TEXT_BYTES, read_error};
+pub use fs::{FileStore, MAX_BLOB_BYTES, MAX_TEXT_BYTES, read_error};
 pub use git::GitRunner;
 pub use market::MarketStore;
 pub use orchestration::OrchestrationStore;

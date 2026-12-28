@@ -132,7 +132,9 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
   提示词请求体带 `"stream": true` 时响应为 `application/x-ndjson`（逐行 `{"delta":…}`，
   末行 `{"done":true,…}` 或 `{"error":…}`），不带则仍是一次性 JSON；
   文件路由 `GET /v1/files?path=`、`GET /v1/file?path=`、`POST /v1/file`（全部要求 Bearer 令牌，
-  文本文件、大小上限 2 MiB、写入原子）；
+  文本文件、大小上限 2 MiB、写入原子）、`GET /v1/blob?path=`、`POST /v1/blob`（base64 二进制，
+  上限 8 MiB）；所有文件路径先 `canonicalize` 再按前缀判定是否落在白名单根目录内（越界 403，
+  白名单为空 = 不限制）；
 - **服务端**（新 crate `ah-remote-server`）：`std::net::TcpListener` + 手写 HTTP/1.1，
   连接一线程，零 C 依赖、零异步运行时；通过 `ah_ports::RemoteKernelHost` 端口调用内核，
   因此不反向依赖 `ah-services`；宿主实现 `ah_services::KernelHostBridge` 在应用层。
@@ -145,5 +147,8 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 把协议定得很小才能用标准库实现，从而不破坏 armv7/arm64 交叉编译；
 TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依赖（见 platform-support §3）。
 **文件访问的安全边界**：远程文件路由用与服务端相同的配对令牌鉴权，令牌持有者可以读写运行
-该服务的账号能访问的任意文本文件——因此只应与可信机器配对，不要把端口直接暴露到公网；
-不提供目录白名单/沙箱（需要时由部署层用只读挂载或受限账号隔离）。
+该服务的账号能访问的文件——因此只应与可信机器配对，不要把端口直接暴露到公网。
+目录白名单（`roots`）是第二道闸：`settings.toml` 的 `remote_roots` / `AH_REMOTE_ROOTS` 配置后，
+每个请求路径都会先规范化再按路径前缀校验（`/a/bc` 不算 `/a/b` 的子路径），越界返回 403；
+留空则仍是不限制（启动日志会提示）。白名单不限制内核会话（`/v1/prompt` 的 cwd 与内核自身权限），
+需要更强隔离时由部署层用受限账号或只读挂载。

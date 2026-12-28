@@ -6926,10 +6926,37 @@ fn wire_remote(app: &AppWindow, state: &Arc<AppState>) {
     refresh_local_remote(app, state);
     app.set_remote_cwd(state.project_dir().display().to_string().into());
     app.set_remote_file_dir(state.project_dir().display().to_string().into());
+    app.set_remote_roots_text(state.settings().remote_roots().into());
+    app.on_remote_save_roots({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let text = app.get_remote_roots_text().to_string();
+            let count = ah_domain::parse_roots(&text).len();
+            match state.settings().set_remote_roots(&text) {
+                Ok(()) => app.set_remote_status(
+                    state
+                        .text()
+                        .msg_remote_roots_saved
+                        .replace("{e}", &count.to_string())
+                        .into(),
+                ),
+                Err(e) => app.set_remote_status(
+                    state
+                        .text()
+                        .msg_remote_failed
+                        .replace("{e}", &e.to_string())
+                        .into(),
+                ),
+            }
+        }
+    });
     wire_remote_hosts(app, state);
     wire_remote_session_actions(app, state);
     wire_remote_local_service(app, state);
     wire_remote_files(app, state);
+    wire_remote_blobs(app, state);
 }
 
 /// Remote file browsing / read / write handlers (远端文件).
@@ -7016,6 +7043,105 @@ fn wire_remote_files(app: &AppWindow, state: &Arc<AppState>) {
             }
             app.set_remote_file_dir(parent.clone().into());
             browse_remote_dir(&app, &state, parent);
+        }
+    });
+}
+
+/// Binary transfer handlers (upload a local file to the remote, download a
+/// remote file to a local path). Both use base64 over the `/v1/blob` route.
+fn wire_remote_blobs(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_upload_file({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let host_id = state.remote_selected();
+            if host_id.is_empty() {
+                app.set_remote_status(state.text().remote_empty.into());
+                return;
+            }
+            let remote_dir = app.get_remote_file_dir().to_string();
+            let Some(local) = rfd::FileDialog::new().pick_file() else {
+                return;
+            };
+            let Some(name) = local.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+                return;
+            };
+            let remote_path = if remote_dir.trim().is_empty() {
+                name
+            } else {
+                format!("{}/{}", remote_dir.trim_end_matches('/'), name)
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = std::fs::read(&local)
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| {
+                        state
+                            .remote()
+                            .write_blob(&host_id, &remote_path, &bytes)
+                            .map_err(|e| e.to_string())
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    let message = match result {
+                        Ok(size) => texts.msg_remote_uploaded.replace("{e}", &human_size(size)),
+                        Err(e) => texts.remote_file_failed.replace("{e}", &e),
+                    };
+                    app.set_remote_status(message.into());
+                });
+            });
+        }
+    });
+
+    app.on_remote_download_file({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let host_id = state.remote_selected();
+            if host_id.is_empty() {
+                app.set_remote_status(state.text().remote_empty.into());
+                return;
+            }
+            let remote_path = app.get_remote_file_path().to_string();
+            if remote_path.trim().is_empty() {
+                return;
+            }
+            let name = std::path::Path::new(&remote_path)
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let Some(local) = rfd::FileDialog::new().set_file_name(&name).save_file() else {
+                return;
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state
+                    .remote()
+                    .read_blob(&host_id, remote_path.trim())
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| {
+                        let size = bytes.len();
+                        std::fs::write(&local, bytes)
+                            .map(|()| size)
+                            .map_err(|e| e.to_string())
+                    });
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    let message = match result {
+                        Ok(size) => texts.msg_remote_downloaded.replace(
+                            "{e}",
+                            &format!("{} ({})", local.display(), human_size(size as u64)),
+                        ),
+                        Err(e) => texts.remote_file_failed.replace("{e}", &e),
+                    };
+                    app.set_remote_status(message.into());
+                });
+            });
         }
     });
 }

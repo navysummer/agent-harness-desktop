@@ -12,6 +12,7 @@ ah-domain.workspace = true
 ah-ports.workspace = true
 keyring = { version = "3", features = ["sync-secret-service", "windows-native", "apple-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "json"] }
+base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

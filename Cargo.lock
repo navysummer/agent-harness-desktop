@@ -148,6 +148,7 @@ dependencies = [
  "ah-domain",
  "ah-ports",
  "ah-remote-server",
+ "base64 0.22.1",
  "keyring",
  "reqwest",
  "serde",
@@ -199,6 +200,7 @@ version = "0.1.0"
 dependencies = [
  "ah-domain",
  "ah-ports",
+ "base64 0.22.1",
  "serde",
  "serde_json",
  "tracing",

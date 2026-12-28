@@ -42,7 +42,7 @@ pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderBook, ProviderProfile};
 pub use remote::{
     RemoteEntry, RemoteHealth, RemoteHost, RemoteReply, RemoteSession, host_id, is_valid_host_id,
-    normalize_address, validate_token,
+    normalize_address, parse_roots, path_allowed, path_within_root, validate_token,
 };
 pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};
 pub use theme::{

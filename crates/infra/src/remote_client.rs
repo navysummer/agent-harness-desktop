@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ah_domain::{Error, RemoteEntry, RemoteHealth, RemoteReply, RemoteSession, Result};
 use ah_ports::RemoteClient;
+use base64::Engine as _;
 use tracing::instrument;
 
 pub struct HttpRemoteClient {
@@ -195,6 +196,39 @@ impl RemoteClient for HttpRemoteClient {
             .send()
             .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
         let value = Self::json(response, "write")?;
+        Ok(value
+            .get("size")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0))
+    }
+
+    #[instrument(skip(self, token), name = "remote.read_blob")]
+    fn read_blob(&self, address: &str, token: &str, path: &str) -> Result<Vec<u8>> {
+        let response = self
+            .client()?
+            .get(format!("{}/v1/blob", address.trim_end_matches('/')))
+            .query(&[("path", path)])
+            .bearer_auth(token)
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        let value = Self::json(response, "blob")?;
+        let data = string_field(&value, "data");
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| Error::Storage(format!("remote blob: invalid base64: {e}")))
+    }
+
+    #[instrument(skip(self, token, bytes), name = "remote.write_blob")]
+    fn write_blob(&self, address: &str, token: &str, path: &str, bytes: &[u8]) -> Result<u64> {
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let response = self
+            .client()?
+            .post(format!("{}/v1/blob", address.trim_end_matches('/')))
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "path": path, "data": data }))
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        let value = Self::json(response, "blob write")?;
         Ok(value
             .get("size")
             .and_then(serde_json::Value::as_u64)

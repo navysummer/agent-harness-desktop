@@ -16,6 +16,15 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Directories the local remote service may serve (设置 → 远程);
+    /// empty means unrestricted.
+    fn remote_roots(&self) -> String {
+        String::new()
+    }
+    fn set_remote_roots(&self, _roots: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Directory the app opened in its last run; empty means none.
     fn last_project(&self) -> String {
         String::new()

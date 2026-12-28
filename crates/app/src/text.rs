@@ -550,6 +550,14 @@ pub struct UiTexts {
     pub remote_file_loaded: &'static str,
     pub remote_file_failed: &'static str,
     pub remote_up: &'static str,
+    pub remote_roots: &'static str,
+    pub remote_roots_hint: &'static str,
+    pub remote_save_roots: &'static str,
+    pub remote_upload: &'static str,
+    pub remote_download: &'static str,
+    pub msg_remote_uploaded: &'static str,
+    pub msg_remote_downloaded: &'static str,
+    pub msg_remote_roots_saved: &'static str,
     pub msg_remote_paired: &'static str,
     pub msg_remote_pair_failed: &'static str,
     pub msg_remote_healthy: &'static str,
@@ -1101,6 +1109,14 @@ const ZH: UiTexts = UiTexts {
     remote_file_loaded: "已读取 {e}",
     remote_file_failed: "远端文件操作失败：{e}",
     remote_up: "上级",
+    remote_roots: "允许访问的目录",
+    remote_roots_hint: "每行一个目录（或分号分隔）；留空 = 不限制。本机服务启动后生效，修改后需重启服务。",
+    remote_save_roots: "保存目录限制",
+    remote_upload: "上传…",
+    remote_download: "下载…",
+    msg_remote_uploaded: "已上传 {e} 到远端",
+    msg_remote_downloaded: "已下载到 {e}",
+    msg_remote_roots_saved: "已保存目录限制（{e} 个目录）",
     msg_remote_paired: "已配对 {e}",
     msg_remote_pair_failed: "配对失败：{e}",
     msg_remote_healthy: "连接正常：{e}",
@@ -1652,6 +1668,14 @@ const EN: UiTexts = UiTexts {
     remote_file_loaded: "Loaded {e}",
     remote_file_failed: "Remote file operation failed: {e}",
     remote_up: "Up",
+    remote_roots: "Allowed directories",
+    remote_roots_hint: "One directory per line (or separated by `;`); empty = unrestricted. Applies when the local service starts; restart it after changing.",
+    remote_save_roots: "Save directory limits",
+    remote_upload: "Upload…",
+    remote_download: "Download…",
+    msg_remote_uploaded: "Uploaded {e} to the remote",
+    msg_remote_downloaded: "Downloaded to {e}",
+    msg_remote_roots_saved: "Saved directory limits ({e} directories)",
     msg_remote_paired: "Paired {e}",
     msg_remote_pair_failed: "Pairing failed: {e}",
     msg_remote_healthy: "Connection ok: {e}",
@@ -2013,6 +2037,11 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_remote_file_save(t.remote_file_save.into());
     global.set_remote_file_open(t.remote_file_open.into());
     global.set_remote_up(t.remote_up.into());
+    global.set_remote_roots(t.remote_roots.into());
+    global.set_remote_roots_hint(t.remote_roots_hint.into());
+    global.set_remote_save_roots(t.remote_save_roots.into());
+    global.set_remote_upload(t.remote_upload.into());
+    global.set_remote_download(t.remote_download.into());
 }
 
 fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {

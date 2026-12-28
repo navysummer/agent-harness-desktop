@@ -9,6 +9,7 @@ description = "Remote host service: a tiny HTTP/1.1 JSON server that exposes thi
 [dependencies]
 ah-domain.workspace = true
 ah-ports.workspace = true
+base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

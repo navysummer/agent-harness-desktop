@@ -70,6 +70,22 @@ pub trait RemoteClient: Send + Sync {
         ))
     }
 
+    /// Downloads a file's raw bytes (远端二进制文件).
+    fn read_blob(&self, address: &str, token: &str, path: &str) -> Result<Vec<u8>> {
+        let _ = (address, token, path);
+        Err(ah_domain::Error::Storage(
+            "remote binary downloads are not supported by this client".into(),
+        ))
+    }
+
+    /// Uploads raw bytes to the remote machine.
+    fn write_blob(&self, address: &str, token: &str, path: &str, bytes: &[u8]) -> Result<u64> {
+        let _ = (address, token, path, bytes);
+        Err(ah_domain::Error::Storage(
+            "remote binary uploads are not supported by this client".into(),
+        ))
+    }
+
     /// Sends one prompt and reports incremental text through `on_delta`
     /// (streaming). The returned reply carries the full output; the default
     /// implementation is the non-streaming call with a single delta, so
@@ -132,6 +148,22 @@ pub trait RemoteKernelHost: Send + Sync {
         let _ = (path, text);
         Err(ah_domain::Error::Storage(
             "file writes are not available on this host".into(),
+        ))
+    }
+
+    /// Reads raw bytes on this machine (remote download).
+    fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>> {
+        let _ = (path, limit);
+        Err(ah_domain::Error::Storage(
+            "raw byte reads are not available on this host".into(),
+        ))
+    }
+
+    /// Writes raw bytes on this machine (remote upload); returns the count.
+    fn write_bytes(&self, path: &Path, bytes: &[u8]) -> Result<u64> {
+        let _ = (path, bytes);
+        Err(ah_domain::Error::Storage(
+            "raw byte writes are not available on this host".into(),
         ))
     }
 

@@ -164,6 +164,22 @@ impl RemoteService {
         self.client.write_file(&host.address, &token, path, text)
     }
 
+    /// Downloads a file's raw bytes from the remote machine (binary files).
+    #[instrument(skip(self), name = "remote.read_blob")]
+    pub fn read_blob(&self, id: &str, path: &str) -> Result<Vec<u8>> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client.read_blob(&host.address, &token, path)
+    }
+
+    /// Uploads raw bytes to the remote machine; returns the byte count.
+    #[instrument(skip(self, bytes), name = "remote.write_blob")]
+    pub fn write_blob(&self, id: &str, path: &str, bytes: &[u8]) -> Result<u64> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client.write_blob(&host.address, &token, path, bytes)
+    }
+
     /// The stored pairing token of a host (keyring read).
     fn token(&self, host: &RemoteHost) -> Result<String> {
         self.secrets

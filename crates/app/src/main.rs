@@ -188,7 +188,12 @@ fn run_remote_service() {
         .unwrap_or_else(ah_remote_server::generate_token);
     let bind = std::env::var("AH_REMOTE_BIND")
         .unwrap_or_else(|_| format!("0.0.0.0:{}", ah_remote_server::DEFAULT_PORT));
-    let config = ah_remote_server::ServerConfig::new(token.clone()).with_bind(bind);
+    // File routes are limited to AH_REMOTE_ROOTS (one directory per line or
+    // separated by `;`); empty = unrestricted.
+    let roots = ah_domain::parse_roots(&std::env::var("AH_REMOTE_ROOTS").unwrap_or_default());
+    let config = ah_remote_server::ServerConfig::new(token.clone())
+        .with_bind(bind)
+        .with_roots(roots);
     match ah_remote_server::start(&config, host) {
         Ok(handle) => {
             // Printed on stdout so a user can copy address + token over to
