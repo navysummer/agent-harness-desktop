@@ -49,6 +49,20 @@
    `FindWindowW + SetWindowPos` 变体因本机无法编译校验暂未启用，Linux 保持普通层级。
 4. **armv7 Linux**：应用本体可构建运行；Node 系内核在该架构支持很弱（requirements §2.4）。
 
+## 3.1 验证状态（2026-12-28）
+
+| 平台 | 验证方式 | 状态 |
+|---|---|---|
+| macOS arm64 | 本机 `cargo build` / `cargo test` / `cargo clippy -D warnings` / GUI 冒烟 | ✅ 全绿；托盘、桌宠置顶、桌宠窗口均实机跑过 |
+| macOS x86_64 | CI `cargo check` | ✅ |
+| Linux x64 / arm64 / armv7 / x86 | CI `cargo check` | ✅（未在真机跑 GUI） |
+| Windows x64 / arm64 / x86 | CI `cargo check` | ✅（未在真机跑 GUI；托盘与置顶未实测） |
+
+> 本机尝试过交叉 `cargo check --target x86_64-pc-windows-msvc`：`ring`（rustls 依赖）的 build script
+> 需要 MSVC 工具链编译 C 代码，本机没有，因此**本地无法完成 Windows 侧编译校验**；
+> Windows 分支依赖 GitHub Actions 的 `cargo check` 矩阵兜底。新增平台相关代码时请保持
+> `cfg` 分支尽量小，并把可测逻辑抽成纯函数（参考 `platform::title_matches`）。
+
 ## 4. 新增功能的检查项
 
 - 是否引入了 C 依赖？（禁止：armv7/arm64 交叉编译会失败）

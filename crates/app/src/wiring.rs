@@ -1864,8 +1864,13 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
                 // The pet mirrors the agent: working while a turn is running.
-                let running = state.chat.lock().is_ok_and(|hub| hub.is_running());
-                crate::pet_window::set_state(if running {
+                let (running, thinking) = state
+                    .chat
+                    .lock()
+                    .map_or((false, false), |hub| (hub.is_running(), hub.is_thinking()));
+                crate::pet_window::set_state(if thinking {
+                    ah_domain::PetState::Thinking
+                } else if running {
                     ah_domain::PetState::Working
                 } else {
                     ah_domain::PetState::Idle

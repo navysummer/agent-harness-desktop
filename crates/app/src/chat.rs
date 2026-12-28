@@ -220,6 +220,10 @@ impl ChatViewModel {
             KernelEvent::TurnFinished => {
                 self.running = false;
                 self.turn_finished = true;
+                // The turn is over: no block may stay "open", otherwise the
+                // pet would keep showing "thinking" until the next prompt.
+                self.open_assistant = None;
+                self.open_thinking = None;
             }
             KernelEvent::Exited { code, .. } => {
                 self.running = false;
@@ -276,6 +280,13 @@ impl ChatViewModel {
     #[must_use]
     pub fn is_running(&self) -> bool {
         self.running
+    }
+
+    /// True while a thinking block is streaming (drives the pet's
+    /// "thinking" state).
+    #[must_use]
+    pub fn is_thinking(&self) -> bool {
+        self.open_thinking.is_some()
     }
 
     #[must_use]
@@ -503,6 +514,12 @@ impl ChatHub {
         self.vm.is_running() || self.controller.is_active()
     }
 
+    /// True while the model is streaming a thinking block.
+    #[must_use]
+    pub fn is_thinking(&self) -> bool {
+        self.vm.is_thinking()
+    }
+
     pub fn take_turn_outcome(&mut self) -> Option<(bool, Option<String>)> {
         self.vm.take_turn_outcome()
     }
@@ -643,6 +660,17 @@ mod tests {
             ]
         );
         assert!(vm.is_running());
+    }
+
+    #[test]
+    fn thinking_flag_tracks_the_open_thinking_block() {
+        let mut vm = ChatViewModel::new();
+        assert!(!vm.is_thinking());
+        vm.push_user("hi");
+        vm.apply(&ah_domain::KernelEvent::ThinkingDelta("hmm".into()));
+        assert!(vm.is_thinking(), "a streaming thinking block sets the flag");
+        vm.apply(&ah_domain::KernelEvent::TurnFinished);
+        assert!(!vm.is_thinking(), "turn end closes the block");
     }
 
     #[test]
