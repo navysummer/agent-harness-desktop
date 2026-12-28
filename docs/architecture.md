@@ -197,3 +197,17 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   录音中按 Esc 丢弃本次录音（不转写）。
 - 已知限制：macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
   Linux 需要 PulseAudio 或 pipewire-pulse。
+
+### ADR-0016 通用 CLI 内核的配置管理：只接格式已知的 MCP / 子智能体
+
+审计（2026-12-28）发现 `KernelAdapter` 的 30 个方法里 Pi 全部实现，13 个通用 CLI 适配器只覆盖共享核心
+（检测、会话、供应商环境变量、会话列表），MCP、子智能体、模型编辑、原生设置都落到 trait 默认值。
+按"不假装写入"的原则补上**格式已知**的部分（`ah_kernel_generic::config`）：
+
+- MCP：Claude Code（`~/.claude.json` 的 `mcpServers`，项目级 `.mcp.json`）、
+  Codex（`~/.codex/config.toml` 的 `mcp_servers`）、Gemini CLI（`~/.gemini/settings.json` 的 `mcpServers`）；
+  写入保留其他键、原子写 + `.bak`，TOML 侧省略 `null` 字段（TOML 不支持 null）。
+- 子智能体：Claude Code 的 `~/.claude/agents/*.md`（frontmatter + 正文，与 Pi 同格式）。
+- `capabilities_for` 同步（`supports_mcp` / `supports_agents`），其余能力仍为 Pi 专属：
+  模型目录与模型编辑需要内核自己的注册表，原生设置写入需要各家的 `settings.json` 键位。
+- 未接的内核继续走 trait 默认值，界面按能力表隐藏对应分区，不会静默写错文件。

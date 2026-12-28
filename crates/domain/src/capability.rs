@@ -139,18 +139,22 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
         other => (other, "", ""),
     };
 
-    // Only Pi exposes all four kernel-level capabilities today; the generic
-    // CLI adapters stream events but do not manage MCP/subagent config or
-    // list models without a live session.
+    // Pi exposes all four kernel-level capabilities. The generic CLI adapters
+    // stream events and manage their provider credentials via environment
+    // variables (no native config write); MCP and subagent definitions are
+    // supported for the kernels whose file formats are known (see
+    // `ah_kernel_generic::config`).
     let is_pi = id == "pi";
+    let supports_mcp = is_pi || matches!(id, "claude-code" | "codex" | "gemini-cli");
+    let supports_agents = is_pi || id == "claude-code";
     KernelCapabilities {
         id: id.to_owned(),
         display: display.to_owned(),
         official_market: official_market.to_owned(),
         docs: docs.to_owned(),
         market_folder: folder_for(id),
-        supports_mcp: is_pi,
-        supports_agents: is_pi,
+        supports_mcp,
+        supports_agents,
         supports_model_catalog: is_pi,
         supports_native_config: is_pi,
     }
@@ -173,16 +177,38 @@ mod tests {
 
     #[test]
     fn generic_kernels_are_limited_to_the_shared_core() {
-        let caps = capabilities_for("claude-code");
-        assert_eq!(caps.display, "Claude Code");
-        assert!(!caps.supports_mcp, "MCP config is Pi-only today");
-        assert!(!caps.supports_agents);
+        // Claude Code: MCP + subagent definitions are wired.
+        let claude = capabilities_for("claude-code");
+        assert_eq!(claude.display, "Claude Code");
+        assert!(claude.supports_mcp);
+        assert!(claude.supports_agents);
+        assert!(claude.supports_section("mcp"));
+        assert!(claude.supports_section("agents"));
         assert!(
-            caps.supports_section("themes"),
+            claude.supports_section("themes"),
             "app-level sections always apply"
         );
-        assert!(caps.supports_section("providers"));
-        assert!(!caps.supports_section("agents"));
+        assert!(claude.supports_section("providers"));
+        assert!(
+            !claude.supports_section("models"),
+            "model catalog is Pi-only"
+        );
+        assert!(!claude.supports_native_config, "providers travel via env");
+
+        // Codex / Gemini CLI: MCP only.
+        for id in ["codex", "gemini-cli"] {
+            let caps = capabilities_for(id);
+            assert!(
+                caps.supports_mcp,
+                "{id} keeps its MCP servers in a known file"
+            );
+            assert!(!caps.supports_agents, "{id} has no agent definitions");
+        }
+        // Other generic kernels keep the bare core.
+        let kimi = capabilities_for("kimi-code");
+        assert!(!kimi.supports_mcp);
+        assert!(!kimi.supports_agents);
+        assert!(!kimi.supports_model_catalog);
     }
 
     #[test]

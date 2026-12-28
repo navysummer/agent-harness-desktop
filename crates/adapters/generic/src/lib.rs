@@ -7,6 +7,8 @@
 //! run history work for every kernel; provider config management stays
 //! kernel-specific (only kernels with a known native config implement it).
 
+mod config;
+
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -266,6 +268,31 @@ impl GenericCliAdapter {
             .iter()
             .find_map(|exec| ah_infra::find_executable(exec))
     }
+
+    /// Directory holding this kernel's `*.md` subagent definitions, when the
+    /// kernel supports them.
+    fn agents_dir(&self) -> Option<PathBuf> {
+        let home = ah_infra::home_dir()?;
+        config::agents_dir(self.spec.id).map(|raw| expand_home(&home, raw))
+    }
+
+    /// File + format of this kernel's MCP configuration for one scope.
+    fn mcp_target(
+        &self,
+        project_dir: Option<&std::path::Path>,
+    ) -> Result<(PathBuf, config::McpConfig)> {
+        let config = config::mcp_config(self.spec.id).ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 暂不支持 MCP 配置管理", self.spec.display))
+        })?;
+        if let Some(dir) = project_dir
+            && let Some(file) = config::project_mcp_file(self.spec.id)
+        {
+            return Ok((dir.join(file), config));
+        }
+        let home = ah_infra::home_dir()
+            .ok_or_else(|| ah_domain::Error::Storage("找不到用户主目录".into()))?;
+        Ok((expand_home(&home, config.file), config))
+    }
 }
 
 impl KernelAdapter for GenericCliAdapter {
@@ -376,21 +403,73 @@ impl KernelAdapter for GenericCliAdapter {
     }
 
     fn agent_defs(&self) -> Result<Vec<AgentDef>> {
-        Ok(Vec::new())
+        Ok(self
+            .agents_dir()
+            .map_or_else(Vec::new, |dir| config::read_agent_defs(&dir)))
     }
 
-    fn save_agent_def(&self, _def: &AgentDef) -> Result<()> {
-        Err(ah_domain::Error::Storage(format!(
-            "{} 暂不支持子智能体定义管理",
-            self.spec.display
-        )))
+    fn save_agent_def(&self, def: &AgentDef) -> Result<()> {
+        let dir = self.agents_dir().ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 暂不支持子智能体定义管理", self.spec.display))
+        })?;
+        config::write_agent_def(&dir, def)
     }
 
-    fn remove_agent_def(&self, _name: &str) -> Result<()> {
-        Err(ah_domain::Error::Storage(format!(
-            "{} 暂不支持子智能体定义管理",
-            self.spec.display
-        )))
+    fn remove_agent_def(&self, name: &str) -> Result<()> {
+        let dir = self.agents_dir().ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 暂不支持子智能体定义管理", self.spec.display))
+        })?;
+        config::delete_agent_def(&dir, name)
+    }
+
+    fn supports_mcp(&self) -> bool {
+        config::mcp_config(self.spec.id).is_some()
+    }
+
+    fn mcp_servers(&self) -> Result<Vec<ah_domain::McpServer>> {
+        let (path, config) = self.mcp_target(None)?;
+        config::read_servers(&path, &config)
+    }
+
+    fn add_mcp_server(&self, server: &ah_domain::McpServer) -> Result<()> {
+        let (path, config) = self.mcp_target(None)?;
+        config::write_server(&path, &config, server)
+    }
+
+    fn remove_mcp_server(&self, name: &str) -> Result<()> {
+        let (path, config) = self.mcp_target(None)?;
+        config::remove_server(&path, &config, name)
+    }
+
+    fn mcp_servers_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+    ) -> Result<Vec<ah_domain::McpServer>> {
+        let (path, config) = self.mcp_target(project_dir)?;
+        config::read_servers(&path, &config)
+    }
+
+    fn add_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        server: &ah_domain::McpServer,
+    ) -> Result<()> {
+        let (path, config) = self.mcp_target(project_dir)?;
+        config::write_server(&path, &config, server)
+    }
+
+    fn remove_mcp_server_scoped(
+        &self,
+        project_dir: Option<&std::path::Path>,
+        name: &str,
+    ) -> Result<()> {
+        let (path, config) = self.mcp_target(project_dir)?;
+        config::remove_server(&path, &config, name)
+    }
+
+    fn mcp_config_path(&self, project_dir: Option<&std::path::Path>) -> Result<std::path::PathBuf> {
+        let (path, _) = self.mcp_target(project_dir)?;
+        Ok(path)
     }
 }
 

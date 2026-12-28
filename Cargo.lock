@@ -172,6 +172,8 @@ dependencies = [
  "ah-domain",
  "ah-infra",
  "ah-ports",
+ "serde_json",
+ "toml 0.8.2",
 ]
 
 [[package]]
