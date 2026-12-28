@@ -22,6 +22,9 @@ pub enum SessionFormat {
     /// Gemini CLI: `~/.gemini/tmp/<project id>/chats/session-*.jsonl`, a
     /// patch-based JSONL log (`id`/`$patch`/`$rewindTo` records).
     Gemini,
+    /// Kimi Code: `~/.kimi-code/sessions/<session>/wire.jsonl` plus
+    /// `state.json` (best effort: only the fields the CLI documents).
+    Kimi,
 }
 
 /// Session format of `id`, when the app knows how to read it.
@@ -32,6 +35,7 @@ pub fn session_format(id: &str) -> Option<SessionFormat> {
         "codex" => Some(SessionFormat::Codex),
         "stepcode" => Some(SessionFormat::StepCode),
         "gemini-cli" => Some(SessionFormat::Gemini),
+        "kimi-code" => Some(SessionFormat::Kimi),
         _ => None,
     }
 }
@@ -56,6 +60,9 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
     if format == SessionFormat::Gemini {
         return gemini_transcript(&text);
     }
+    if format == SessionFormat::Kimi {
+        return kimi_transcript(&text);
+    }
     let mut entries = Vec::new();
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
@@ -65,7 +72,7 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
             SessionFormat::ClaudeCode => claude_entries(&value, &mut entries),
             SessionFormat::Codex => codex_entries(&value, &mut entries),
             SessionFormat::StepCode => stepcode_entries(&value, &mut entries),
-            SessionFormat::Gemini => {}
+            SessionFormat::Gemini | SessionFormat::Kimi => {}
         }
     }
     entries
@@ -166,6 +173,17 @@ fn session_files(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<PathBuf>
             collect_jsonl(&chats, &mut files);
             files
         }
+        SessionFormat::Kimi => {
+            let root = home.join(".kimi-code").join("sessions");
+            let Ok(entries) = std::fs::read_dir(&root) else {
+                return Vec::new();
+            };
+            entries
+                .flatten()
+                .map(|entry| entry.path().join("wire.jsonl"))
+                .filter(|path| path.is_file())
+                .collect()
+        }
         SessionFormat::StepCode => {
             let root = home.join(".stepcode").join("sessions");
             let encoded = cwd
@@ -203,6 +221,9 @@ fn collect_jsonl(dir: &Path, out: &mut Vec<PathBuf>) {
 fn summarize(format: SessionFormat, path: &Path, cwd: &Path) -> Option<SessionSummary> {
     let text = std::fs::read_to_string(path).ok()?;
     let wanted = cwd.to_string_lossy();
+    if format == SessionFormat::Kimi {
+        return kimi_summary(path, &text, &wanted);
+    }
     let mut id = String::new();
     let mut started_at = String::new();
     let mut title = String::new();
@@ -282,6 +303,7 @@ fn is_user_message(format: SessionFormat, value: &Value) -> bool {
             value.get("type").and_then(Value::as_str) == Some("user")
                 && value.get("id").and_then(Value::as_str).is_some()
         }
+        SessionFormat::Kimi => value.get("type").and_then(Value::as_str) == Some("user_message"),
     }
 }
 
@@ -291,6 +313,7 @@ fn message_text(format: SessionFormat, value: &Value) -> String {
         SessionFormat::ClaudeCode | SessionFormat::StepCode => value.pointer("/message/content"),
         SessionFormat::Codex => value.pointer("/payload/content"),
         SessionFormat::Gemini => value.get("content"),
+        SessionFormat::Kimi => value.get("text").or_else(|| value.get("message")),
     };
     content.map_or_else(String::new, content_text)
 }
@@ -540,6 +563,87 @@ fn apply_gemini_update(messages: &mut [GeminiMessage], update: &Value) {
     }
 }
 
+/// Summary of one Kimi Code session: `state.json` next to `wire.jsonl`
+/// carries the cwd, the wire log the first user message.
+fn kimi_summary(path: &Path, text: &str, wanted: &str) -> Option<SessionSummary> {
+    let dir = path.parent()?;
+    let state = std::fs::read_to_string(dir.join("state.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+    let file_cwd = state
+        .as_ref()
+        .and_then(|state| state.get("cwd").or_else(|| state.get("workspaceRoot")))
+        .and_then(Value::as_str);
+    if let Some(file_cwd) = file_cwd
+        && file_cwd != wanted
+    {
+        return None;
+    }
+    let title = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|value| is_user_message(SessionFormat::Kimi, value))
+        .map_or_else(String::new, |value| {
+            truncate(&message_text(SessionFormat::Kimi, &value))
+        });
+    let started_at = state
+        .as_ref()
+        .and_then(|state| state.get("startedAt").or_else(|| state.get("createdAt")))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Some(SessionSummary {
+        id: dir
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+        file: path.to_path_buf(),
+        started_at,
+        title,
+    })
+}
+
+/// Replays one Kimi Code `wire.jsonl` into transcript entries (best effort:
+/// `user_message` records and completed `AssistantMessage` items).
+fn kimi_transcript(text: &str) -> Vec<TranscriptEntry> {
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match record.get("type").and_then(Value::as_str) {
+            Some("user_message") => {
+                let body = record
+                    .get("text")
+                    .or_else(|| record.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !body.trim().is_empty() {
+                    entries.push(TranscriptEntry {
+                        role: "user".into(),
+                        text: body.trim().to_owned(),
+                    });
+                }
+            }
+            Some("item_completed") => {
+                let Some(item) = record.get("item") else {
+                    continue;
+                };
+                if item.get("type").and_then(Value::as_str) == Some("AssistantMessage") {
+                    let body = content_text(item.get("content").unwrap_or(&Value::Null));
+                    if !body.trim().is_empty() {
+                        entries.push(TranscriptEntry {
+                            role: "assistant".into(),
+                            text: body.trim().to_owned(),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    entries
+}
+
 /// Shortens a title to `TITLE_MAX_CHARS`.
 fn truncate(text: &str) -> String {
     let first = text
@@ -733,8 +837,49 @@ mod tests {
     }
 
     #[test]
+    fn kimi_code_sessions_are_read_best_effort() {
+        let home = temp("kimi");
+        let cwd = Path::new("/work/project");
+        let dir = home.join(".kimi-code/sessions/k-1");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("state.json"),
+            r#"{"cwd":"/work/project","startedAt":"2026-12-28T10:00:00Z"}"#,
+        )
+        .expect("seed");
+        let lines = [
+            serde_json::json!({"type":"user_message","text":"看看仓库"}),
+            serde_json::json!({"type":"item_completed","item":{"type":"AssistantMessage","content":[{"type":"text","text":"看过了"}]}}),
+        ];
+        std::fs::write(
+            dir.join("wire.jsonl"),
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("write");
+
+        let sessions = list_sessions(SessionFormat::Kimi, &home, cwd);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "k-1");
+        assert_eq!(sessions[0].title, "看看仓库");
+        let entries = transcript(SessionFormat::Kimi, &dir.join("wire.jsonl"));
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant"]);
+        assert_eq!(entries[1].text, "看过了");
+        // Another cwd sees nothing (state.json cwd mismatch).
+        assert_eq!(
+            list_sessions(SessionFormat::Kimi, &home, Path::new("/other")).len(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn unknown_formats_are_not_read() {
-        assert!(session_format("kimi-code").is_none());
+        assert!(session_format("minimax-code").is_none());
         assert_eq!(
             session_format("claude-code"),
             Some(SessionFormat::ClaudeCode)
