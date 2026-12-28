@@ -9,6 +9,7 @@
 |---|---|---|---|
 | 窗口/渲染 | winit + FemtoVG | winit + FemtoVG | winit + FemtoVG |
 | 应用图标 | 安装器 + 快捷方式（`app.ico`） | `.app` 包（`AppIcon.icns`） | `.desktop` + hicolor PNG |
+| 发布包 | NSIS 安装包（x64 / arm64）+ 裸二进制 | `.app` zip + dmg（x64 / arm64） | deb + rpm（x64 / arm64 / armv7）+ AppImage（x64）+ 裸二进制 |
 | 托盘图标 | ✅ 通知区域（`tray-*.png` + 菜单/左键唤回） | ✅ 菜单栏（模板图 `tray-template-*`，随系统深浅色） | ❌ 需 GTK/libappindicator（见 §3） |
 | 密钥存储 | Credential Manager | Keychain | Secret Service |
 | 打开文件夹 | `explorer` | `open` | `xdg-open` |
