@@ -279,6 +279,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_backup(app, state);
     wire_developer(app, state);
     wire_manual_paths(app, state);
+    wire_export_session(app, state);
     wire_updates(app, state);
     wire_model_filter(app, state);
     wire_model_editor(app, state);
@@ -4197,6 +4198,59 @@ fn wire_updates(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+// ------------------------------------------------------- export session
+
+/// 导出当前会话为 Markdown（系统保存对话框）。
+fn wire_export_session(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_export_session({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let markdown = state
+                .chat
+                .lock()
+                .map_or_else(|_| String::new(), |hub| hub.export_markdown());
+            // Only the header means there is nothing worth exporting.
+            if markdown.lines().skip(1).all(|line| line.trim().is_empty()) {
+                app.set_session_status(state.text().msg_export_empty.into());
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("session.md")
+                    .add_filter("Markdown", &["md"])
+                    .save_file()
+                else {
+                    return;
+                };
+                let result = state.write_any_text(&path, &markdown);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => app.set_session_status(
+                            state
+                                .text()
+                                .msg_session_exported
+                                .replace("{e}", &path.display().to_string())
+                                .into(),
+                        ),
+                        Err(e) => app.set_session_status(
+                            state
+                                .text()
+                                .msg_session_export_failed
+                                .replace("{e}", &e)
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
 // ------------------------------------------------------- manual paths
 
 /// Parses the stored `kernel_paths` JSON map (kernel id -> executable path).
@@ -4592,6 +4646,7 @@ fn palette_commands(state: &AppState) -> Vec<(String, String, String, String)> {
         page("page:settings", t.nav_settings, "settings"),
         action("action:new-session", t.shortcut_new_session, "chat"),
         action("action:compact", t.btn_compact, "compact"),
+        action("action:export-session", t.btn_export_session, "export"),
         action("action:theme", t.nav_themes, "palette"),
         action("action:market", t.nav_market, "bag"),
         action("action:pet", t.nav_pet, "paw"),
@@ -4634,6 +4689,7 @@ fn run_palette_command(app: &AppWindow, id: &str) {
     match id {
         "action:new-session" => app.invoke_start_session(),
         "action:compact" => app.invoke_compact_context(),
+        "action:export-session" => app.invoke_export_session(),
         "action:theme" => {
             app.set_current_page("settings".into());
             app.set_settings_section("themes".into());

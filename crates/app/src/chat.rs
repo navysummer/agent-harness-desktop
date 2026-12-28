@@ -594,6 +594,52 @@ impl ChatHub {
     pub fn blocks(&self) -> &[ChatBlockData] {
         self.vm.blocks()
     }
+
+    /// Renders the current transcript as Markdown (会话导出).
+    #[must_use]
+    pub fn export_markdown(&self) -> String {
+        render_markdown(self.vm.blocks())
+    }
+}
+
+/// Renders transcript blocks as Markdown (会话导出).
+#[must_use]
+pub fn render_markdown(blocks: &[ChatBlockData]) -> String {
+    let mut out = String::from("# Agent Harness 会话\n\n");
+    for block in blocks {
+        let text = block.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match block.kind {
+            BlockKind::User => {
+                out.push_str("## 用户\n\n");
+                out.push_str(text);
+                out.push_str("\n\n");
+            }
+            BlockKind::Assistant => {
+                out.push_str("## 助手\n\n");
+                out.push_str(text);
+                out.push_str("\n\n");
+            }
+            BlockKind::Thinking => {
+                out.push_str("<details><summary>思考</summary>\n\n");
+                out.push_str(text);
+                out.push_str("\n\n</details>\n\n");
+            }
+            BlockKind::Tool => {
+                out.push_str("### 工具\n\n```text\n");
+                out.push_str(text);
+                out.push_str("\n```\n\n");
+            }
+            BlockKind::Error => {
+                out.push_str("> 错误：");
+                out.push_str(&text.replace('\n', "\n> "));
+                out.push_str("\n\n");
+            }
+        }
+    }
+    out
 }
 
 /// Control side wrapper keeping the port type out of the rest of the app.
@@ -718,6 +764,22 @@ mod tests {
             ]
         );
         assert!(vm.is_running());
+    }
+
+    #[test]
+    fn export_markdown_renders_every_block_kind() {
+        let mut vm = ChatViewModel::new();
+        vm.push_user("你好");
+        vm.apply(&KernelEvent::ThinkingDelta("想一想".into()));
+        vm.apply(&KernelEvent::TextDelta("答案".into()));
+        vm.apply(&KernelEvent::Error {
+            message: "boom".into(),
+        });
+        let md = render_markdown(vm.blocks());
+        assert!(md.contains("## 用户\n\n你好"), "{md}");
+        assert!(md.contains("<details><summary>思考</summary>\n\n想一想"));
+        assert!(md.contains("## 助手\n\n答案"));
+        assert!(md.contains("> 错误：boom"));
     }
 
     #[test]

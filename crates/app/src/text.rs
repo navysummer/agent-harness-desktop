@@ -210,6 +210,10 @@ pub struct UiTexts {
     pub manual_paths_hint: &'static str,
     pub btn_clear: &'static str,
     pub btn_compact: &'static str,
+    pub btn_export_session: &'static str,
+    pub msg_session_exported: &'static str,
+    pub msg_session_export_failed: &'static str,
+    pub msg_export_empty: &'static str,
     pub label_sound: &'static str,
     pub label_branch: &'static str,
     pub ph_branch_name: &'static str,
@@ -675,6 +679,10 @@ const ZH: UiTexts = UiTexts {
     manual_paths_hint: "保存后会重新探测该内核，并用于之后启动的会话。",
     btn_clear: "清除",
     btn_compact: "压缩上下文",
+    btn_export_session: "导出会话",
+    msg_session_exported: "已导出到 {e}",
+    msg_session_export_failed: "导出失败：{e}",
+    msg_export_empty: "当前会话为空，无法导出",
     label_sound: "完成提示音",
     label_branch: "当前分支",
     ph_branch_name: "新分支名，如 feat/xxx",
@@ -1140,6 +1148,10 @@ const EN: UiTexts = UiTexts {
     manual_paths_hint: "Saving re-probes that kernel and applies to sessions started afterwards.",
     btn_clear: "Clear",
     btn_compact: "Compact context",
+    btn_export_session: "Export session",
+    msg_session_exported: "Exported to {e}",
+    msg_session_export_failed: "Export failed: {e}",
+    msg_export_empty: "The session is empty; nothing to export",
     label_sound: "Completion sound",
     label_branch: "Branch",
     ph_branch_name: "New branch name, e.g. feat/xxx",
@@ -1670,6 +1682,7 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_manual_paths_hint(t.manual_paths_hint.into());
     global.set_btn_clear(t.btn_clear.into());
     global.set_btn_compact(t.btn_compact.into());
+    global.set_btn_export_session(t.btn_export_session.into());
     global.set_label_sound(t.label_sound.into());
     global.set_label_branch(t.label_branch.into());
     global.set_ph_branch_name(t.ph_branch_name.into());
