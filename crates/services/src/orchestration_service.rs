@@ -14,10 +14,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ah_domain::{
-    Error, KernelEvent, KernelId, OrchestrationPlan, OrchestrationTask, PlanStatus, Result,
-    TaskRun, TaskStatus, plan_status, task_branch, task_prompt_with_upstream, validate_plan,
+    Error, KernelEvent, KernelId, MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask,
+    PlanStatus, Result, TaskRun, TaskStatus, merge_message, plan_status, task_branch,
+    task_prompt_with_upstream, validate_plan,
 };
 use ah_ports::OrchestrationStore;
+use tracing::instrument;
 
 use crate::git_service::GitService;
 use crate::kernel_service::KernelService;
@@ -167,6 +169,61 @@ impl OrchestrationService {
         {
             run.cancel();
         }
+    }
+
+    /// Merges one worktree-isolated task's branch back into the plan's
+    /// checked-out branch. Unknown plan/task, a non-isolated task or a
+    /// non-repository cwd are errors; a conflict is reported as
+    /// [`MergeStatus::Conflict`] with the repository restored.
+    #[instrument(skip(self), name = "orchestration.merge_task")]
+    pub fn merge_task(&self, plan_id: &str, task_id: &str) -> Result<MergeOutcome> {
+        let plan = self
+            .plans()
+            .into_iter()
+            .find(|plan| plan.id == plan_id)
+            .ok_or_else(|| Error::Storage(format!("未知的编排计划：{plan_id}")))?;
+        let task = plan
+            .tasks
+            .iter()
+            .find(|task| task.id == task_id)
+            .ok_or_else(|| Error::Storage(format!("未知的任务：{task_id}")))?;
+        if !task.isolate {
+            return Err(Error::Storage(format!(
+                "任务 `{task_id}` 没有启用 worktree 隔离，无需合并"
+            )));
+        }
+        if !self.git.is_repo(&plan.cwd) {
+            return Err(Error::Storage(format!(
+                "{} 不是 git 仓库",
+                plan.cwd.display()
+            )));
+        }
+        let branch = task_branch(&plan.id, &task.id);
+        let outcome =
+            self.git
+                .merge_branch(&plan.cwd, &branch, &merge_message(&plan.id, &task.id))?;
+        tracing::info!(plan = %plan_id, task = %task_id, status = outcome.status.label(), "task branch merged");
+        Ok(outcome)
+    }
+
+    /// Merges every worktree-isolated task of `plan` back into the plan's
+    /// checked-out branch, in plan order. Stops at the first conflict (the
+    /// conflicting outcome is the last element of the returned list).
+    #[instrument(skip(self), name = "orchestration.merge_plan")]
+    pub fn merge_plan(&self, plan_id: &str) -> Result<Vec<MergeOutcome>> {
+        let Some(plan) = self.plans().into_iter().find(|plan| plan.id == plan_id) else {
+            return Err(Error::Storage(format!("未知的编排计划：{plan_id}")));
+        };
+        let mut outcomes = Vec::new();
+        for task in plan.tasks.iter().filter(|task| task.isolate) {
+            let outcome = self.merge_task(&plan.id, &task.id)?;
+            let conflicted = outcome.status == MergeStatus::Conflict;
+            outcomes.push(outcome);
+            if conflicted {
+                break;
+            }
+        }
+        Ok(outcomes)
     }
 
     /// Starts every task of `plan` in parallel, one thread per task.
@@ -611,11 +668,24 @@ mod tests {
     }
 
     /// Git runner that records worktree calls instead of touching a repo.
-    #[derive(Default)]
     struct FakeGit {
         added: Mutex<Vec<(PathBuf, String)>>,
         removed: Mutex<Vec<PathBuf>>,
+        merged: Mutex<Vec<String>>,
+        merge_status: MergeStatus,
         repo: bool,
+    }
+
+    impl Default for FakeGit {
+        fn default() -> Self {
+            Self {
+                added: Mutex::new(Vec::new()),
+                removed: Mutex::new(Vec::new()),
+                merged: Mutex::new(Vec::new()),
+                merge_status: MergeStatus::Merged,
+                repo: false,
+            }
+        }
     }
 
     impl GitRunner for FakeGit {
@@ -650,6 +720,20 @@ mod tests {
                 .expect("removed")
                 .push(path.to_path_buf());
             Ok(())
+        }
+
+        fn merge_branch(&self, _repo: &Path, branch: &str, _message: &str) -> Result<MergeOutcome> {
+            self.merged.lock().expect("merged").push(branch.to_owned());
+            Ok(MergeOutcome {
+                branch: branch.to_owned(),
+                status: self.merge_status,
+                files: if self.merge_status == MergeStatus::Conflict {
+                    vec!["src/main.rs".into()]
+                } else {
+                    Vec::new()
+                },
+                detail: String::new(),
+            })
         }
     }
 
@@ -880,6 +964,62 @@ mod tests {
         assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
         assert_eq!(snapshot.tasks[0].output, "");
         assert!(snapshot.tasks[0].error.contains("上游任务"));
+    }
+
+    #[test]
+    fn isolated_task_branch_merges_back_and_conflicts_are_reported() {
+        let git = Arc::new(FakeGit {
+            repo: true,
+            ..FakeGit::default()
+        });
+        let recorder = Arc::clone(&git);
+        let service = service(git);
+        service
+            .save_plan(plan(vec![
+                task("a", "echo-a", true),
+                task("b", "echo-b", false),
+            ]))
+            .expect("save");
+
+        let outcome = service.merge_task("demo", "a").expect("merge");
+        assert_eq!(outcome.status, MergeStatus::Merged);
+        assert_eq!(outcome.branch, "ah/demo/a");
+        assert_eq!(
+            recorder.merged.lock().expect("merged").clone(),
+            vec!["ah/demo/a"]
+        );
+
+        // A task without isolation has no branch to merge.
+        assert!(service.merge_task("demo", "b").is_err());
+        // Unknown plan / task.
+        assert!(service.merge_task("nope", "a").is_err());
+        assert!(service.merge_task("demo", "zzz").is_err());
+
+        // Conflicts are reported with the files git named, and merge_plan
+        // stops at the conflict instead of continuing.
+        let conflicted = service_with_conflict();
+        let outcome = conflicted.merge_task("demo", "a").expect("merge");
+        assert_eq!(outcome.status, MergeStatus::Conflict);
+        assert_eq!(outcome.files, vec!["src/main.rs".to_owned()]);
+        let outcomes = conflicted.merge_plan("demo").expect("merge plan");
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].status, MergeStatus::Conflict);
+    }
+
+    fn service_with_conflict() -> OrchestrationService {
+        let git = Arc::new(FakeGit {
+            repo: true,
+            merge_status: MergeStatus::Conflict,
+            ..FakeGit::default()
+        });
+        let service = service(git);
+        service
+            .save_plan(plan(vec![
+                task("a", "echo-a", true),
+                task("c", "echo-b", true),
+            ]))
+            .expect("save");
+        service
     }
 
     #[test]

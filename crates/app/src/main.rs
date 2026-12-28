@@ -178,7 +178,10 @@ fn run_remote_service() {
         .expect("tokio runtime");
     let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
     let kernel = kernel_stack(&runtime, secrets);
-    let host = Arc::new(ah_services::KernelHostBridge::new(kernel));
+    let host = Arc::new(ah_services::KernelHostBridge::new(
+        kernel,
+        Arc::new(LocalFileStore::new()),
+    ));
     let token = std::env::var("AH_REMOTE_TOKEN")
         .ok()
         .filter(|token| !token.trim().is_empty())

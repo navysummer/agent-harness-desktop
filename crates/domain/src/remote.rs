@@ -94,6 +94,17 @@ pub struct RemoteSession {
     pub started_at: String,
 }
 
+/// One entry of a remote directory listing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RemoteEntry {
+    pub name: String,
+    /// Absolute path on the remote machine.
+    pub path: String,
+    pub is_dir: bool,
+    /// File size in bytes (0 for directories).
+    pub size: u64,
+}
+
 /// Outcome of a prompt sent to a remote kernel.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RemoteReply {

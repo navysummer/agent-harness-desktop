@@ -30,9 +30,9 @@ pub use kernel::{
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};
 pub use orchestration::{
-    OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun, TaskStatus, dependency_order,
-    is_valid_plan_id, is_valid_task_id, plan_status, slug_id, task_branch,
-    task_prompt_with_upstream, validate_plan,
+    MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun,
+    TaskStatus, classify_merge, dependency_order, is_valid_plan_id, is_valid_task_id,
+    merge_message, plan_status, slug_id, task_branch, task_prompt_with_upstream, validate_plan,
 };
 pub use pet::{
     PetFrames, PetManifest, PetPack, PetState, PetWindow, is_valid_pet_id, png_size,
@@ -41,7 +41,7 @@ pub use pet::{
 pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderBook, ProviderProfile};
 pub use remote::{
-    RemoteHealth, RemoteHost, RemoteReply, RemoteSession, host_id, is_valid_host_id,
+    RemoteEntry, RemoteHealth, RemoteHost, RemoteReply, RemoteSession, host_id, is_valid_host_id,
     normalize_address, validate_token,
 };
 pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};

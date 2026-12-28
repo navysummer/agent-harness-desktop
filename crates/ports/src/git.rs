@@ -54,6 +54,20 @@ pub trait GitRunner: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Merges `branch` into the checked-out branch of `repo` (a merge commit
+    /// is created even when a fast-forward would do, so the merge is
+    /// recorded). Conflicts are reported as [`ah_domain::MergeStatus::Conflict`]
+    /// with the repository restored to its pre-merge state.
+    fn merge_branch(
+        &self,
+        repo: &Path,
+        branch: &str,
+        message: &str,
+    ) -> Result<ah_domain::MergeOutcome> {
+        let _ = (repo, branch, message);
+        Err(ah_domain::Error::Storage("branch merge unsupported".into()))
+    }
+
     #[must_use]
     fn is_repo(&self, repo: &Path) -> bool;
 }

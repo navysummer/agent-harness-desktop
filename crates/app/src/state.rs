@@ -131,6 +131,9 @@ pub struct AppState {
     remote_selected: std::sync::RwLock<String>,
     /// Incremental text of the remote prompt currently streaming.
     remote_stream: std::sync::Mutex<RemoteStream>,
+    /// Last remote directory listing (远端文件), kept so a row click knows
+    /// whether the entry is a directory without another round trip.
+    remote_entries: std::sync::Mutex<Vec<ah_domain::RemoteEntry>>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -203,6 +206,7 @@ impl AppState {
             orch_selected: std::sync::RwLock::new(String::new()),
             remote_selected: std::sync::RwLock::new(String::new()),
             remote_stream: std::sync::Mutex::new(RemoteStream::default()),
+            remote_entries: std::sync::Mutex::new(Vec::new()),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
     }
@@ -334,9 +338,10 @@ impl AppState {
         let token = token
             .filter(|token| !token.trim().is_empty())
             .unwrap_or_else(ah_remote_server::generate_token);
-        let host = std::sync::Arc::new(ah_services::KernelHostBridge::new(std::sync::Arc::clone(
-            &self.kernel,
-        )));
+        let host = std::sync::Arc::new(ah_services::KernelHostBridge::new(
+            std::sync::Arc::clone(&self.kernel),
+            std::sync::Arc::clone(&self.text_files),
+        ));
         let config = ah_remote_server::ServerConfig::new(token.clone()).with_bind(bind);
         let handle = ah_remote_server::start(&config, host).map_err(|e| e.to_string())?;
         let url = handle.base_url();
@@ -897,6 +902,24 @@ impl AppState {
             |_| (String::new(), 0),
             |stream| (stream.text.clone(), stream.version),
         )
+    }
+
+    /// Replaces the cached remote directory listing.
+    pub fn set_remote_entries(&self, entries: Vec<ah_domain::RemoteEntry>) {
+        if let Ok(mut slot) = self.remote_entries.lock() {
+            *slot = entries;
+        }
+    }
+
+    /// Looks up one entry of the last remote listing.
+    #[must_use]
+    pub fn remote_entry(&self, path: &str) -> Option<ah_domain::RemoteEntry> {
+        self.remote_entries
+            .lock()
+            .ok()?
+            .iter()
+            .find(|entry| entry.path == path)
+            .cloned()
     }
 
     /// Id of the remote host selected in 设置 → 远程 (empty = none).

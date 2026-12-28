@@ -298,6 +298,79 @@ pub fn task_branch(plan_id: &str, task_id: &str) -> String {
     format!("ah/{plan_id}/{task_id}")
 }
 
+/// Outcome of merging one task branch back into the checked-out branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeStatus {
+    /// The branch was merged (a merge commit or a fast-forward).
+    Merged,
+    /// The branch had nothing the target branch lacked.
+    UpToDate,
+    /// The merge stopped on conflicts; the repository was restored.
+    Conflict,
+}
+
+impl MergeStatus {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Merged => "merged",
+            Self::UpToDate => "up-to-date",
+            Self::Conflict => "conflict",
+        }
+    }
+}
+
+/// Result of [`merge_task_branch`]: what happened to one task's branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeOutcome {
+    pub branch: String,
+    pub status: MergeStatus,
+    /// Paths git reported as conflicted (only for [`MergeStatus::Conflict`]).
+    pub files: Vec<String>,
+    /// Human-readable detail from git (empty for a clean merge).
+    pub detail: String,
+}
+
+/// Commit message used when a task branch is merged back.
+#[must_use]
+pub fn merge_message(plan_id: &str, task_id: &str) -> String {
+    format!("orchestrate({plan_id}): merge task {task_id}")
+}
+
+/// Interprets a finished merge: `output` is git's combined stdout+stderr,
+/// `status_ok` is whether the command succeeded, `conflicted` the paths git
+/// left unmerged. Pure so it can be unit-tested.
+#[must_use]
+pub fn classify_merge(
+    branch: &str,
+    status_ok: bool,
+    output: &str,
+    conflicted: Vec<String>,
+) -> MergeOutcome {
+    let detail = output.trim().to_owned();
+    if status_ok {
+        // git prints "Already up to date." when the target already contains
+        // everything the branch has.
+        let up_to_date = detail.to_ascii_lowercase().contains("already up to date");
+        return MergeOutcome {
+            branch: branch.to_owned(),
+            status: if up_to_date {
+                MergeStatus::UpToDate
+            } else {
+                MergeStatus::Merged
+            },
+            files: Vec::new(),
+            detail: String::new(),
+        };
+    }
+    MergeOutcome {
+        branch: branch.to_owned(),
+        status: MergeStatus::Conflict,
+        files: conflicted,
+        detail,
+    }
+}
+
 /// Validates a whole plan before it is stored or run.
 pub fn validate_plan(plan: &OrchestrationPlan) -> Result<(), String> {
     if !is_valid_plan_id(&plan.id) {
@@ -430,6 +503,33 @@ mod tests {
         assert!(prompt.contains("## task a"));
         assert!(prompt.contains("done A"));
         assert!(prompt.ends_with("继续"));
+    }
+
+    #[test]
+    fn merge_outcomes_are_classified() {
+        let clean = classify_merge(
+            "ah/demo/a",
+            true,
+            "Merge made by the 'ort' strategy.",
+            vec![],
+        );
+        assert_eq!(clean.status, MergeStatus::Merged);
+        assert_eq!(clean.files.len(), 0);
+        let up_to_date = classify_merge("ah/demo/a", true, "Already up to date.\n", vec![]);
+        assert_eq!(up_to_date.status, MergeStatus::UpToDate);
+        let conflict = classify_merge(
+            "ah/demo/b",
+            false,
+            "CONFLICT (content): Merge conflict in src/main.rs",
+            vec!["src/main.rs".into()],
+        );
+        assert_eq!(conflict.status, MergeStatus::Conflict);
+        assert_eq!(conflict.files, vec!["src/main.rs".to_owned()]);
+        assert!(conflict.detail.contains("CONFLICT"));
+        assert_eq!(
+            merge_message("demo", "a"),
+            "orchestrate(demo): merge task a"
+        );
     }
 
     #[test]

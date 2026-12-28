@@ -112,7 +112,11 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 - 计划持久化为 `orchestrations.toml`（ADR-0006）；运行结果不进磁盘，由服务层快照供 UI 轮询；
 - 任务可声明上游任务（`depends_on`）：未知 id / 自依赖 / 环在 `validate_plan` 就被拒绝
   （Kahn 拓扑校验），下游等上游全部成功后才启动（条件变量唤醒），并把上游输出注入提示词；
-  上游失败则下游直接标记失败、不执行。任务间并行度不受影响。
+  上游失败则下游直接标记失败、不执行。任务间并行度不受影响；
+- 合并回主干：`git merge --no-ff -m "orchestrate(<plan>): merge task <id>"`（ADR-0004 的 git CLI），
+  冲突时用 `diff --diff-filter=U` 列出文件并 `merge --abort` 还原仓库，结果分类为
+  `Merged / UpToDate / Conflict`（纯函数 `classify_merge`）。不做自动解决冲突，
+  也不做跨任务合并顺序优化（按计划顺序依次合并，遇冲突即停）。
 
 理由：编排的本质是"把多个会话并行拉起来并收集结果"，这层逻辑本来就在应用层；
 把它做在应用层而不是等内核提供编排协议，既不阻塞也不假装。
@@ -127,6 +131,8 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
   `GET /v1/health`、`GET /v1/sessions?kernel=&cwd=`、`POST /v1/prompt`（Bearer 令牌）；
   提示词请求体带 `"stream": true` 时响应为 `application/x-ndjson`（逐行 `{"delta":…}`，
   末行 `{"done":true,…}` 或 `{"error":…}`），不带则仍是一次性 JSON；
+  文件路由 `GET /v1/files?path=`、`GET /v1/file?path=`、`POST /v1/file`（全部要求 Bearer 令牌，
+  文本文件、大小上限 2 MiB、写入原子）；
 - **服务端**（新 crate `ah-remote-server`）：`std::net::TcpListener` + 手写 HTTP/1.1，
   连接一线程，零 C 依赖、零异步运行时；通过 `ah_ports::RemoteKernelHost` 端口调用内核，
   因此不反向依赖 `ah-services`；宿主实现 `ah_services::KernelHostBridge` 在应用层。
@@ -138,3 +144,6 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 理由：远程主机是"多机协作"的最小闭环（配对 + 健康 + 会话 + 提示词），
 把协议定得很小才能用标准库实现，从而不破坏 armv7/arm64 交叉编译；
 TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依赖（见 platform-support §3）。
+**文件访问的安全边界**：远程文件路由用与服务端相同的配对令牌鉴权，令牌持有者可以读写运行
+该服务的账号能访问的任意文本文件——因此只应与可信机器配对，不要把端口直接暴露到公网；
+不提供目录白名单/沙箱（需要时由部署层用只读挂载或受限账号隔离）。

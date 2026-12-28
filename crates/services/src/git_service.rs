@@ -42,6 +42,17 @@ impl GitService {
         self.runner.worktree_list(repo)
     }
 
+    /// Merges `branch` into the checked-out branch (conflicts are reported,
+    /// the repository is restored).
+    pub fn merge_branch(
+        &self,
+        repo: &Path,
+        branch: &str,
+        message: &str,
+    ) -> Result<ah_domain::MergeOutcome> {
+        self.runner.merge_branch(repo, branch, message)
+    }
+
     #[must_use]
     pub fn is_repo(&self, repo: &Path) -> bool {
         self.runner.is_repo(repo)

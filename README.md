@@ -41,6 +41,8 @@ crates/
 
 ## 状态
 
+- **编排分支合并**：`GitRunner::merge_branch`（`git merge --no-ff`）把任务分支合回当前分支；冲突时列出未合并路径并 `merge --abort` 还原仓库（`MergeStatus::{Merged,UpToDate,Conflict}`，纯函数 `classify_merge` 带单测）；服务层 `merge_task` / `merge_plan`（遇冲突即停），界面结果区新增「合并分支 / 合并全部」。带真实 git 集成测试（worktree 建分支 → 提交 → 合并 → 再合并为 UpToDate → 冲突还原）。
+- **远端文件**：协议新增 `GET /v1/files?path=`、`GET /v1/file?path=`、`POST /v1/file`（均需 Bearer 令牌）；服务端经 `RemoteKernelHost` 文件端口实现（宿主注入 `FileStore`，写入原子），客户端 `list_dir`/`read_file`/`write_file`；设置 → 远程 新增「远端文件」区：目录浏览（点目录进入 / 点文件打开）、路径直接打开、编辑后保存到远端。带真实客户端↔服务端回环测试与真机验证（列目录带大小、读文件、写文件、无令牌 401）。
 - **编排 DAG（任务依赖）**：任务可声明上游任务（`depends_on`，界面「依赖」输入框填上游任务 id，草稿行会显示 id）。领域层用 Kahn 拓扑校验未知依赖 / 自依赖 / 环（带单测），`task_prompt_with_upstream` 把上游输出注入下游提示词；服务层下游任务在上游全部成功后才启动（条件变量唤醒，取消可感知），上游失败则下游直接标记失败且不执行。
 - **远程流式输出**：`POST /v1/prompt` 支持 `"stream": true`，服务端返回 `application/x-ndjson`（`{"delta":…}` 增量 + 末尾 `{"done":true,"session_id","output"}` 或 `{"error":…}`）；客户端 `prompt_stream` 逐行读取并回调，`KernelService::run_prompt_streaming` 把内核 `TextDelta` 实时吐出（`run_prompt_once` 复用同一实现）。设置 → 远程 的「发送」改为流式，增量文本进状态缓冲、由 60ms UI 轮询按版本号同步到回复区。带真实客户端↔服务端流式回环测试；真机验证：`--remote-serve` 下 curl 流式请求收到多条 delta 后再收到 done。
 - **多内核并行会话编排（requirements P2-13，已交付）**：新增「编排」页 + `ah_domain::orchestration` / `ah_ports::OrchestrationStore` / `ah_services::OrchestrationService` / `TomlOrchestrationStore`。一个计划 = 若干独立任务，每个任务自带内核与提示词（`KernelService::start_session_for` 可驱动任意内核，一个计划可跨内核），**一线程一任务**并行执行，可取消；勾选「隔离（worktree）」的任务在独立 `git worktree`（`ah/<plan>/<task>` 分支，位于配置目录 `worktrees/`）中运行，同名分支重跑时复用。计划持久化在 `orchestrations.toml`，结果由服务层快照供界面轮询。纯规则（校验 / 分支命名 / 状态汇总 / slug）带单测；服务层用 echo 内核 + 假 git 验证并行、隔离、失败隔离（ADR-0012）。

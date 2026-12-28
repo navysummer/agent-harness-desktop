@@ -8,7 +8,7 @@
 use std::io::BufRead;
 use std::time::Duration;
 
-use ah_domain::{Error, RemoteHealth, RemoteReply, RemoteSession, Result};
+use ah_domain::{Error, RemoteEntry, RemoteHealth, RemoteReply, RemoteSession, Result};
 use ah_ports::RemoteClient;
 use tracing::instrument;
 
@@ -139,6 +139,66 @@ impl RemoteClient for HttpRemoteClient {
                     })
                     .collect()
             }))
+    }
+
+    #[instrument(skip(self, token), name = "remote.list_dir")]
+    fn list_dir(&self, address: &str, token: &str, dir: &str) -> Result<Vec<RemoteEntry>> {
+        let response = self
+            .client()?
+            .get(format!("{}/v1/files", address.trim_end_matches('/')))
+            .query(&[("path", dir)])
+            .bearer_auth(token)
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        let value = Self::json(response, "files")?;
+        Ok(value
+            .get("entries")
+            .and_then(serde_json::Value::as_array)
+            .map_or_else(Vec::new, |list| {
+                list.iter()
+                    .map(|entry| RemoteEntry {
+                        name: string_field(entry, "name"),
+                        path: string_field(entry, "path"),
+                        is_dir: entry
+                            .get("is_dir")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                        size: entry
+                            .get("size")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0),
+                    })
+                    .collect()
+            }))
+    }
+
+    #[instrument(skip(self, token), name = "remote.read_file")]
+    fn read_file(&self, address: &str, token: &str, path: &str) -> Result<String> {
+        let response = self
+            .client()?
+            .get(format!("{}/v1/file", address.trim_end_matches('/')))
+            .query(&[("path", path)])
+            .bearer_auth(token)
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        let value = Self::json(response, "file")?;
+        Ok(string_field(&value, "text"))
+    }
+
+    #[instrument(skip(self, token, text), name = "remote.write_file")]
+    fn write_file(&self, address: &str, token: &str, path: &str, text: &str) -> Result<u64> {
+        let response = self
+            .client()?
+            .post(format!("{}/v1/file", address.trim_end_matches('/')))
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "path": path, "text": text }))
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        let value = Self::json(response, "write")?;
+        Ok(value
+            .get("size")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0))
     }
 
     #[instrument(skip(self, token, prompt, on_delta), name = "remote.prompt_stream")]

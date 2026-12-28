@@ -157,6 +157,44 @@ impl GitRunner for GitCli {
         Self::run(repo, &["worktree", "remove", "--force", &target]).map(|_| ())
     }
 
+    fn merge_branch(
+        &self,
+        repo: &Path,
+        branch: &str,
+        message: &str,
+    ) -> Result<ah_domain::MergeOutcome> {
+        let branch = branch.trim();
+        if branch.is_empty() || branch.contains(char::is_whitespace) || branch.starts_with('-') {
+            return Err(ah_domain::Error::Storage(format!(
+                "invalid branch name `{branch}`"
+            )));
+        }
+        let output = Command::new("git")
+            .args(["merge", "--no-ff", "-m", message, branch])
+            .current_dir(repo)
+            .output()
+            .map_err(|e| Error::Storage(format!("running git: {e}")))?;
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        if output.status.success() {
+            return Ok(ah_domain::classify_merge(branch, true, &text, Vec::new()));
+        }
+        // Conflict: list the unmerged paths, then put the worktree back the
+        // way it was so the caller (and the user) is not left mid-merge.
+        let conflicted = Self::run(repo, &["diff", "--name-only", "--diff-filter=U"]).map_or_else(
+            |_| Vec::new(),
+            |out| {
+                out.lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            },
+        );
+        let _ = Self::run(repo, &["merge", "--abort"]);
+        Ok(ah_domain::classify_merge(branch, false, &text, conflicted))
+    }
+
     fn worktree_list(&self, repo: &Path) -> Result<Vec<std::path::PathBuf>> {
         let out = Self::run(repo, &["worktree", "list", "--porcelain"])?;
         Ok(out

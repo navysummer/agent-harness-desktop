@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use ah_domain::{
-    Error, RemoteHealth, RemoteHost, RemoteReply, RemoteSession, Result, host_id,
+    Error, RemoteEntry, RemoteHealth, RemoteHost, RemoteReply, RemoteSession, Result, host_id,
     normalize_address, validate_token,
 };
 use ah_ports::{RemoteClient, RemoteHostStore, SecretStore};
@@ -138,6 +138,30 @@ impl RemoteService {
         let token = self.token(&host)?;
         self.client
             .prompt_stream(&host.address, &token, kernel, cwd, prompt, on_delta)
+    }
+
+    /// Lists a directory on the remote machine (远端文件).
+    #[instrument(skip(self), name = "remote.list_dir")]
+    pub fn list_dir(&self, id: &str, dir: &str) -> Result<Vec<RemoteEntry>> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client.list_dir(&host.address, &token, dir)
+    }
+
+    /// Reads a text file on the remote machine.
+    #[instrument(skip(self), name = "remote.read_file")]
+    pub fn read_file(&self, id: &str, path: &str) -> Result<String> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client.read_file(&host.address, &token, path)
+    }
+
+    /// Writes a text file on the remote machine; returns the byte count.
+    #[instrument(skip(self, text), name = "remote.write_file")]
+    pub fn write_file(&self, id: &str, path: &str, text: &str) -> Result<u64> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client.write_file(&host.address, &token, path, text)
     }
 
     /// The stored pairing token of a host (keyring read).

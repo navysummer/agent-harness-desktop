@@ -507,6 +507,12 @@ pub struct UiTexts {
     pub orch_state_failed: &'static str,
     pub orch_state_aborted: &'static str,
     pub orch_branch: &'static str,
+    pub orch_merge_branch: &'static str,
+    pub orch_merge_all: &'static str,
+    pub msg_orch_merged: &'static str,
+    pub msg_orch_up_to_date: &'static str,
+    pub msg_orch_conflict: &'static str,
+    pub msg_orch_merge_failed: &'static str,
     pub msg_orch_saved: &'static str,
     pub msg_orch_save_failed: &'static str,
     pub msg_orch_started: &'static str,
@@ -536,6 +542,14 @@ pub struct UiTexts {
     pub remote_local_stopped: &'static str,
     pub remote_address: &'static str,
     pub remote_token_label: &'static str,
+    pub remote_files: &'static str,
+    pub remote_browse: &'static str,
+    pub remote_file_save: &'static str,
+    pub remote_file_open: &'static str,
+    pub remote_file_saved: &'static str,
+    pub remote_file_loaded: &'static str,
+    pub remote_file_failed: &'static str,
+    pub remote_up: &'static str,
     pub msg_remote_paired: &'static str,
     pub msg_remote_pair_failed: &'static str,
     pub msg_remote_healthy: &'static str,
@@ -1046,6 +1060,12 @@ const ZH: UiTexts = UiTexts {
     orch_state_failed: "失败",
     orch_state_aborted: "已取消",
     orch_branch: "分支",
+    orch_merge_branch: "合并分支",
+    orch_merge_all: "合并全部",
+    msg_orch_merged: "已合并 {e}",
+    msg_orch_up_to_date: "{e} 已是最新，无需合并",
+    msg_orch_conflict: "合并冲突：{e}（仓库已还原）",
+    msg_orch_merge_failed: "合并失败：{e}",
     msg_orch_saved: "已保存计划 {e}",
     msg_orch_save_failed: "保存失败：{e}",
     msg_orch_started: "已并行启动 {e} 个任务",
@@ -1073,6 +1093,14 @@ const ZH: UiTexts = UiTexts {
     remote_local_stopped: "本机服务未启动",
     remote_address: "地址",
     remote_token_label: "配对令牌",
+    remote_files: "远端文件",
+    remote_browse: "浏览",
+    remote_file_save: "保存到远端",
+    remote_file_open: "打开",
+    remote_file_saved: "已写入远端 {e}",
+    remote_file_loaded: "已读取 {e}",
+    remote_file_failed: "远端文件操作失败：{e}",
+    remote_up: "上级",
     msg_remote_paired: "已配对 {e}",
     msg_remote_pair_failed: "配对失败：{e}",
     msg_remote_healthy: "连接正常：{e}",
@@ -1583,6 +1611,12 @@ const EN: UiTexts = UiTexts {
     orch_state_failed: "Failed",
     orch_state_aborted: "Aborted",
     orch_branch: "Branch",
+    orch_merge_branch: "Merge branch",
+    orch_merge_all: "Merge all",
+    msg_orch_merged: "Merged {e}",
+    msg_orch_up_to_date: "{e} is already up to date",
+    msg_orch_conflict: "Merge conflict: {e} (repository restored)",
+    msg_orch_merge_failed: "Merge failed: {e}",
     msg_orch_saved: "Saved plan {e}",
     msg_orch_save_failed: "Save failed: {e}",
     msg_orch_started: "Started {e} tasks in parallel",
@@ -1610,6 +1644,14 @@ const EN: UiTexts = UiTexts {
     remote_local_stopped: "Local service stopped",
     remote_address: "Address",
     remote_token_label: "Pairing token",
+    remote_files: "Remote files",
+    remote_browse: "Browse",
+    remote_file_save: "Save to remote",
+    remote_file_open: "Open",
+    remote_file_saved: "Wrote {e} on the remote",
+    remote_file_loaded: "Loaded {e}",
+    remote_file_failed: "Remote file operation failed: {e}",
+    remote_up: "Up",
     msg_remote_paired: "Paired {e}",
     msg_remote_pair_failed: "Pairing failed: {e}",
     msg_remote_healthy: "Connection ok: {e}",
@@ -1943,6 +1985,8 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_state_failed(t.orch_state_failed.into());
     global.set_orch_state_aborted(t.orch_state_aborted.into());
     global.set_orch_branch(t.orch_branch.into());
+    global.set_orch_merge_branch(t.orch_merge_branch.into());
+    global.set_orch_merge_all(t.orch_merge_all.into());
     global.set_nav_remote(t.nav_remote.into());
     global.set_remote_sub(t.remote_sub.into());
     global.set_remote_pair(t.remote_pair.into());
@@ -1964,6 +2008,11 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_remote_local_stopped(t.remote_local_stopped.into());
     global.set_remote_address(t.remote_address.into());
     global.set_remote_token_label(t.remote_token_label.into());
+    global.set_remote_files(t.remote_files.into());
+    global.set_remote_browse(t.remote_browse.into());
+    global.set_remote_file_save(t.remote_file_save.into());
+    global.set_remote_file_open(t.remote_file_open.into());
+    global.set_remote_up(t.remote_up.into());
 }
 
 fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {

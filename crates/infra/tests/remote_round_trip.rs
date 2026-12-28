@@ -46,6 +46,31 @@ impl RemoteKernelHost for FakeHost {
         Ok((Some("sess-1".into()), format!("echo: {prompt}")))
     }
 
+    fn list_dir(&self, dir: &Path) -> Result<Vec<ah_domain::FileEntry>> {
+        assert_eq!(dir, self.cwd);
+        Ok(vec![
+            ah_domain::FileEntry {
+                name: "notes.txt".into(),
+                path: dir.join("notes.txt"),
+                is_dir: false,
+            },
+            ah_domain::FileEntry {
+                name: "src".into(),
+                path: dir.join("src"),
+                is_dir: true,
+            },
+        ])
+    }
+
+    fn read_text(&self, path: &Path) -> Result<String> {
+        Ok(format!("contents of {}", path.display()))
+    }
+
+    fn write_text(&self, path: &Path, text: &str) -> Result<u64> {
+        std::fs::write(path, text).map_err(|e| ah_domain::Error::Storage(e.to_string()))?;
+        Ok(u64::try_from(text.len()).unwrap_or(u64::MAX))
+    }
+
     fn prompt_stream(
         &self,
         kernel: &KernelId,
@@ -126,6 +151,46 @@ fn pair_health_sessions_and_prompt_round_trip() {
         &|_| {},
     );
     assert!(refused.is_err());
+
+    // Remote files: list, read, write (round trip through the server).
+    let entries = client.list_dir(&base, TOKEN, &cwd_text).expect("list dir");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].name, "notes.txt");
+    assert!(!entries[0].is_dir);
+    assert!(entries[1].is_dir);
+
+    let text = client
+        .read_file(&base, TOKEN, &format!("{cwd_text}/notes.txt"))
+        .expect("read file");
+    assert!(text.contains("notes.txt"), "{text}");
+
+    let target = cwd.join("ah-remote-written.txt");
+    let size = client
+        .write_file(&base, TOKEN, &target.to_string_lossy(), "hello remote\n")
+        .expect("write file");
+    assert_eq!(size, 13);
+    assert_eq!(
+        std::fs::read_to_string(&target).expect("written file"),
+        "hello remote\n"
+    );
+    let _ = std::fs::remove_file(&target);
+
+    // File routes are token-gated too.
+    assert!(
+        client
+            .list_dir(&base, "wrong-token-0123456789", &cwd_text)
+            .is_err()
+    );
+    assert!(
+        client
+            .read_file(&base, "wrong-token-0123456789", &cwd_text)
+            .is_err()
+    );
+    assert!(
+        client
+            .write_file(&base, "wrong-token-0123456789", &cwd_text, "nope")
+            .is_err()
+    );
 
     // A directory that does not exist is rejected, not silently accepted.
     assert!(

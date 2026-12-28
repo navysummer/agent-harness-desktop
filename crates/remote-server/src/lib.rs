@@ -317,6 +317,27 @@ fn route(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
                 unauthorized()
             }
         }
+        ("GET", "/v1/files") => {
+            if authorized(request, state) {
+                handle_list_dir(request, state)
+            } else {
+                unauthorized()
+            }
+        }
+        ("GET", "/v1/file") => {
+            if authorized(request, state) {
+                handle_read_file(request, state)
+            } else {
+                unauthorized()
+            }
+        }
+        ("POST", "/v1/file") => {
+            if authorized(request, state) {
+                handle_write_file(request, state)
+            } else {
+                unauthorized()
+            }
+        }
         ("POST", "/v1/prompt") => {
             if authorized(request, state) {
                 handle_prompt(request, state)
@@ -430,6 +451,68 @@ fn handle_sessions(request: &Request, state: &ServerState) -> (u16, serde_json::
                 .collect();
             (200, serde_json::json!({ "sessions": list }))
         }
+        Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// `GET /v1/files?path=<dir>`: directory listing on this machine.
+fn handle_list_dir(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let Some(dir) = request.query("path").filter(|path| !path.is_empty()) else {
+        return (400, serde_json::json!({ "error": "path is required" }));
+    };
+    match state.host.list_dir(PathBuf::from(dir).as_path()) {
+        Ok(entries) => {
+            let list: Vec<serde_json::Value> = entries
+                .iter()
+                .map(|entry| {
+                    let size = std::fs::metadata(&entry.path).map_or(0, |meta| meta.len());
+                    serde_json::json!({
+                        "name": entry.name,
+                        "path": entry.path.to_string_lossy(),
+                        "is_dir": entry.is_dir,
+                        "size": size,
+                    })
+                })
+                .collect();
+            (200, serde_json::json!({ "entries": list }))
+        }
+        Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// `GET /v1/file?path=<file>`: read a UTF-8 text file on this machine.
+fn handle_read_file(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let Some(path) = request.query("path").filter(|path| !path.is_empty()) else {
+        return (400, serde_json::json!({ "error": "path is required" }));
+    };
+    match state.host.read_text(PathBuf::from(path).as_path()) {
+        Ok(text) => (
+            200,
+            serde_json::json!({ "path": path, "text": text, "size": text.len() }),
+        ),
+        Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// `POST /v1/file`: write a UTF-8 text file on this machine (atomic).
+fn handle_write_file(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let Ok(body) = request.json() else {
+        return (400, serde_json::json!({ "error": "invalid JSON body" }));
+    };
+    let path = body
+        .get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .trim();
+    let Some(text) = body.get("text").and_then(|v| v.as_str()) else {
+        return (400, serde_json::json!({ "error": "text is required" }));
+    };
+    if path.is_empty() {
+        return (400, serde_json::json!({ "error": "path is required" }));
+    }
+    tracing::info!(%path, bytes = text.len(), "remote file write");
+    match state.host.write_text(PathBuf::from(path).as_path(), text) {
+        Ok(size) => (200, serde_json::json!({ "ok": true, "size": size })),
         Err(e) => (500, serde_json::json!({ "error": e.to_string() })),
     }
 }

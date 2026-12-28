@@ -386,6 +386,8 @@ export global Texts {
     in-out property <string> orch-state-failed: "失败";
     in-out property <string> orch-state-aborted: "已取消";
     in-out property <string> orch-branch: "分支";
+    in-out property <string> orch-merge-branch: "合并分支";
+    in-out property <string> orch-merge-all: "合并全部";
 
     // ---- remote hosts ----
     in-out property <string> nav-remote: "远程";
@@ -409,6 +411,11 @@ export global Texts {
     in-out property <string> remote-local-stopped: "";
     in-out property <string> remote-address: "地址";
     in-out property <string> remote-token-label: "配对令牌";
+    in-out property <string> remote-files: "远端文件";
+    in-out property <string> remote-browse: "浏览";
+    in-out property <string> remote-file-save: "保存到远端";
+    in-out property <string> remote-file-open: "打开";
+    in-out property <string> remote-up: "上级";
 }
 
 export struct KernelRow {
@@ -647,6 +654,13 @@ export struct RemoteSessionRow {
     id: string,
     title: string,
     started: string,
+}
+
+export struct RemoteEntryRow {
+    name: string,
+    path: string,
+    is-dir: bool,
+    size: string,
 }
 
 // M0 skeleton page container; real panels land in M1+ (workspace pages).
@@ -1308,6 +1322,8 @@ export component AppWindow inherits Window {
     in-out property <string> orch-task-deps: "";
     in-out property <bool> orch-task-isolate: false;
     in-out property <string> orch-result-detail: "";
+    in-out property <string> orch-selected-task: "";
+    in-out property <string> orch-selected-branch: "";
     callback orch-new();
     callback orch-add-task();
     callback orch-remove-task(int);
@@ -1318,6 +1334,8 @@ export component AppWindow inherits Window {
     callback orch-cancel-run();
     callback orch-refresh();
     callback orch-show-result(int);
+    callback orch-merge-result();
+    callback orch-merge-all();
 
     // ---- Remote hosts ----
     in-out property <[RemoteHostRow]> remote-hosts;
@@ -1334,6 +1352,15 @@ export component AppWindow inherits Window {
     in-out property <string> remote-local-url: "";
     in-out property <string> remote-local-token: "";
     in-out property <bool> remote-local-running: false;
+    in-out property <string> remote-file-dir: "";
+    in-out property <string> remote-file-path: "";
+    in-out property <string> remote-file-text: "";
+    in-out property <[RemoteEntryRow]> remote-file-entries;
+    callback remote-browse();
+    callback remote-open-entry(string);
+    callback remote-open-file();
+    callback remote-save-file();
+    callback remote-up();
     callback remote-pair();
     callback remote-remove(string);
     callback remote-test(string);
@@ -3932,7 +3959,12 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
-                                Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; }
+                                    RowButton { label: Texts.orch-merge-branch; primary: false; enabled: root.orch-selected-branch != ""; clicked => { root.orch-merge-result(); } }
+                                    RowButton { label: Texts.orch-merge-all; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-merge-all(); } }
+                                }
                                 if root.orch-results.length == 0: Text { text: Texts.orch-no-results; font-size: Theme.font-small; color: Theme.text-dim; }
                                 ListView {
                                     vertical-stretch: 1;
@@ -4181,6 +4213,45 @@ export component AppWindow inherits Window {
                                                     wrap: word-wrap;
                                                 }
                                             }
+                                        }
+                                    }
+
+                                    Text { text: Texts.remote-files; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit { text <=> root.remote-file-dir; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
+                                        RowButton { label: Texts.remote-browse; primary: false; clicked => { root.remote-browse(); } }
+                                        RowButton { label: Texts.remote-up; primary: false; clicked => { root.remote-up(); } }
+                                    }
+                                    for entry in root.remote-file-entries: Rectangle {
+                                        height: 30px;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            Text { text: entry.is-dir ? "▸" : "·"; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: entry.name; font-size: Theme.font-small; color: entry.is-dir ? Theme.accent : Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: entry.size; font-family: Theme.mono-font; font-size: 10px; color: Theme.text-dim; vertical-alignment: center; }
+                                        }
+                                        TouchArea { clicked => { root.remote-open-entry(entry.path); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit { text <=> root.remote-file-path; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
+                                        RowButton { label: Texts.remote-file-open; primary: false; clicked => { root.remote-open-file(); } }
+                                        RowButton { label: Texts.remote-file-save; primary: true; clicked => { root.remote-save-file(); } }
+                                    }
+                                    Rectangle {
+                                        height: 200px;
+                                        background: Theme.code-bg;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        TextEdit {
+                                            text <=> root.remote-file-text;
+                                            font-family: Theme.mono-font;
+                                            font-size: 11px;
+                                            wrap: no-wrap;
                                         }
                                     }
 

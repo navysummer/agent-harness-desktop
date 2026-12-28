@@ -19,14 +19,20 @@ const DETECTION_TTL: Duration = Duration::from_secs(60);
 
 pub struct KernelHostBridge {
     kernel: std::sync::Arc<KernelService>,
+    /// File access for the remote file routes (list / read / write).
+    files: std::sync::Arc<dyn ah_ports::FileStore>,
     cache: Mutex<Option<(Instant, Vec<KernelId>)>>,
 }
 
 impl KernelHostBridge {
     #[must_use]
-    pub fn new(kernel: std::sync::Arc<KernelService>) -> Self {
+    pub fn new(
+        kernel: std::sync::Arc<KernelService>,
+        files: std::sync::Arc<dyn ah_ports::FileStore>,
+    ) -> Self {
         Self {
             kernel,
+            files,
             cache: Mutex::new(None),
         }
     }
@@ -85,5 +91,18 @@ impl RemoteKernelHost for KernelHostBridge {
     ) -> Result<(Option<String>, String)> {
         self.kernel
             .run_prompt_streaming(kernel, cwd, prompt, timeout, on_delta)
+    }
+
+    fn list_dir(&self, dir: &Path) -> Result<Vec<ah_domain::FileEntry>> {
+        self.files.list_dir(dir)
+    }
+
+    fn read_text(&self, path: &Path) -> Result<String> {
+        self.files.read_text(path)
+    }
+
+    fn write_text(&self, path: &Path, text: &str) -> Result<u64> {
+        self.files.write_text(path, text)?;
+        Ok(u64::try_from(text.len()).unwrap_or(u64::MAX))
     }
 }

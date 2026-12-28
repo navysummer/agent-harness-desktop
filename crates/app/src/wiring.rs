@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::state::AppState;
 use crate::{
     AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
-    OrchPlanRow, OrchResultRow, OrchTaskRow, PromptRow, ProviderRow, RemoteHostRow,
+    OrchPlanRow, OrchResultRow, OrchTaskRow, PromptRow, ProviderRow, RemoteEntryRow, RemoteHostRow,
     RemoteSessionRow, RunRow, ScannedRow, Theme,
 };
 
@@ -6772,11 +6772,13 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
         move |index| {
             let Some(app) = weak.upgrade() else { return };
             let index = usize::try_from(index).unwrap_or(0);
-            let detail = state
+            let task = state
                 .orchestrations()
                 .latest()
-                .and_then(|snapshot| snapshot.tasks.get(index).cloned())
-                .map_or_else(String::new, |task| {
+                .and_then(|snapshot| snapshot.tasks.get(index).cloned());
+            let (detail, task_id, branch) = task.map_or_else(
+                || (String::new(), String::new(), String::new()),
+                |task| {
                     let mut out = String::new();
                     if !task.branch.is_empty() {
                         let _ = writeln!(out, "branch: {}", task.branch);
@@ -6788,11 +6790,88 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
                         let _ = writeln!(out, "error: {}", task.error);
                     }
                     out.push_str(&task.output);
-                    out
-                });
+                    (out, task.task_id, task.branch)
+                },
+            );
             app.set_orch_result_detail(detail.into());
+            app.set_orch_selected_task(task_id.into());
+            app.set_orch_selected_branch(branch.into());
         }
     });
+
+    app.on_orch_merge_result({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let plan_id = state.orch_selected();
+            let task_id = app.get_orch_selected_task().to_string();
+            if plan_id.is_empty() || task_id.is_empty() {
+                return;
+            }
+            merge_offthread(&app, &state, plan_id, Some(task_id));
+        }
+    });
+
+    app.on_orch_merge_all({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let plan_id = state.orch_selected();
+            if plan_id.is_empty() {
+                return;
+            }
+            merge_offthread(&app, &state, plan_id, None);
+        }
+    });
+}
+
+/// Runs a merge on a worker thread (git blocks) and reports the outcome in
+/// the status line: one task branch when `task` is `Some`, otherwise every
+/// isolated task of the plan (stopping at the first conflict).
+fn merge_offthread(app: &AppWindow, state: &Arc<AppState>, plan_id: String, task: Option<String>) {
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let result = match &task {
+            Some(task_id) => state
+                .orchestrations()
+                .merge_task(&plan_id, task_id)
+                .map(|outcome| vec![outcome]),
+            None => state.orchestrations().merge_plan(&plan_id),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            let status = match result {
+                Ok(outcomes) => outcomes
+                    .iter()
+                    .map(|outcome| merge_status_text(&texts, outcome))
+                    .collect::<Vec<_>>()
+                    .join("；"),
+                Err(e) => texts.msg_orch_merge_failed.replace("{e}", &e.to_string()),
+            };
+            app.set_orch_status(status.into());
+        });
+    });
+}
+
+/// One-line description of a merge outcome for the status line.
+fn merge_status_text(texts: &crate::text::UiTexts, outcome: &ah_domain::MergeOutcome) -> String {
+    use ah_domain::MergeStatus;
+    match outcome.status {
+        MergeStatus::Merged => texts.msg_orch_merged.replace("{e}", &outcome.branch),
+        MergeStatus::UpToDate => texts.msg_orch_up_to_date.replace("{e}", &outcome.branch),
+        MergeStatus::Conflict => {
+            let files = if outcome.files.is_empty() {
+                clip(&outcome.detail, 120)
+            } else {
+                outcome.files.join(", ")
+            };
+            texts.msg_orch_conflict.replace("{e}", &files)
+        }
+    }
 }
 
 // ------------------------------------------- remote hosts (设置 → 远程)
@@ -6846,9 +6925,182 @@ fn wire_remote(app: &AppWindow, state: &Arc<AppState>) {
     refresh_remote_hosts(app, state);
     refresh_local_remote(app, state);
     app.set_remote_cwd(state.project_dir().display().to_string().into());
+    app.set_remote_file_dir(state.project_dir().display().to_string().into());
     wire_remote_hosts(app, state);
     wire_remote_session_actions(app, state);
     wire_remote_local_service(app, state);
+    wire_remote_files(app, state);
+}
+
+/// Remote file browsing / read / write handlers (远端文件).
+fn wire_remote_files(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_browse({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let dir = app.get_remote_file_dir().to_string();
+            browse_remote_dir(&app, &state, dir);
+        }
+    });
+
+    app.on_remote_open_entry({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |path| {
+            let Some(app) = weak.upgrade() else { return };
+            let path = path.to_string();
+            let is_dir = state.remote_entry(&path).is_some_and(|entry| entry.is_dir);
+            if is_dir {
+                app.set_remote_file_dir(path.clone().into());
+                browse_remote_dir(&app, &state, path);
+            } else {
+                app.set_remote_file_path(path.into());
+                open_remote_file(&app, &state);
+            }
+        }
+    });
+
+    app.on_remote_open_file({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            open_remote_file(&app, &state);
+        }
+    });
+
+    app.on_remote_save_file({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let host_id = state.remote_selected();
+            if host_id.is_empty() {
+                app.set_remote_status(state.text().remote_empty.into());
+                return;
+            }
+            let path = app.get_remote_file_path().to_string();
+            let text = app.get_remote_file_text().to_string();
+            if path.trim().is_empty() {
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.remote().write_file(&host_id, path.trim(), &text);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    let message = match result {
+                        Ok(size) => texts.remote_file_saved.replace("{e}", &human_size(size)),
+                        Err(e) => texts.remote_file_failed.replace("{e}", &e.to_string()),
+                    };
+                    app.set_remote_status(message.into());
+                });
+            });
+        }
+    });
+
+    app.on_remote_up({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let dir = app.get_remote_file_dir().to_string();
+            let parent = std::path::Path::new(&dir)
+                .parent()
+                .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+            if parent.is_empty() || parent == dir {
+                return;
+            }
+            app.set_remote_file_dir(parent.clone().into());
+            browse_remote_dir(&app, &state, parent);
+        }
+    });
+}
+
+/// Lists a remote directory on a worker thread and fills the entry list.
+fn browse_remote_dir(app: &AppWindow, state: &Arc<AppState>, dir: String) {
+    let host_id = state.remote_selected();
+    if host_id.is_empty() {
+        app.set_remote_status(state.text().remote_empty.into());
+        return;
+    }
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let result = state.remote().list_dir(&host_id, dir.trim());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            match result {
+                Ok(entries) => {
+                    let rows: Vec<RemoteEntryRow> = entries
+                        .iter()
+                        .map(|entry| RemoteEntryRow {
+                            name: entry.name.clone().into(),
+                            path: entry.path.clone().into(),
+                            is_dir: entry.is_dir,
+                            size: if entry.is_dir {
+                                String::new()
+                            } else {
+                                human_size(entry.size)
+                            }
+                            .into(),
+                        })
+                        .collect();
+                    state.set_remote_entries(entries);
+                    app.set_remote_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                }
+                Err(e) => {
+                    app.set_remote_status(
+                        texts
+                            .remote_file_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                }
+            }
+        });
+    });
+}
+
+/// Reads the file in the path field into the remote editor.
+fn open_remote_file(app: &AppWindow, state: &Arc<AppState>) {
+    let host_id = state.remote_selected();
+    if host_id.is_empty() {
+        app.set_remote_status(state.text().remote_empty.into());
+        return;
+    }
+    let path = app.get_remote_file_path().to_string();
+    if path.trim().is_empty() {
+        return;
+    }
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let result = state.remote().read_file(&host_id, path.trim());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            match result {
+                Ok(text) => {
+                    let size = human_size(u64::try_from(text.len()).unwrap_or(u64::MAX));
+                    app.set_remote_file_text(text.into());
+                    app.set_remote_status(texts.remote_file_loaded.replace("{e}", &size).into());
+                }
+                Err(e) => {
+                    app.set_remote_status(
+                        texts
+                            .remote_file_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                }
+            }
+        });
+    });
 }
 
 /// Connectivity test handler (split out of [`wire_remote_hosts`] to keep each
