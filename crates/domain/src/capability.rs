@@ -145,7 +145,11 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     // supported for the kernels whose file formats are known (see
     // `ah_kernel_generic::config`).
     let is_pi = id == "pi";
-    let supports_mcp = is_pi || matches!(id, "claude-code" | "codex" | "gemini-cli");
+    let supports_mcp = is_pi
+        || matches!(
+            id,
+            "claude-code" | "codex" | "gemini-cli" | "kimi-code" | "opencode"
+        );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read
     // the kernel's own `model` setting instead of a separate registry.
@@ -204,8 +208,8 @@ mod tests {
             "provider writes ~/.claude/settings.json"
         );
 
-        // Codex / Gemini CLI: MCP only.
-        for id in ["codex", "gemini-cli"] {
+        // Codex / Gemini CLI / Kimi Code / OpenCode: MCP only.
+        for id in ["codex", "gemini-cli", "kimi-code", "opencode"] {
             let caps = capabilities_for(id);
             assert!(
                 caps.supports_mcp,
@@ -214,11 +218,11 @@ mod tests {
             assert!(!caps.supports_agents, "{id} has no agent definitions");
         }
         // Other generic kernels keep the bare core.
-        let kimi = capabilities_for("kimi-code");
-        assert!(!kimi.supports_mcp);
-        assert!(!kimi.supports_agents);
+        let minimax = capabilities_for("minimax-code");
+        assert!(!minimax.supports_mcp);
+        assert!(!minimax.supports_agents);
         assert!(
-            kimi.supports_model_catalog,
+            minimax.supports_model_catalog,
             "the model setting is read generically"
         );
     }

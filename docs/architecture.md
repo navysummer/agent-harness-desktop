@@ -208,6 +208,10 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   Codex（`~/.codex/config.toml` 的 `mcp_servers`）、Gemini CLI（`~/.gemini/settings.json` 的 `mcpServers`）；
   写入保留其他键、原子写 + `.bak`，TOML 侧省略 `null` 字段（TOML 不支持 null）。
 - 子智能体：Claude Code 的 `~/.claude/agents/*.md`（frontmatter + 正文，与 Pi 同格式）。
+- MCP 配置的格式清单（按各家真实配置补齐）：Claude Code（`~/.claude.json` `mcpServers`，项目 `.mcp.json`）、
+  Codex（`~/.codex/config.toml` `mcp_servers`）、Gemini CLI（`~/.gemini/settings.json` `mcpServers`）、
+  Kimi Code（`~/.kimi-code/mcp.json` `mcpServers`，项目 `.kimi-code/mcp.json`）、
+  OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）；
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）与 Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）——`activate_provider` /
   `read_providers` / `activate_native_provider` 都走这两个文件；其余内核继续用环境变量注入；

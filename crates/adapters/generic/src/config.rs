@@ -16,6 +16,9 @@ pub enum McpFlavor {
     Json,
     /// TOML table (`config.toml` → `[mcp_servers.<name>]`).
     Toml,
+    /// `OpenCode`: `opencode.json` → `mcp` map, entries
+    /// `{ "type": "local", "command": [...] }` / `{ "type": "remote", "url": ... }`.
+    Opencode,
 }
 
 /// Where a kernel keeps its MCP servers.
@@ -47,6 +50,16 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             key: "mcp_servers",
             flavor: McpFlavor::Toml,
         }),
+        "kimi-code" => Some(McpConfig {
+            file: "~/.kimi-code/mcp.json",
+            key: "mcpServers",
+            flavor: McpFlavor::Json,
+        }),
+        "opencode" => Some(McpConfig {
+            file: "~/.config/opencode/opencode.json",
+            key: "mcp",
+            flavor: McpFlavor::Opencode,
+        }),
         _ => None,
     }
 }
@@ -57,6 +70,7 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
 pub fn project_mcp_file(id: &str) -> Option<&'static str> {
     match id {
         "claude-code" => Some(".mcp.json"),
+        "kimi-code" => Some(".kimi-code/mcp.json"),
         _ => None,
     }
 }
@@ -80,6 +94,8 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     let root: serde_json::Value = match config.flavor {
         McpFlavor::Json => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
+        McpFlavor::Opencode => serde_json::from_str(&strip_jsonc(&text))
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
         McpFlavor::Toml => {
             let table: toml::Table = toml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
@@ -92,24 +108,48 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     };
     Ok(map
         .iter()
-        .map(|(name, entry)| McpServer {
-            name: name.clone(),
-            command: entry
-                .get("command")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned),
-            args: entry
-                .get("args")
-                .and_then(serde_json::Value::as_array)
-                .map_or_else(Vec::new, |args| {
-                    args.iter()
-                        .filter_map(|arg| arg.as_str().map(str::to_owned))
-                        .collect()
-                }),
-            url: entry
-                .get("url")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned),
+        .map(|(name, entry)| match config.flavor {
+            // OpenCode: `{ "type": "local", "command": ["npx", "-y", …] }`
+            // or `{ "type": "remote", "url": … }`.
+            McpFlavor::Opencode => {
+                let command = entry
+                    .get("command")
+                    .and_then(serde_json::Value::as_array)
+                    .map_or_else(Vec::new, |parts| {
+                        parts
+                            .iter()
+                            .filter_map(|part| part.as_str().map(str::to_owned))
+                            .collect::<Vec<_>>()
+                    });
+                McpServer {
+                    name: name.clone(),
+                    command: command.first().cloned(),
+                    args: command.iter().skip(1).cloned().collect(),
+                    url: entry
+                        .get("url")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                }
+            }
+            McpFlavor::Json | McpFlavor::Toml => McpServer {
+                name: name.clone(),
+                command: entry
+                    .get("command")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                args: entry
+                    .get("args")
+                    .and_then(serde_json::Value::as_array)
+                    .map_or_else(Vec::new, |args| {
+                        args.iter()
+                            .filter_map(|arg| arg.as_str().map(str::to_owned))
+                            .collect()
+                    }),
+                url: entry
+                    .get("url")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            },
         })
         .collect())
 }
@@ -120,17 +160,33 @@ pub fn write_server(path: &Path, config: &McpConfig, server: &McpServer) -> Resu
     let mut root = read_root(path, config)?;
     // Omit absent fields: TOML has no `null`, and both formats are happier
     // without empty noise.
-    let mut entry = serde_json::Map::new();
-    if let Some(command) = &server.command {
-        entry.insert("command".into(), serde_json::json!(command));
-    }
-    if !server.args.is_empty() {
-        entry.insert("args".into(), serde_json::json!(server.args));
-    }
-    if let Some(url) = &server.url {
-        entry.insert("url".into(), serde_json::json!(url));
-    }
-    let entry = serde_json::Value::Object(entry);
+    let entry = match config.flavor {
+        McpFlavor::Opencode => {
+            if let Some(url) = &server.url {
+                serde_json::json!({ "type": "remote", "url": url })
+            } else {
+                let mut command: Vec<&str> = Vec::new();
+                if let Some(first) = &server.command {
+                    command.push(first);
+                }
+                command.extend(server.args.iter().map(String::as_str));
+                serde_json::json!({ "type": "local", "command": command })
+            }
+        }
+        McpFlavor::Json | McpFlavor::Toml => {
+            let mut entry = serde_json::Map::new();
+            if let Some(command) = &server.command {
+                entry.insert("command".into(), serde_json::json!(command));
+            }
+            if !server.args.is_empty() {
+                entry.insert("args".into(), serde_json::json!(server.args));
+            }
+            if let Some(url) = &server.url {
+                entry.insert("url".into(), serde_json::json!(url));
+            }
+            serde_json::Value::Object(entry)
+        }
+    };
     let map = root
         .as_object_mut()
         .ok_or_else(|| Error::InvalidProfile(format!("{}: expected an object", path.display())))?
@@ -172,6 +228,10 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
     match config.flavor {
         McpFlavor::Json => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
+        // OpenCode reads JSONC (comments allowed); comments are not preserved
+        // when the app writes the file back.
+        McpFlavor::Opencode => serde_json::from_str(&strip_jsonc(&text))
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
         McpFlavor::Toml => {
             let table: toml::Table = toml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
@@ -181,10 +241,58 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
     }
 }
 
+/// Removes `//` and `/* */` comments from a JSONC document without touching
+/// string literals.
+fn strip_jsonc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut in_string = false;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_string = true;
+                out.push(ch);
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                for next in chars.by_ref() {
+                    if next == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = ' ';
+                for next in chars.by_ref() {
+                    if prev == '*' && next == '/' {
+                        break;
+                    }
+                    prev = next;
+                }
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Writes the root back in the file's own format (atomic + backup).
 fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Result<()> {
     let text = match config.flavor {
-        McpFlavor::Json => serde_json::to_string_pretty(root)
+        McpFlavor::Json | McpFlavor::Opencode => serde_json::to_string_pretty(root)
             .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?,
         McpFlavor::Toml => {
             let table: toml::Table = serde_json::from_value(root.clone())
@@ -624,7 +732,9 @@ mod tests {
         assert!(mcp_config("claude-code").is_some());
         assert!(mcp_config("codex").is_some());
         assert!(mcp_config("gemini-cli").is_some());
-        assert!(mcp_config("kimi-code").is_none());
+        assert!(mcp_config("kimi-code").is_some());
+        assert!(mcp_config("opencode").is_some());
+        assert!(mcp_config("minimax-code").is_none());
         assert_eq!(project_mcp_file("claude-code"), Some(".mcp.json"));
         assert_eq!(project_mcp_file("codex"), None);
         assert_eq!(agents_dir("claude-code"), Some("~/.claude/agents"));
@@ -689,6 +799,67 @@ mod tests {
         assert!(raw.contains("gpt-5"), "{raw}");
         remove_server(&path, &config, "web").expect("remove");
         assert_eq!(read_servers(&path, &config).expect("read").len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kimi_code_and_opencode_servers_round_trip() {
+        let dir = temp("more");
+        // Kimi Code: `mcp.json` with an `mcpServers` map.
+        let kimi = dir.join("kimi-mcp.json");
+        let config = mcp_config("kimi-code").expect("kimi config");
+        write_server(
+            &kimi,
+            &config,
+            &McpServer {
+                name: "fs".into(),
+                command: Some("npx".into()),
+                args: vec!["-y".into(), "fs".into()],
+                url: None,
+            },
+        )
+        .expect("write kimi");
+        assert_eq!(read_servers(&kimi, &config).expect("read kimi").len(), 1);
+
+        // OpenCode: `opencode.json` → `mcp` map with local/remote entries,
+        // and the file may carry JSONC comments.
+        let oc = dir.join("opencode.json");
+        std::fs::write(&oc, "{\n  // user comment\n  \"theme\": \"dark\"\n}\n").expect("seed");
+        let config = mcp_config("opencode").expect("opencode config");
+        write_server(
+            &oc,
+            &config,
+            &McpServer {
+                name: "local".into(),
+                command: Some("npx".into()),
+                args: vec!["-y".into(), "tool".into()],
+                url: None,
+            },
+        )
+        .expect("write local");
+        write_server(
+            &oc,
+            &config,
+            &McpServer {
+                name: "remote".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://mcp.test/sse".into()),
+            },
+        )
+        .expect("write remote");
+        let servers = read_servers(&oc, &config).expect("read opencode");
+        assert_eq!(servers.len(), 2);
+        let local = servers.iter().find(|s| s.name == "local").expect("local");
+        assert_eq!(local.command.as_deref(), Some("npx"));
+        assert_eq!(local.args, vec!["-y".to_owned(), "tool".to_owned()]);
+        let remote = servers.iter().find(|s| s.name == "remote").expect("remote");
+        assert_eq!(remote.url.as_deref(), Some("https://mcp.test/sse"));
+        // Other keys survive (the comment is dropped, which the docs note).
+        let raw = std::fs::read_to_string(&oc).expect("read");
+        assert!(raw.contains("dark"), "{raw}");
+        remove_server(&oc, &config, "local").expect("remove");
+        assert_eq!(read_servers(&oc, &config).expect("read").len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
