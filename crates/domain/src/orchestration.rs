@@ -201,7 +201,7 @@ pub fn with_role_prompt(prompt: &str, role: &str) -> String {
 }
 
 /// A named set of parallel tasks sharing one working directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrchestrationPlan {
     /// Stable id (slug), unique across plans.
     pub id: String,
@@ -212,6 +212,11 @@ pub struct OrchestrationPlan {
     /// Millisecond epoch of creation.
     #[serde(default)]
     pub created_at: u64,
+    /// Spend ceiling for the whole plan in USD (`0` = no limit). Once the
+    /// accumulated cost of the finished tasks exceeds it, remaining tasks are
+    /// aborted instead of started.
+    #[serde(default)]
+    pub max_cost_usd: f64,
 }
 
 /// Lifecycle of one task run.
@@ -245,7 +250,7 @@ impl TaskStatus {
 }
 
 /// Observable state of one task inside a run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TaskRun {
     pub task_id: String,
     pub title: String,
@@ -259,6 +264,8 @@ pub struct TaskRun {
     pub branch: String,
     /// Worktree path (worktree isolation only).
     pub worktree: String,
+    /// Spend reported by the kernel for this task (USD).
+    pub cost_usd: f64,
 }
 
 impl TaskRun {
@@ -274,6 +281,7 @@ impl TaskRun {
             error: String::new(),
             branch: String::new(),
             worktree: String::new(),
+            cost_usd: 0.0,
         }
     }
 
@@ -310,6 +318,18 @@ pub fn plan_status(tasks: &[TaskRun]) -> PlanStatus {
         return PlanStatus::Pending;
     }
     PlanStatus::Succeeded
+}
+
+/// Total spend of a run (USD).
+#[must_use]
+pub fn plan_cost(tasks: &[TaskRun]) -> f64 {
+    tasks.iter().map(|task| task.cost_usd).sum()
+}
+
+/// Whether a run has spent more than `limit` USD (`0` = no limit).
+#[must_use]
+pub fn over_budget(tasks: &[TaskRun], limit: f64) -> bool {
+    limit > 0.0 && plan_cost(tasks) > limit
 }
 
 /// Task ids are ascii alnum plus `-`/`_` (they become branch/path segments).
@@ -492,6 +512,7 @@ pub fn team_plan(
             ),
         ],
         created_at: 0,
+        max_cost_usd: 0.0,
     }
 }
 
@@ -511,6 +532,9 @@ pub fn validate_plan(plan: &OrchestrationPlan) -> Result<(), String> {
     }
     if plan.tasks.is_empty() {
         return Err("a plan needs at least one task".into());
+    }
+    if !plan.max_cost_usd.is_finite() || plan.max_cost_usd < 0.0 {
+        return Err("plan budget must be a non-negative number".into());
     }
     let mut seen = std::collections::BTreeSet::new();
     for task in &plan.tasks {
@@ -554,6 +578,7 @@ mod tests {
             cwd: std::path::PathBuf::from("/tmp/repo"),
             tasks,
             created_at: 0,
+            max_cost_usd: 0.0,
         }
     }
 
@@ -676,6 +701,21 @@ mod tests {
             std::slice::from_ref(&plan.id),
         );
         assert_ne!(second.id, plan.id);
+    }
+
+    #[test]
+    fn budget_helpers_sum_task_costs() {
+        let mut runs = vec![
+            TaskRun::pending(&task("a", false)),
+            TaskRun::pending(&task("b", false)),
+        ];
+        assert!((plan_cost(&runs) - 0.0).abs() < 1e-9);
+        assert!(!over_budget(&runs, 0.0), "0 means no limit");
+        runs[0].cost_usd = 0.6;
+        runs[1].cost_usd = 0.5;
+        assert!((plan_cost(&runs) - 1.1).abs() < 1e-9);
+        assert!(over_budget(&runs, 1.0));
+        assert!(!over_budget(&runs, 1.5));
     }
 
     #[test]

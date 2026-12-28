@@ -6568,19 +6568,33 @@ fn refresh_orch_draft(app: &AppWindow, state: &AppState) {
 fn refresh_orch_results(app: &AppWindow, state: &AppState) {
     let Some(snapshot) = state.orchestrations().latest() else {
         app.set_orch_results(ModelRc::default());
+        app.set_orch_cost("".into());
         return;
     };
     let texts = state.text();
+    app.set_orch_cost(
+        if snapshot.cost_usd > 0.0 {
+            texts
+                .msg_orch_cost
+                .replace("{e}", &format!("{:.2}", snapshot.cost_usd))
+        } else {
+            String::new()
+        }
+        .into(),
+    );
     let rows: Vec<OrchResultRow> = snapshot
         .tasks
         .iter()
         .enumerate()
         .map(|(index, task)| {
-            let detail = if task.error.is_empty() {
+            let mut detail = if task.error.is_empty() {
                 clip(&task.output, 160)
             } else {
                 clip(&task.error, 160)
             };
+            if task.cost_usd > 0.0 {
+                detail = format!("${:.2} · {detail}", task.cost_usd);
+            }
             OrchResultRow {
                 title: task.title.clone().into(),
                 kernel: task.kernel.0.clone().into(),
@@ -6618,6 +6632,7 @@ fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             app.set_orch_new_name("".into());
             app.set_orch_new_cwd("".into());
+            app.set_orch_new_budget("".into());
             app.set_orch_status("".into());
             refresh_orch_plans(&app, &state);
             refresh_orch_draft(&app, &state);
@@ -6681,6 +6696,7 @@ fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
                 let draft = state.orch_draft();
                 app.set_orch_new_name(draft.name.into());
                 app.set_orch_new_cwd(draft.cwd.into());
+                app.set_orch_new_budget(draft.max_cost_usd.into());
                 app.set_orch_status("".into());
                 refresh_orch_plans(&app, &state);
                 refresh_orch_draft(&app, &state);
@@ -6695,6 +6711,7 @@ fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             state.set_orch_draft_name(&app.get_orch_new_name());
             state.set_orch_draft_cwd(&app.get_orch_new_cwd());
+            state.set_orch_draft_budget(&app.get_orch_new_budget());
             let plan = state.draft_plan();
             let texts = state.text();
             match state.orchestrations().save_plan(plan.clone()) {
@@ -6743,6 +6760,7 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
             let Some(app) = weak.upgrade() else { return };
             state.set_orch_draft_name(&app.get_orch_new_name());
             state.set_orch_draft_cwd(&app.get_orch_new_cwd());
+            state.set_orch_draft_budget(&app.get_orch_new_budget());
             let plan = state.draft_plan();
             let texts = state.text();
             match state.orchestrations().run(&plan) {
@@ -6875,6 +6893,7 @@ fn wire_orch_team(app: &AppWindow, state: &Arc<AppState>) {
                     let draft = state.orch_draft();
                     app.set_orch_new_name(draft.name.into());
                     app.set_orch_new_cwd(draft.cwd.into());
+                    app.set_orch_new_budget(draft.max_cost_usd.into());
                     app.set_orch_team_goal("".into());
                     app.set_orch_status(texts.msg_orch_saved.replace("{e}", &plan.name).into());
                     refresh_orch_plans(&app, &state);

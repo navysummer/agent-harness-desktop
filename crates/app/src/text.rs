@@ -510,6 +510,8 @@ pub struct UiTexts {
     pub orch_task_role: &'static str,
     pub orch_team_plan: &'static str,
     pub orch_team_goal_ph: &'static str,
+    pub orch_budget_ph: &'static str,
+    pub msg_orch_cost: &'static str,
     pub orch_merge_branch: &'static str,
     pub orch_merge_all: &'static str,
     pub msg_orch_merged: &'static str,
@@ -1074,6 +1076,8 @@ const ZH: UiTexts = UiTexts {
     orch_task_role: "角色（可选：planner / coder / reviewer / tester）",
     orch_team_plan: "团队计划",
     orch_team_goal_ph: "团队目标：生成 规划 → 实现 → 审查 + 测试",
+    orch_budget_ph: "花费上限 USD（0 = 不限制）",
+    msg_orch_cost: "花费 ${e}",
     orch_merge_branch: "合并分支",
     orch_merge_all: "合并全部",
     msg_orch_merged: "已合并 {e}",
@@ -1636,6 +1640,8 @@ const EN: UiTexts = UiTexts {
     orch_task_role: "Role (optional: planner / coder / reviewer / tester)",
     orch_team_plan: "Team plan",
     orch_team_goal_ph: "Team goal: planner → implementer → reviewer + tester",
+    orch_budget_ph: "Spend ceiling USD (0 = no limit)",
+    msg_orch_cost: "Spend ${e}",
     orch_merge_branch: "Merge branch",
     orch_merge_all: "Merge all",
     msg_orch_merged: "Merged {e}",
@@ -2022,6 +2028,7 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_task_role(t.orch_task_role.into());
     global.set_orch_team_plan(t.orch_team_plan.into());
     global.set_orch_team_goal_ph(t.orch_team_goal_ph.into());
+    global.set_orch_budget_ph(t.orch_budget_ph.into());
     global.set_orch_merge_all(t.orch_merge_all.into());
     global.set_nav_remote(t.nav_remote.into());
     global.set_remote_sub(t.remote_sub.into());

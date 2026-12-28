@@ -117,6 +117,9 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
   角色只决定提示词前缀（`with_role_prompt`），未知角色在 `validate_plan` 就被拒绝；
   `team_plan` 一键生成「规划 → 实现 →（审查 ∥ 测试）」的 DAG 计划。角色不是内核能力，
   所以这里只做"提示词层面的分工 + 依赖编排"，不做角色间通信或自动仲裁；
+- 计划级花费上限（P2-12 预算在编排上的落地）：`OrchestrationPlan.max_cost_usd`，任务花费取自内核
+  `UsageReported`；每个任务结束后累计检查，超限则置 `over_budget` 标志，剩余任务直接中止
+  （不再启动），正在运行的任务在下一次轮询边界 `abort`。上限为 0 表示不限制；
 - 合并回主干：`git merge --no-ff -m "orchestrate(<plan>): merge task <id>"`（ADR-0004 的 git CLI），
   冲突时用 `diff --diff-filter=U` 列出文件并 `merge --abort` 还原仓库，结果分类为
   `Merged / UpToDate / Conflict`（纯函数 `classify_merge`）。不做自动解决冲突，

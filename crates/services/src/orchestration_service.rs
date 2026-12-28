@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use ah_domain::{
     Error, KernelEvent, KernelId, MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask,
-    PlanStatus, Result, TaskRun, TaskStatus, merge_message, plan_status, task_branch,
-    task_prompt_with_upstream, validate_plan,
+    PlanStatus, Result, TaskRun, TaskStatus, merge_message, over_budget, plan_cost, plan_status,
+    task_branch, task_prompt_with_upstream, validate_plan,
 };
 use ah_ports::OrchestrationStore;
 use tracing::instrument;
@@ -37,6 +37,8 @@ pub struct OrchestrationSnapshot {
     pub status: PlanStatus,
     /// True while at least one worker thread is still alive.
     pub running: bool,
+    /// Accumulated spend of the run (USD), from the kernels' usage reports.
+    pub cost_usd: f64,
 }
 
 /// Shared, pollable state of one running plan.
@@ -48,6 +50,8 @@ pub struct OrchestrationRun {
     /// without polling the whole list.
     changed: std::sync::Condvar,
     cancelled: AtomicBool,
+    /// Set once the plan's spend ceiling is exceeded (remaining tasks abort).
+    over_budget: AtomicBool,
     finished: AtomicBool,
 }
 
@@ -59,6 +63,7 @@ impl OrchestrationRun {
             tasks: Mutex::new(plan.tasks.iter().map(TaskRun::pending).collect()),
             changed: std::sync::Condvar::new(),
             cancelled: AtomicBool::new(false),
+            over_budget: AtomicBool::new(false),
             finished: AtomicBool::new(false),
         }
     }
@@ -74,6 +79,7 @@ impl OrchestrationRun {
             plan_id: self.plan_id.clone(),
             status: plan_status(&tasks),
             running: !self.finished.load(Ordering::SeqCst),
+            cost_usd: plan_cost(&tasks),
             tasks,
         }
     }
@@ -81,11 +87,34 @@ impl OrchestrationRun {
     /// Asks every worker to stop at the next poll boundary.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.changed.notify_all();
     }
 
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Marks the run as over its spend ceiling and wakes the waiters.
+    fn mark_over_budget(&self) {
+        self.over_budget.store(true, Ordering::SeqCst);
+        self.changed.notify_all();
+    }
+
+    /// Whether a worker should stop: cancelled or out of budget.
+    #[must_use]
+    fn should_stop(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst) || self.over_budget.load(Ordering::SeqCst)
+    }
+
+    /// Why a worker stopped, for the error text of aborted tasks.
+    #[must_use]
+    fn stop_reason(&self) -> &'static str {
+        if self.over_budget.load(Ordering::SeqCst) {
+            "计划超出花费上限，任务未执行"
+        } else {
+            "已取消"
+        }
     }
 
     /// Millisecond epoch the run started.
@@ -301,6 +330,8 @@ struct TurnOutcome {
     status: TaskStatus,
     output: String,
     error: String,
+    /// Spend reported by the kernel for this turn (USD).
+    cost_usd: f64,
 }
 
 impl TurnOutcome {
@@ -309,6 +340,7 @@ impl TurnOutcome {
             status: TaskStatus::Failed,
             output: String::new(),
             error: error.into(),
+            cost_usd: 0.0,
         }
     }
 }
@@ -345,10 +377,16 @@ fn run_task(
     run.update(index, |state| {
         state.output = outcome.output;
         state.status = Some(outcome.status);
+        state.cost_usd = outcome.cost_usd;
         if !outcome.error.is_empty() {
             state.error = outcome.error;
         }
     });
+    // Spend is only known after the turn: once the plan is over its ceiling
+    // the remaining tasks must not start.
+    if over_budget(&run.snapshot().tasks, plan.max_cost_usd) {
+        run.mark_over_budget();
+    }
 }
 
 /// Working directory of one task: the plan's cwd, or a fresh worktree on the
@@ -406,8 +444,12 @@ fn wait_for_dependencies(
         return Some(Vec::new());
     }
     loop {
-        if run.is_cancelled() {
-            run.update(index, |state| state.status = Some(TaskStatus::Aborted));
+        if run.should_stop() {
+            let reason = run.stop_reason();
+            run.update(index, |state| {
+                state.status = Some(TaskStatus::Aborted);
+                reason.clone_into(&mut state.error);
+            });
             return None;
         }
         let ready = {
@@ -497,13 +539,15 @@ fn collect_turn(
     let mut output = String::new();
     let mut failure: Option<String> = None;
     let mut finished = false;
+    let mut cost_usd = 0.0;
     loop {
-        if run.is_cancelled() {
+        if run.should_stop() {
             let _ = session.abort();
             return TurnOutcome {
                 status: TaskStatus::Aborted,
                 output,
-                error: String::new(),
+                error: run.stop_reason().to_owned(),
+                cost_usd,
             };
         }
         if Instant::now() >= deadline {
@@ -517,6 +561,7 @@ fn collect_turn(
                 finished = true;
                 break;
             }
+            Ok(KernelEvent::UsageReported { cost_usd: cost, .. }) => cost_usd += cost,
             Ok(KernelEvent::Error { message }) => {
                 if failure.is_none() {
                     failure = Some(message);
@@ -541,6 +586,7 @@ fn collect_turn(
             status: TaskStatus::Failed,
             output,
             error: message,
+            cost_usd,
         };
     }
     if finished {
@@ -548,12 +594,14 @@ fn collect_turn(
             status: TaskStatus::Succeeded,
             output,
             error: String::new(),
+            cost_usd,
         }
     } else {
         TurnOutcome {
             status: TaskStatus::Failed,
             output,
             error: "kernel stopped without finishing".into(),
+            cost_usd,
         }
     }
 }
@@ -588,11 +636,14 @@ mod tests {
     struct EchoKernel {
         id: KernelId,
         sessions: AtomicUsize,
+        /// Spend reported through `UsageReported` (for budget tests).
+        cost_usd: f64,
     }
 
     struct EchoSession {
         tx: std::sync::Mutex<Vec<std::sync::mpsc::Sender<KernelEvent>>>,
         cwd: PathBuf,
+        cost_usd: f64,
     }
 
     impl KernelSession for EchoSession {
@@ -601,7 +652,7 @@ mod tests {
             for tx in self.tx.lock().expect("tx").iter() {
                 let _ = tx.send(KernelEvent::TextDelta(format!("echo: {message}")));
                 let _ = tx.send(KernelEvent::UsageReported {
-                    cost_usd: 0.0,
+                    cost_usd: self.cost_usd,
                     total_tokens: 0,
                     input_tokens: 0,
                     output_tokens: 0,
@@ -661,6 +712,7 @@ mod tests {
             Ok(Box::new(EchoSession {
                 tx: std::sync::Mutex::new(Vec::new()),
                 cwd: options.cwd.clone(),
+                cost_usd: self.cost_usd,
             }))
         }
         fn session_env(
@@ -759,17 +811,24 @@ mod tests {
     }
 
     fn service(git: Arc<dyn GitRunner>) -> OrchestrationService {
+        service_with_cost(git, 0.0)
+    }
+
+    /// Like [`service`], but every echo kernel reports `cost_usd` per turn.
+    fn service_with_cost(git: Arc<dyn GitRunner>, cost_usd: f64) -> OrchestrationService {
         let mut registry = crate::kernel_registry::KernelRegistry::new();
         registry
             .register(EchoKernel {
                 id: KernelId::new("echo-a"),
                 sessions: AtomicUsize::new(0),
+                cost_usd,
             })
             .expect("register a");
         registry
             .register(EchoKernel {
                 id: KernelId::new("echo-b"),
                 sessions: AtomicUsize::new(0),
+                cost_usd,
             })
             .expect("register b");
         let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(NoSecrets);
@@ -846,6 +905,7 @@ mod tests {
             cwd: PathBuf::from("/tmp/repo"),
             tasks,
             created_at: 0,
+            max_cost_usd: 0.0,
         }
     }
 
@@ -1101,6 +1161,48 @@ mod tests {
                 .output
                 .contains("You are the implementer.")
         );
+    }
+
+    #[test]
+    fn spend_ceiling_aborts_the_rest_of_the_plan() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        // Each task reports $0.02; the plan allows $0.01.
+        let service = service_with_cost(git, 0.02);
+        let mut plan = plan(vec![
+            task("a", "echo-a", false),
+            dependent("b", "echo-b", &["a"]),
+        ]);
+        plan.max_cost_usd = 0.01;
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        // `a` ran and reported its spend...
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Succeeded);
+        assert!((snapshot.tasks[0].cost_usd - 0.02).abs() < 1e-9);
+        // ...and `b` was aborted without ever running.
+        assert_eq!(snapshot.tasks[1].status(), TaskStatus::Aborted);
+        assert_eq!(snapshot.tasks[1].output, "");
+        assert!(
+            snapshot.tasks[1].error.contains("花费上限"),
+            "{}",
+            snapshot.tasks[1].error
+        );
+        assert!((snapshot.cost_usd - 0.02).abs() < 1e-9);
+        assert_eq!(snapshot.status, PlanStatus::Failed);
+    }
+
+    #[test]
+    fn no_ceiling_means_no_limit() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service_with_cost(git, 5.0);
+        let plan = plan(vec![
+            task("a", "echo-a", false),
+            dependent("b", "echo-b", &["a"]),
+        ]);
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        assert!((snapshot.cost_usd - 10.0).abs() < 1e-9);
     }
 
     #[test]

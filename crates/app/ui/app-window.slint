@@ -390,6 +390,7 @@ export global Texts {
     in-out property <string> orch-task-role: "角色（可选：planner / coder / reviewer / tester）";
     in-out property <string> orch-team-plan: "团队计划";
     in-out property <string> orch-team-goal-ph: "";
+    in-out property <string> orch-budget-ph: "";
     in-out property <string> orch-merge-all: "合并全部";
 
     // ---- remote hosts ----
@@ -1332,6 +1333,8 @@ export component AppWindow inherits Window {
     in-out property <string> orch-task-deps: "";
     in-out property <string> orch-task-role: "";
     in-out property <string> orch-team-goal: "";
+    in-out property <string> orch-new-budget: "";
+    in-out property <string> orch-cost: "";
     in-out property <bool> orch-task-isolate: false;
     in-out property <string> orch-result-detail: "";
     in-out property <string> orch-selected-task: "";
@@ -3949,6 +3952,7 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     LineEdit { text <=> root.orch-new-name; placeholder-text: Texts.orch-plan-name; horizontal-stretch: 1; }
                                     LineEdit { text <=> root.orch-new-cwd; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
+                                    LineEdit { text <=> root.orch-new-budget; placeholder-text: Texts.orch-budget-ph; width: 200px; }
                                 }
                                 Text { text: Texts.orch-tasks; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
                                 HorizontalLayout {
@@ -3985,7 +3989,8 @@ export component AppWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; vertical-alignment: center; }
+                                    Text { text: root.orch-cost; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; horizontal-stretch: 1; }
                                     RowButton { label: Texts.orch-merge-branch; primary: false; enabled: root.orch-selected-branch != ""; clicked => { root.orch-merge-result(); } }
                                     RowButton { label: Texts.orch-merge-all; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-merge-all(); } }
                                 }

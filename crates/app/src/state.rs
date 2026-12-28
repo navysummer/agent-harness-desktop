@@ -772,6 +772,13 @@ impl AppState {
         }
     }
 
+    /// Sets the draft's spend ceiling (USD, empty = no limit).
+    pub fn set_orch_draft_budget(&self, budget: &str) {
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            budget.trim().clone_into(&mut draft.max_cost_usd);
+        }
+    }
+
     /// Clears the draft ("新建计划").
     pub fn reset_orch_draft(&self) {
         if let Ok(mut draft) = self.orch_draft.lock() {
@@ -835,6 +842,11 @@ impl AppState {
             *draft = OrchDraft {
                 name: plan.name.clone(),
                 cwd: plan.cwd.to_string_lossy().into_owned(),
+                max_cost_usd: if plan.max_cost_usd > 0.0 {
+                    format!("{:.2}", plan.max_cost_usd)
+                } else {
+                    String::new()
+                },
                 tasks: plan.tasks.clone(),
             };
         }
@@ -876,12 +888,20 @@ impl AppState {
         } else {
             std::path::PathBuf::from(draft.cwd.trim())
         };
+        let max_cost_usd = draft
+            .max_cost_usd
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|budget| budget.is_finite() && *budget >= 0.0)
+            .unwrap_or(0.0);
         ah_domain::OrchestrationPlan {
             id,
             name: draft.name.trim().to_owned(),
             cwd,
             tasks: draft.tasks,
             created_at: now_millis(),
+            max_cost_usd,
         }
     }
 
@@ -953,6 +973,8 @@ struct RemoteStream {
 pub struct OrchDraft {
     pub name: String,
     pub cwd: String,
+    /// Spend ceiling in USD as typed (empty / 0 = no limit).
+    pub max_cost_usd: String,
     pub tasks: Vec<ah_domain::OrchestrationTask>,
 }
 
