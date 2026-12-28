@@ -198,6 +198,15 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// JSON map of `provider/id` -> `{ hidden, updated_at }` for the model
+    /// table (visibility toggle + "更新时间" column).
+    fn model_meta(&self) -> String {
+        String::new()
+    }
+    fn set_model_meta(&self, _meta: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// JSON map of kernel id -> manual executable path (设置 → 手动路径).
     fn kernel_paths(&self) -> String {
         String::new()

@@ -289,6 +289,7 @@ export global Texts {
     in-out property <string> ph-model-max: "最大输出（tokens）";
     in-out property <string> lbl-model-reasoning: "推理";
     in-out property <string> lbl-model-vision: "视觉";
+    in-out property <string> th-visible: "可见";
     in-out property <string> cap-reasoning: "推理";
     in-out property <string> cap-vision: "视觉";
     in-out property <string> models-catalog-unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。";
@@ -367,6 +368,8 @@ export struct ProviderRow {
     avatar: string,
     /// "Authorized to N agents" badge; empty when never authorized.
     authorized: string,
+    /// Union of the catalog capabilities of this provider's models.
+    capabilities: string,
 }
 
 export struct FileRow {
@@ -515,6 +518,10 @@ export struct ModelCatalogRow {
     capabilities: string,
     /// Context window, e.g. "1.0M" / "128K"; empty when unknown.
     context: string,
+    /// Whether the model is shown in pickers (visibility toggle).
+    visible: bool,
+    /// Last change of the entry ("3 天前"), empty when never edited.
+    updated: string,
 }
 
 export struct RunRow {
@@ -1311,6 +1318,7 @@ export component AppWindow inherits Window {
     callback model-delete(string, string);
     callback model-save();
     callback model-cancel();
+    callback toggle-model-visible(string, string);
     in-out property <string> catalog-updated: "";
     in-out property <bool> model-catalog-supported: true;
     in-out property <bool> mask-accounts: true;
@@ -3088,6 +3096,7 @@ export component AppWindow inherits Window {
                                             Text { text: Texts.th-name; width: 220px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: Texts.th-protocol; width: 150px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: Texts.th-models; width: 60px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: Texts.th-capabilities; width: 110px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: Texts.th-badge; width: 80px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: Texts.th-updated; width: 100px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: Texts.th-gateway; width: 60px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
@@ -3146,6 +3155,8 @@ export component AppWindow inherits Window {
                                                     Text { text: provider.protocol; width: 150px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
                                                     // 模型数
                                                     Text { text: provider.models-count; width: 60px; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                                    // 能力
+                                                    Text { text: provider.capabilities == "" ? "—" : provider.capabilities; width: 110px; font-size: Theme.font-small; color: provider.capabilities == "" ? Theme.text-dim : Theme.accent; vertical-alignment: center; overflow: elide; }
                                                     // 标识 pill
                                                     Rectangle {
                                                         width: 80px;
@@ -3275,6 +3286,9 @@ export component AppWindow inherits Window {
                                             Text { text: Texts.th-protocol; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 130px; vertical-alignment: center; }
                                             Text { text: Texts.th-capabilities; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 130px; vertical-alignment: center; }
                                             Text { text: Texts.th-context; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 80px; vertical-alignment: center; }
+                                            Text { text: Texts.th-visible; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 56px; vertical-alignment: center; }
+                                            Text { text: Texts.th-updated; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 90px; vertical-alignment: center; }
+                                            Rectangle { width: 52px; }
                                         }
                                         Rectangle { height: 1px; background: Theme.border; }
                                         ListView {
@@ -3295,6 +3309,15 @@ export component AppWindow inherits Window {
                                                     Text { text: model.protocol; font-size: Theme.font-small; color: Theme.text-dim; width: 130px; overflow: elide; vertical-alignment: center; }
                                                     Text { text: model.capabilities == "" ? "—" : model.capabilities; font-size: Theme.font-small; color: model.capabilities == "" ? Theme.text-dim : Theme.accent; width: 130px; overflow: elide; vertical-alignment: center; }
                                                     Text { text: model.context == "" ? "—" : model.context; font-size: Theme.font-small; color: Theme.text-dim; width: 80px; overflow: elide; vertical-alignment: center; }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        width: 56px;
+                                                        GoldSwitch {
+                                                            checked: model.visible;
+                                                            toggled => { root.toggle-model-visible(model.provider, model.model-id); }
+                                                        }
+                                                    }
+                                                    Text { text: model.updated == "" ? "—" : model.updated; font-size: Theme.font-small; color: Theme.text-dim; width: 90px; overflow: elide; vertical-alignment: center; }
                                                     if root.model-editable: NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.model-edit(model.provider, model.model-id); } }
                                                     if root.model-editable: NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.model-delete(model.provider, model.model-id); } }
                                                 }

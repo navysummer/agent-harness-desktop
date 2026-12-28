@@ -1598,6 +1598,15 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     .next()
                     .map_or("?".to_owned(), |c| c.to_uppercase().to_string());
                 let (protocol, models_count) = catalog_stats(&name);
+                // Union of the capabilities of this provider's models.
+                let mut caps: Vec<&str> = Vec::new();
+                if catalog.iter().any(|m| m.provider == name && m.reasoning) {
+                    caps.push(texts.cap_reasoning);
+                }
+                if catalog.iter().any(|m| m.provider == name && m.vision) {
+                    caps.push(texts.cap_vision);
+                }
+                let capabilities = caps.join(" · ");
                 ProviderRow {
                     id: id.into(),
                     name: name.into(),
@@ -1609,6 +1618,7 @@ pub(crate) fn refresh_providers(app: &AppWindow, state: &AppState) {
                     account: key_source_label(&texts, source).into(),
                     protocol: protocol.into(),
                     models_count: models_count.into(),
+                    capabilities: capabilities.into(),
                     updated: updated.map_or("—".into(), relative_time).into(),
                     avatar: avatar.into(),
                     authorized: if authorized == 0 {
@@ -3793,6 +3803,21 @@ fn wire_model_form(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
 
+    app.on_toggle_model_visible({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |provider, id| {
+            let Some(app) = weak.upgrade() else { return };
+            let key = format!("{provider}/{id}");
+            let (hidden, updated_at) = model_meta_map(&state)
+                .get(&key)
+                .copied()
+                .unwrap_or((false, 0));
+            write_model_meta(&state, &key, !hidden, updated_at);
+            refresh_model_rows(&app, &state);
+        }
+    });
+
     app.on_model_cancel({
         let weak = app.as_weak();
         move || {
@@ -3834,6 +3859,17 @@ fn wire_model_mutations(app: &AppWindow, state: &Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(()) => {
+                            // Mark the entry as edited so "更新时间" reflects it.
+                            let key = format!("{}/{}", spec.provider, spec.id);
+                            let hidden = model_meta_map(&state)
+                                .get(&key)
+                                .copied()
+                                .unwrap_or((false, 0))
+                                .0;
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+                            write_model_meta(&state, &key, hidden, now_ms);
                             app.set_model_form_status(
                                 state.text().msg_model_saved.replace("{e}", &spec.id).into(),
                             );
@@ -3902,11 +3938,54 @@ fn format_context(tokens: u64) -> String {
     }
 }
 
+/// `provider/id` -> (`hidden`, `updated_at`) from the stored `model_meta` JSON.
+fn model_meta_map(state: &AppState) -> std::collections::HashMap<String, (bool, u64)> {
+    let raw = state.ui_settings().model_meta();
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return std::collections::HashMap::new();
+    };
+    let mut map = std::collections::HashMap::new();
+    if let Some(object) = value.as_object() {
+        for (key, entry) in object {
+            let hidden = entry
+                .get("hidden")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            let updated_at = entry
+                .get("updated_at")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0);
+            map.insert(key.clone(), (hidden, updated_at));
+        }
+    }
+    map
+}
+
+/// Records visibility / last-change time for one model entry.
+fn write_model_meta(state: &AppState, key: &str, hidden: bool, updated_at: u64) {
+    let map = model_meta_map(state);
+    let mut object = serde_json::Map::new();
+    for (existing, (hidden, updated)) in map {
+        object.insert(
+            existing,
+            serde_json::json!({ "hidden": hidden, "updated_at": updated }),
+        );
+    }
+    object.insert(
+        key.to_owned(),
+        serde_json::json!({ "hidden": hidden, "updated_at": updated_at }),
+    );
+    let json = serde_json::to_string(&serde_json::Value::Object(object))
+        .unwrap_or_else(|_| "{}".to_owned());
+    let _ = state.ui_settings().set_model_meta(&json);
+}
+
 /// Builds the model table rows (filtered by `needle`) from the catalog.
 fn model_rows(
     models: &[ah_domain::ModelInfo],
     needle: &str,
     texts: &crate::text::UiTexts,
+    meta: &std::collections::HashMap<String, (bool, u64)>,
 ) -> Vec<crate::ModelCatalogRow> {
     let needle = needle.trim().to_lowercase();
     models
@@ -3925,6 +4004,8 @@ fn model_rows(
             if m.vision {
                 caps.push(texts.cap_vision);
             }
+            let key = format!("{}/{}", m.provider, m.model_id);
+            let (hidden, updated_at) = meta.get(&key).copied().unwrap_or((false, 0));
             crate::ModelCatalogRow {
                 provider: m.provider.clone().into(),
                 model_id: m.model_id.clone().into(),
@@ -3935,16 +4016,25 @@ fn model_rows(
                     .context_window
                     .map_or_else(String::new, format_context)
                     .into(),
+                visible: !hidden,
+                updated: if updated_at == 0 {
+                    String::new()
+                } else {
+                    relative_time(updated_at)
+                }
+                .into(),
             }
         })
         .collect()
 }
 
 fn refresh_model_rows(app: &AppWindow, state: &AppState) {
+    let meta = model_meta_map(state);
     let rows = model_rows(
         &state.model_catalog(),
         &app.get_model_filter(),
         &state.text(),
+        &meta,
     );
     app.set_model_catalog(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
@@ -6150,15 +6240,25 @@ mod tests {
                 context_window: None,
             },
         ];
-        let rows = model_rows(&models, "", &texts);
+        let mut meta = std::collections::HashMap::new();
+        meta.insert(
+            "sensenova/deepseek-flash".to_owned(),
+            (false, 1_700_000_000_000_u64),
+        );
+        meta.insert("other/m2".to_owned(), (true, 0_u64));
+        let rows = model_rows(&models, "", &texts, &meta);
         assert_eq!(rows.len(), 2);
+        assert!(rows[0].visible, "not hidden by default");
+        assert!(!rows[0].updated.is_empty(), "edited entries show a time");
+        assert!(!rows[1].visible, "hidden flag hides the model");
+        assert_eq!(rows[1].updated, "");
         assert_eq!(rows[0].protocol, "openai-completions");
         assert_eq!(rows[0].capabilities, "推理 · 视觉");
         assert_eq!(rows[0].context, "1.0M");
         assert_eq!(rows[1].capabilities, "");
         assert_eq!(rows[1].context, "");
 
-        let filtered = model_rows(&models, "DEEPSEEK", &texts);
+        let filtered = model_rows(&models, "DEEPSEEK", &texts, &meta);
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].model_id, "deepseek-flash");
     }

@@ -358,6 +358,7 @@ pub struct UiTexts {
     pub th_model: &'static str,
     pub th_capabilities: &'static str,
     pub th_context: &'static str,
+    pub th_visible: &'static str,
     pub ph_filter_models: &'static str,
     pub cap_reasoning: &'static str,
     pub cap_vision: &'static str,
@@ -810,6 +811,7 @@ const ZH: UiTexts = UiTexts {
     th_model: "模型",
     th_capabilities: "能力",
     th_context: "上下文",
+    th_visible: "可见",
     ph_filter_models: "筛选模型…",
     cap_reasoning: "推理",
     cap_vision: "视觉",
@@ -1263,6 +1265,7 @@ const EN: UiTexts = UiTexts {
     th_model: "Model",
     th_capabilities: "Capabilities",
     th_context: "Context",
+    th_visible: "Visible",
     ph_filter_models: "Filter models…",
     cap_reasoning: "Reasoning",
     cap_vision: "Vision",
@@ -1585,6 +1588,7 @@ fn apply_models_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_th_model(t.th_model.into());
     global.set_th_capabilities(t.th_capabilities.into());
     global.set_th_context(t.th_context.into());
+    global.set_th_visible(t.th_visible.into());
     global.set_ph_filter_models(t.ph_filter_models.into());
     global.set_cap_reasoning(t.cap_reasoning.into());
     global.set_cap_vision(t.cap_vision.into());
