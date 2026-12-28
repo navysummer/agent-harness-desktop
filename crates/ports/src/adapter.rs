@@ -173,6 +173,33 @@ pub trait KernelAdapter: Send + Sync {
         Ok(())
     }
 
+    /// Whether the kernel lets the app edit its own model registry.
+    fn supports_model_editing(&self) -> bool {
+        false
+    }
+
+    /// Models declared in the kernel's own config (editable registry).
+    fn config_models(&self) -> Result<Vec<ah_domain::ModelSpec>> {
+        Ok(Vec::new())
+    }
+
+    /// Adds or replaces one model entry in the kernel's config
+    /// (atomic + backup, unrelated keys preserved).
+    fn save_model(&self, spec: &ah_domain::ModelSpec) -> Result<()> {
+        let _ = spec;
+        Err(ah_domain::Error::Storage(
+            "this kernel has no editable model registry".into(),
+        ))
+    }
+
+    /// Removes one model entry from the kernel's config.
+    fn delete_model(&self, provider: &str, id: &str) -> Result<()> {
+        let _ = (provider, id);
+        Err(ah_domain::Error::Storage(
+            "this kernel has no editable model registry".into(),
+        ))
+    }
+
     /// Lists the models the kernel offers, without a live session (P1.5
     /// 模型页). Implementations may spawn a short-lived control session.
     fn catalog_models(&self) -> Result<Vec<ModelInfo>> {

@@ -506,6 +506,46 @@ impl KernelService {
             .save_agent_def(def)
     }
 
+    /// Whether the kernel exposes an editable model registry.
+    #[must_use]
+    pub fn supports_model_editing(&self, kernel: &KernelId) -> bool {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .is_some_and(|adapter| adapter.supports_model_editing())
+    }
+
+    /// Models declared in the kernel's own config.
+    pub fn config_models(&self, kernel: &KernelId) -> Result<Vec<ah_domain::ModelSpec>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .config_models()
+    }
+
+    /// Adds or replaces one model entry in the kernel's config.
+    pub fn save_model(&self, kernel: &KernelId, spec: &ah_domain::ModelSpec) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .save_model(spec)
+    }
+
+    /// Removes one model entry from the kernel's config.
+    pub fn delete_model(&self, kernel: &KernelId, provider: &str, id: &str) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .delete_model(provider, id)
+    }
+
     /// Models the kernel offers without a live session (模型页).
     pub fn catalog_models(&self, kernel: &KernelId) -> Result<Vec<ah_domain::ModelInfo>> {
         self.registry

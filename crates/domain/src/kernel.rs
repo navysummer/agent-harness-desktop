@@ -102,6 +102,32 @@ pub struct ModelInfo {
     pub context_window: Option<u64>,
 }
 
+/// One editable model entry in a kernel's own config (the model editor).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelSpec {
+    pub provider: String,
+    pub id: String,
+    pub name: String,
+    pub api: Option<String>,
+    pub reasoning: bool,
+    pub vision: bool,
+    pub context_window: Option<u64>,
+    pub max_tokens: Option<u64>,
+}
+
+impl ModelSpec {
+    /// Minimal validation before writing to a kernel config.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.provider.trim().is_empty() || self.id.trim().is_empty() {
+            return Err("provider and model id are required".into());
+        }
+        if self.id.contains('/') || self.id.contains('\n') {
+            return Err("model id must not contain `/` or newlines".into());
+        }
+        Ok(())
+    }
+}
+
 /// Result of probing whether a kernel is installed and usable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelDetection {

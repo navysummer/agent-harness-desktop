@@ -276,6 +276,22 @@ impl KernelAdapter for PiKernelAdapter {
         models
     }
 
+    fn supports_model_editing(&self) -> bool {
+        true
+    }
+
+    fn config_models(&self) -> Result<Vec<ah_domain::ModelSpec>> {
+        config_writer::read_config_models(&self.agent_dir)
+    }
+
+    fn save_model(&self, spec: &ah_domain::ModelSpec) -> Result<()> {
+        config_writer::save_config_model(&self.agent_dir, spec)
+    }
+
+    fn delete_model(&self, provider: &str, id: &str) -> Result<()> {
+        config_writer::delete_config_model(&self.agent_dir, provider, id)
+    }
+
     fn native_settings(&self) -> Result<serde_json::Value> {
         config_writer::read_native_settings(&self.agent_dir)
     }

@@ -67,6 +67,176 @@ pub fn activate(
     Ok(())
 }
 
+// ------------------------------------------------------------- model registry
+
+/// Models declared in `models.json` (all providers, file order).
+pub fn read_config_models(agent_dir: &std::path::Path) -> Result<Vec<ah_domain::ModelSpec>> {
+    let path = agent_dir.join("models.json");
+    let Some(bytes) = ah_infra::read_optional(&path)
+        .map_err(|e| Error::Storage(format!("reading {}: {e}", path.display())))?
+    else {
+        return Ok(Vec::new());
+    };
+    let root: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+    let mut models = Vec::new();
+    if let Some(providers) = root.get("providers").and_then(serde_json::Value::as_object) {
+        for (provider, entry) in providers {
+            let Some(list) = entry.get("models").and_then(serde_json::Value::as_array) else {
+                continue;
+            };
+            for model in list {
+                let Some(id) = model.get("id").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                models.push(spec_from(provider, model, id));
+            }
+        }
+    }
+    Ok(models)
+}
+
+fn spec_from(provider: &str, model: &serde_json::Value, id: &str) -> ah_domain::ModelSpec {
+    ah_domain::ModelSpec {
+        provider: provider.to_owned(),
+        id: id.to_owned(),
+        name: model
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(id)
+            .to_owned(),
+        api: model
+            .get("api")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        reasoning: model
+            .get("reasoning")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+        vision: model
+            .get("input")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|inputs| inputs.iter().any(|input| input.as_str() == Some("image"))),
+        context_window: model
+            .get("contextWindow")
+            .and_then(serde_json::Value::as_u64),
+        max_tokens: model.get("maxTokens").and_then(serde_json::Value::as_u64),
+    }
+}
+
+/// Adds or replaces one model entry under its provider, preserving every
+/// other key in `models.json` (atomic + backup).
+pub fn save_config_model(agent_dir: &std::path::Path, spec: &ah_domain::ModelSpec) -> Result<()> {
+    spec.validate().map_err(Error::InvalidProfile)?;
+    let path = agent_dir.join("models.json");
+    let mut root = read_models_root(&path)?;
+    let providers = root
+        .as_object_mut()
+        .ok_or_else(|| Error::InvalidProfile(format!("{}: expected an object", path.display())))?
+        .entry("providers")
+        .or_insert_with(|| serde_json::json!({}));
+    let providers = providers.as_object_mut().ok_or_else(|| {
+        Error::InvalidProfile(format!("{}: `providers` must be an object", path.display()))
+    })?;
+    let provider = providers.get_mut(&spec.provider).ok_or_else(|| {
+        Error::InvalidProfile(format!(
+            "provider `{}` is not configured in {}",
+            spec.provider,
+            path.display()
+        ))
+    })?;
+    let provider = provider.as_object_mut().ok_or_else(|| {
+        Error::InvalidProfile(format!(
+            "{}: provider `{}` must be an object",
+            path.display(),
+            spec.provider
+        ))
+    })?;
+    let list = provider
+        .entry("models")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .ok_or_else(|| {
+            Error::InvalidProfile(format!("{}: `models` must be an array", path.display()))
+        })?;
+
+    let existing = list.iter_mut().find(|model| {
+        model.get("id").and_then(serde_json::Value::as_str) == Some(spec.id.as_str())
+    });
+    match existing {
+        Some(model) => {
+            // Merge into the existing entry so kernel-only keys
+            // (thinkingLevelMap, cost, …) survive an edit.
+            if let Some(object) = model.as_object_mut() {
+                object.insert("id".into(), serde_json::json!(spec.id));
+                object.insert("name".into(), serde_json::json!(spec.name));
+                object.insert("reasoning".into(), serde_json::json!(spec.reasoning));
+                let mut inputs = vec![serde_json::json!("text")];
+                if spec.vision {
+                    inputs.push(serde_json::json!("image"));
+                }
+                object.insert("input".into(), serde_json::Value::Array(inputs));
+                if let Some(context) = spec.context_window {
+                    object.insert("contextWindow".into(), serde_json::json!(context));
+                }
+                if let Some(max) = spec.max_tokens {
+                    object.insert("maxTokens".into(), serde_json::json!(max));
+                }
+                if let Some(api) = &spec.api {
+                    object.insert("api".into(), serde_json::json!(api));
+                }
+            }
+        }
+        None => list.push(serde_json::json!({
+            "id": spec.id,
+            "name": spec.name,
+            "reasoning": spec.reasoning,
+            "input": if spec.vision { vec!["text", "image"] } else { vec!["text"] },
+            "contextWindow": spec.context_window,
+            "maxTokens": spec.max_tokens,
+            "api": spec.api,
+        })),
+    }
+    write_models_root(&path, &root)
+}
+
+/// Removes one model entry; unknown ids are reported so the UI can say why.
+pub fn delete_config_model(agent_dir: &std::path::Path, provider: &str, id: &str) -> Result<()> {
+    let path = agent_dir.join("models.json");
+    let mut root = read_models_root(&path)?;
+    let list = root
+        .get_mut("providers")
+        .and_then(|providers| providers.get_mut(provider))
+        .and_then(|provider| provider.get_mut("models"))
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or_else(|| Error::Storage(format!("provider `{provider}` has no models")))?;
+    let before = list.len();
+    list.retain(|model| model.get("id").and_then(serde_json::Value::as_str) != Some(id));
+    if list.len() == before {
+        return Err(Error::Storage(format!(
+            "model `{id}` does not exist under `{provider}`"
+        )));
+    }
+    write_models_root(&path, &root)
+}
+
+fn read_models_root(path: &std::path::Path) -> Result<serde_json::Value> {
+    let raw = ah_infra::read_optional(path)
+        .map_err(|e| Error::Storage(format!("reading {}: {e}", path.display())))?;
+    match raw {
+        Some(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
+        None => Ok(serde_json::json!({})),
+    }
+}
+
+fn write_models_root(path: &std::path::Path, root: &serde_json::Value) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(root)
+        .map_err(|e| Error::Storage(format!("serializing models.json: {e}")))?;
+    ah_infra::atomic_write_with_backup(path, &bytes)
+        .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
 fn write_models_json(
     agent_dir: &std::path::Path,
     profile: &ProviderProfile,
@@ -689,6 +859,118 @@ pub fn activate_existing(
         .map_err(|e| Error::Storage(format!("serializing settings.json: {e}")))?;
     ah_infra::atomic_write_with_backup(&path, &bytes)
         .map_err(|e| Error::Storage(format!("writing {}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod model_registry_tests {
+    use super::*;
+    use ah_domain::ModelSpec;
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("ah-models-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        dir
+    }
+
+    fn seed(dir: &std::path::Path) {
+        let models = serde_json::json!({
+            "providers": {
+                "sensenova": {
+                    "name": "sensenova",
+                    "baseUrl": "https://example.invalid/v1",
+                    "models": [
+                        { "id": "deepseek-flash", "name": "flash", "reasoning": true,
+                          "input": ["text", "image"], "contextWindow": 1_048_576,
+                          "thinkingLevelMap": { "high": "high" } }
+                    ]
+                },
+                "other": { "name": "other", "models": [] }
+            }
+        });
+        std::fs::write(
+            dir.join("models.json"),
+            serde_json::to_vec_pretty(&models).expect("json"),
+        )
+        .expect("write");
+    }
+
+    fn spec(id: &str) -> ModelSpec {
+        ModelSpec {
+            provider: "sensenova".into(),
+            id: id.into(),
+            name: format!("{id}-name"),
+            api: Some("openai-completions".into()),
+            reasoning: true,
+            vision: false,
+            context_window: Some(128_000),
+            max_tokens: Some(4096),
+        }
+    }
+
+    #[test]
+    fn reads_models_from_the_config() {
+        let dir = temp_dir("read");
+        seed(&dir);
+        let models = read_config_models(&dir).expect("read");
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].provider, "sensenova");
+        assert_eq!(models[0].id, "deepseek-flash");
+        assert!(models[0].reasoning && models[0].vision);
+        assert_eq!(models[0].context_window, Some(1_048_576));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_adds_updates_and_preserves_other_keys() {
+        let dir = temp_dir("save");
+        seed(&dir);
+        save_config_model(&dir, &spec("new-model")).expect("add");
+        let models = read_config_models(&dir).expect("read");
+        assert_eq!(models.len(), 2);
+        assert!(models.iter().any(|m| m.id == "new-model"));
+
+        // Editing keeps kernel-only keys (thinkingLevelMap) and other providers.
+        let mut edited = spec("deepseek-flash");
+        edited.name = "renamed".into();
+        edited.vision = true;
+        save_config_model(&dir, &edited).expect("update");
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("models.json")).expect("raw"))
+                .expect("json");
+        let entry = &raw["providers"]["sensenova"]["models"][0];
+        assert_eq!(entry["name"], "renamed");
+        assert_eq!(entry["input"], serde_json::json!(["text", "image"]));
+        assert_eq!(entry["thinkingLevelMap"]["high"], "high");
+        assert!(raw["providers"]["other"].is_object());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_removes_only_the_named_model() {
+        let dir = temp_dir("delete");
+        seed(&dir);
+        save_config_model(&dir, &spec("extra")).expect("add");
+        delete_config_model(&dir, "sensenova", "extra").expect("delete");
+        let models = read_config_models(&dir).expect("read");
+        assert_eq!(models.len(), 1);
+        assert!(delete_config_model(&dir, "sensenova", "nope").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_provider_and_bad_ids_are_rejected() {
+        let dir = temp_dir("reject");
+        seed(&dir);
+        let mut bad = spec("x");
+        bad.provider = "missing".into();
+        assert!(save_config_model(&dir, &bad).is_err());
+
+        let mut slash = spec("a/b");
+        slash.provider = "sensenova".into();
+        assert!(save_config_model(&dir, &slash).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
