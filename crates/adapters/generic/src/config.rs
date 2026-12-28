@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ah_domain::{AgentDef, Error, McpServer, Result, parse_agent_markdown};
+use ah_domain::{AgentDef, Error, McpServer, Result, ScannedMcp, parse_agent_markdown};
 
 /// How a kernel's MCP configuration file is formatted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +196,189 @@ fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Resu
     ah_infra::atomic_write_with_backup(path, text.as_bytes()).map_err(|e| read_io(&e))
 }
 
+/// MCP servers configured by other tools on this machine (the import
+/// dialog's scan): the same sources the Pi adapter scans, plus the CLIs whose
+/// configs this module can read.
+#[must_use]
+pub fn scan_external_mcp() -> Vec<ScannedMcp> {
+    let Some(home) = ah_infra::home_dir() else {
+        return Vec::new();
+    };
+    scan_external_mcp_from(&home)
+}
+
+/// The injectable core of [`scan_external_mcp`]: every candidate that exists
+/// and parses contributes its servers, first tool wins on name clashes.
+#[must_use]
+pub fn scan_external_mcp_from(home: &Path) -> Vec<ScannedMcp> {
+    #[cfg(target_os = "macos")]
+    let app_support = home.join("Library").join("Application Support");
+    #[cfg(not(target_os = "macos"))]
+    let app_support = home.join(".config");
+    let json = McpFlavor::Json;
+    let candidates: Vec<(String, PathBuf, &'static str, McpFlavor)> = vec![
+        (
+            "Claude Desktop".to_owned(),
+            app_support
+                .join("Claude")
+                .join("claude_desktop_config.json"),
+            "mcpServers",
+            json,
+        ),
+        (
+            "Cursor".to_owned(),
+            home.join(".cursor").join("mcp.json"),
+            "mcpServers",
+            json,
+        ),
+        (
+            "Windsurf".to_owned(),
+            home.join(".codeium")
+                .join("windsurf")
+                .join("mcp_config.json"),
+            "mcpServers",
+            json,
+        ),
+        (
+            "VS Code".to_owned(),
+            app_support.join("Code").join("User").join("mcp.json"),
+            "servers",
+            json,
+        ),
+        (
+            "Pi".to_owned(),
+            home.join(".pi").join("agent").join("mcp.json"),
+            "mcpServers",
+            json,
+        ),
+        (
+            "Claude Code".to_owned(),
+            home.join(".claude.json"),
+            "mcpServers",
+            json,
+        ),
+        (
+            "Codex".to_owned(),
+            home.join(".codex").join("config.toml"),
+            "mcp_servers",
+            McpFlavor::Toml,
+        ),
+        (
+            "Gemini CLI".to_owned(),
+            home.join(".gemini").join("settings.json"),
+            "mcpServers",
+            json,
+        ),
+    ];
+    let mut found: Vec<ScannedMcp> = Vec::new();
+    for (label, path, key, flavor) in candidates {
+        let config = McpConfig {
+            file: "",
+            key,
+            flavor,
+        };
+        for server in read_servers(&path, &config).unwrap_or_default() {
+            if found.iter().any(|s| s.server.name == server.name) {
+                continue;
+            }
+            found.push(ScannedMcp {
+                source: label.clone(),
+                server,
+            });
+        }
+    }
+    found
+}
+
+/// Reads a kernel's primary config file as a JSON value (TOML files are
+/// converted; a missing file reads as `{}`).
+pub fn read_settings(path: &Path) -> Result<serde_json::Value> {
+    let Some(bytes) = ah_infra::read_optional(path).map_err(|e| read_io(&e))? else {
+        return Ok(serde_json::json!({}));
+    };
+    let text = String::from_utf8(bytes)
+        .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
+    if is_toml(path) {
+        let table: toml::Table = toml::from_str(&text)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+        serde_json::to_value(table)
+            .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))
+    } else {
+        serde_json::from_str(&text)
+            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))
+    }
+}
+
+/// Writes one dot-path key (`a.b.c` creates nested objects) into a kernel's
+/// config file, preserving everything else (atomic + backup).
+pub fn write_setting(path: &Path, key: &str, value: &serde_json::Value) -> Result<()> {
+    if key.trim().is_empty() {
+        return Err(Error::InvalidProfile("setting key is required".into()));
+    }
+    let mut root = read_settings(path)?;
+    let mut node = &mut root;
+    for segment in key.split('.') {
+        let Some(map) = node.as_object_mut() else {
+            return Err(Error::InvalidProfile(format!(
+                "{}: `{}` is not an object",
+                path.display(),
+                key
+            )));
+        };
+        node = map
+            .entry(segment.to_owned())
+            .or_insert_with(|| serde_json::json!({}));
+    }
+    *node = value.clone();
+    let text = if is_toml(path) {
+        let table: toml::Table = serde_json::from_value(root)
+            .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?;
+        toml::to_string_pretty(&table)
+            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+    } else {
+        serde_json::to_string_pretty(&root)
+            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+    };
+    ah_infra::atomic_write_with_backup(path, text.as_bytes()).map_err(|e| read_io(&e))
+}
+
+/// Removes one dot-path key from a kernel's config file (no-op when absent).
+pub fn remove_setting(path: &Path, key: &str) -> Result<()> {
+    if !path.exists() || key.trim().is_empty() {
+        return Ok(());
+    }
+    let mut root = read_settings(path)?;
+    let segments: Vec<&str> = key.split('.').collect();
+    let Some((last, parents)) = segments.split_last() else {
+        return Ok(());
+    };
+    let mut node = &mut root;
+    for segment in parents {
+        let Some(next) = node.get_mut(*segment) else {
+            return Ok(());
+        };
+        node = next;
+    }
+    if let Some(map) = node.as_object_mut() {
+        map.remove(*last);
+    }
+    let text = if is_toml(path) {
+        let table: toml::Table = serde_json::from_value(root)
+            .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?;
+        toml::to_string_pretty(&table)
+            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+    } else {
+        serde_json::to_string_pretty(&root)
+            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+    };
+    ah_infra::atomic_write_with_backup(path, text.as_bytes()).map_err(|e| read_io(&e))
+}
+
+/// Whether a config file is TOML (by extension).
+fn is_toml(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "toml")
+}
+
 /// Subagent definitions of one agent directory (`*.md` with frontmatter).
 pub fn read_agent_defs(dir: &Path) -> Vec<AgentDef> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -318,6 +501,84 @@ mod tests {
         assert!(raw.contains("gpt-5"), "{raw}");
         remove_server(&path, &config, "web").expect("remove");
         assert_eq!(read_servers(&path, &config).expect("read").len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_mcp_scan_reads_other_tools_and_dedupes() {
+        let home = temp("scan");
+        #[cfg(target_os = "macos")]
+        let claude_dir = home.join("Library/Application Support/Claude");
+        #[cfg(not(target_os = "macos"))]
+        let claude_dir = home.join(".config/Claude");
+        std::fs::create_dir_all(&claude_dir).expect("dir");
+        std::fs::write(
+            claude_dir.join("claude_desktop_config.json"),
+            r#"{"mcpServers":{"fs":{"command":"npx","args":["-y","fs"]}}}"#,
+        )
+        .expect("seed");
+        // The same name in a second tool is reported once (first tool wins).
+        std::fs::create_dir_all(home.join(".cursor")).expect("dir");
+        std::fs::write(
+            home.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"fs":{"command":"other"},"web":{"url":"https://x.test"}}}"#,
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".codex")).expect("dir");
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            "[mcp_servers.toml_server]\ncommand = \"codex-mcp\"\n",
+        )
+        .expect("seed");
+
+        let found = scan_external_mcp_from(&home);
+        let names: Vec<&str> = found.iter().map(|s| s.server.name.as_str()).collect();
+        assert!(names.contains(&"fs"));
+        assert!(names.contains(&"web"));
+        assert!(names.contains(&"toml_server"));
+        assert_eq!(names.iter().filter(|n| **n == "fs").count(), 1, "deduped");
+        let fs = found.iter().find(|s| s.server.name == "fs").expect("fs");
+        assert_eq!(fs.source, "Claude Desktop");
+        let toml_server = found
+            .iter()
+            .find(|s| s.server.name == "toml_server")
+            .expect("toml server");
+        assert_eq!(toml_server.source, "Codex");
+        assert_eq!(toml_server.server.command.as_deref(), Some("codex-mcp"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn native_settings_read_and_write_round_trip() {
+        let dir = temp("settings");
+        let json = dir.join("settings.json");
+        std::fs::write(&json, r#"{"theme":"dark","model":"opus"}"#).expect("seed");
+        assert_eq!(read_settings(&json).expect("read")["theme"], "dark");
+        // A nested dot path is created and everything else survives.
+        write_setting(
+            &json,
+            "permissions.allow",
+            &serde_json::json!(["Bash", "Read"]),
+        )
+        .expect("write");
+        let back = read_settings(&json).expect("read");
+        assert_eq!(back["permissions"]["allow"][0], "Bash");
+        assert_eq!(back["model"], "opus");
+        // Missing files read as an empty object.
+        assert_eq!(
+            read_settings(&dir.join("missing.json")).expect("read"),
+            serde_json::json!({})
+        );
+
+        // TOML keeps the other keys too.
+        let toml_path = dir.join("config.toml");
+        std::fs::write(&toml_path, "model = \"gpt-5\"\n").expect("seed");
+        write_setting(&toml_path, "approval_mode", &serde_json::json!("auto")).expect("write");
+        let back = read_settings(&toml_path).expect("read");
+        assert_eq!(back["approval_mode"], "auto");
+        assert_eq!(back["model"], "gpt-5");
+        // An empty key is rejected before touching the file.
+        assert!(write_setting(&json, "  ", &serde_json::json!(1)).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

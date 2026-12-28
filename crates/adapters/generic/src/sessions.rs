@@ -1,0 +1,454 @@
+//! Session logs of the generic CLIs that keep JSONL transcripts.
+//!
+//! Only the kernels whose on-disk format is known are read here (Claude Code,
+//! Codex); the others return nothing, which keeps the session panel empty
+//! instead of inventing history.
+
+use std::path::{Path, PathBuf};
+
+use ah_domain::{RunRecord, RunStatus, SessionSummary, TranscriptEntry};
+use serde_json::Value;
+
+const TITLE_MAX_CHARS: usize = 80;
+
+/// Which CLI's session log format to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionFormat {
+    ClaudeCode,
+    Codex,
+}
+
+/// Session format of `id`, when the app knows how to read it.
+#[must_use]
+pub fn session_format(id: &str) -> Option<SessionFormat> {
+    match id {
+        "claude-code" => Some(SessionFormat::ClaudeCode),
+        "codex" => Some(SessionFormat::Codex),
+        _ => None,
+    }
+}
+
+/// Persisted sessions of `format` for `cwd`, newest first.
+#[must_use]
+pub fn list_sessions(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<SessionSummary> {
+    let mut sessions: Vec<SessionSummary> = session_files(format, home, cwd)
+        .iter()
+        .filter_map(|path| summarize(format, path, cwd))
+        .collect();
+    sessions.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+    sessions
+}
+
+/// Messages of one persisted session, oldest first.
+#[must_use]
+pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match format {
+            SessionFormat::ClaudeCode => claude_entries(&value, &mut entries),
+            SessionFormat::Codex => codex_entries(&value, &mut entries),
+        }
+    }
+    entries
+}
+
+/// Runs reconstructed from the session logs of `format` for `cwd`
+/// (one run per user message), newest first.
+#[must_use]
+pub fn runs(format: SessionFormat, kernel: &str, home: &Path, cwd: &Path) -> Vec<RunRecord> {
+    let mut runs = Vec::new();
+    for path in session_files(format, home, cwd) {
+        let entries = transcript(format, &path);
+        let file = path.to_string_lossy().into_owned();
+        let mut current: Option<RunRecord> = None;
+        for entry in entries {
+            match entry.role.as_str() {
+                "user" => {
+                    if let Some(run) = current.take() {
+                        runs.push(run);
+                    }
+                    let started_at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0));
+                    current = Some(RunRecord {
+                        id: started_at,
+                        started_at,
+                        finished_at: None,
+                        kernel: kernel.to_owned(),
+                        cwd: cwd.to_string_lossy().into_owned(),
+                        model: None,
+                        session_file: Some(file.clone()),
+                        status: RunStatus::Running,
+                        message: None,
+                        trace: vec![truncate(&entry.text)],
+                        cost_usd: None,
+                        tool_spans: Vec::new(),
+                        artifacts: Vec::new(),
+                    });
+                }
+                "assistant" => {
+                    if let Some(run) = current.as_mut() {
+                        run.trace.push(truncate(&entry.text));
+                        run.status = RunStatus::Ok;
+                        run.finished_at = run.started_at.into();
+                    }
+                }
+                "tool" => {
+                    if let Some(run) = current.as_mut() {
+                        run.trace.push(entry.text.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(run) = current {
+            runs.push(run);
+        }
+    }
+    runs.sort_by_key(|run| std::cmp::Reverse(run.started_at));
+    runs
+}
+
+/// Session files of `format` that may belong to `cwd`.
+fn session_files(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<PathBuf> {
+    match format {
+        SessionFormat::ClaudeCode => {
+            let root = home.join(".claude").join("projects");
+            let mut files = Vec::new();
+            // Claude Code encodes the project path into the directory name;
+            // try the common encodings and read everything that matches.
+            let slug = cwd.to_string_lossy().replace(['/', '\\'], "-");
+            let mut dirs = vec![root.join(&slug)];
+            let prefixed = root.join(format!("-{}", slug.trim_start_matches('-')));
+            if prefixed != dirs[0] {
+                dirs.push(prefixed);
+            }
+            for dir in dirs {
+                collect_jsonl(&dir, &mut files);
+            }
+            if files.is_empty() {
+                // Fall back to every project dir: the file's own `cwd` field
+                // decides whether it belongs to this directory.
+                let mut all = Vec::new();
+                collect_jsonl(&root, &mut all);
+                return all;
+            }
+            files
+        }
+        SessionFormat::Codex => {
+            let root = home.join(".codex").join("sessions");
+            let mut files = Vec::new();
+            collect_jsonl(&root, &mut files);
+            files
+        }
+    }
+}
+
+/// Collects `*.jsonl` files below `dir` (recursively).
+fn collect_jsonl(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_jsonl(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+            out.push(path);
+        }
+    }
+}
+
+/// Summary of one session file; `None` when it belongs to another cwd or is
+/// unreadable.
+fn summarize(format: SessionFormat, path: &Path, cwd: &Path) -> Option<SessionSummary> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let wanted = cwd.to_string_lossy();
+    let mut id = String::new();
+    let mut started_at = String::new();
+    let mut title = String::new();
+    let mut matched = false;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let file_cwd = value
+            .get("cwd")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/payload/cwd").and_then(Value::as_str));
+        if let Some(file_cwd) = file_cwd {
+            matched = file_cwd == wanted;
+            if !matched {
+                return None;
+            }
+        }
+        if id.is_empty() {
+            let found = value
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .or_else(|| value.pointer("/payload/id").and_then(Value::as_str))
+                .unwrap_or_default();
+            found.clone_into(&mut id);
+        }
+        if started_at.is_empty() {
+            let found = value
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .or_else(|| value.pointer("/payload/timestamp").and_then(Value::as_str))
+                .unwrap_or_default();
+            found.clone_into(&mut started_at);
+        }
+        if title.is_empty() && is_user_message(format, &value) {
+            title = truncate(&message_text(format, &value));
+        }
+        if matched && !title.is_empty() && !id.is_empty() {
+            break;
+        }
+    }
+    if !matched && !id.is_empty() {
+        // Files without a `cwd` field (older Claude Code logs) still count.
+        matched = true;
+    }
+    if !matched {
+        return None;
+    }
+    if id.is_empty() {
+        id = path
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    }
+    Some(SessionSummary {
+        id,
+        file: path.to_path_buf(),
+        started_at,
+        title,
+    })
+}
+
+/// Whether a record is a user message.
+fn is_user_message(format: SessionFormat, value: &Value) -> bool {
+    match format {
+        SessionFormat::ClaudeCode => value.get("type").and_then(Value::as_str) == Some("user"),
+        SessionFormat::Codex => {
+            value.get("type").and_then(Value::as_str) == Some("response_item")
+                && value.pointer("/payload/type").and_then(Value::as_str) == Some("message")
+                && value.pointer("/payload/role").and_then(Value::as_str) == Some("user")
+        }
+    }
+}
+
+/// Text of a message record.
+fn message_text(format: SessionFormat, value: &Value) -> String {
+    let content = match format {
+        SessionFormat::ClaudeCode => value.pointer("/message/content"),
+        SessionFormat::Codex => value.pointer("/payload/content"),
+    };
+    content.map_or_else(String::new, content_text)
+}
+
+/// Joins the text blocks of a content value (string or array).
+fn content_text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| block.get("text").and_then(Value::as_str).map(str::to_owned))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Appends the transcript entries of one Claude Code record.
+fn claude_entries(value: &Value, entries: &mut Vec<TranscriptEntry>) {
+    match value.get("type").and_then(Value::as_str) {
+        Some("user") => {
+            let text = message_text(SessionFormat::ClaudeCode, value);
+            if !text.trim().is_empty() {
+                entries.push(TranscriptEntry {
+                    role: "user".into(),
+                    text,
+                });
+            }
+        }
+        Some("assistant") => {
+            let text = message_text(SessionFormat::ClaudeCode, value);
+            if !text.trim().is_empty() {
+                entries.push(TranscriptEntry {
+                    role: "assistant".into(),
+                    text,
+                });
+            }
+            if let Some(blocks) = value.pointer("/message/content").and_then(Value::as_array) {
+                for block in blocks {
+                    if block.get("type").and_then(Value::as_str) == Some("tool_use")
+                        && let Some(name) = block.get("name").and_then(Value::as_str)
+                    {
+                        entries.push(TranscriptEntry {
+                            role: "tool".into(),
+                            text: format!("🔧 {name}"),
+                        });
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Appends the transcript entries of one Codex record.
+fn codex_entries(value: &Value, entries: &mut Vec<TranscriptEntry>) {
+    let Some(payload) = value.get("payload") else {
+        return;
+    };
+    match payload.get("type").and_then(Value::as_str) {
+        Some("message") => {
+            let role = match payload.get("role").and_then(Value::as_str) {
+                Some("user") => "user",
+                Some("assistant") => "assistant",
+                _ => return,
+            };
+            let text = content_text(payload.get("content").unwrap_or(&Value::Null));
+            if !text.trim().is_empty() {
+                entries.push(TranscriptEntry {
+                    role: role.into(),
+                    text,
+                });
+            }
+        }
+        Some("function_call") => {
+            if let Some(name) = payload.get("name").and_then(Value::as_str) {
+                entries.push(TranscriptEntry {
+                    role: "tool".into(),
+                    text: format!("🔧 {name}"),
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Shortens a title to `TITLE_MAX_CHARS`.
+fn truncate(text: &str) -> String {
+    let first = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    let trimmed = first.trim();
+    if trimmed.chars().count() <= TITLE_MAX_CHARS {
+        trimmed.to_owned()
+    } else {
+        let mut out: String = trimmed.chars().take(TITLE_MAX_CHARS).collect();
+        out.push('…');
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ah-sessions-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        dir
+    }
+
+    #[test]
+    fn claude_code_sessions_are_listed_and_parsed() {
+        let home = temp("claude");
+        let cwd = Path::new("/work/project");
+        let dir = home.join(".claude/projects/-work-project");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("sess-1.jsonl");
+        let lines = [
+            serde_json::json!({"type":"user","sessionId":"sess-1","cwd":"/work/project","timestamp":"2026-12-01T10:00:00Z","message":{"role":"user","content":"修复登录"}}),
+            serde_json::json!({"type":"assistant","sessionId":"sess-1","cwd":"/work/project","timestamp":"2026-12-01T10:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"好的"},{"type":"tool_use","name":"Bash"}]}}),
+        ];
+        std::fs::write(
+            &file,
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("write");
+
+        let sessions = list_sessions(SessionFormat::ClaudeCode, &home, cwd);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "sess-1");
+        assert_eq!(sessions[0].title, "修复登录");
+        assert_eq!(sessions[0].started_at, "2026-12-01T10:00:00Z");
+
+        let entries = transcript(SessionFormat::ClaudeCode, &file);
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant", "tool"]);
+        assert_eq!(entries[1].text, "好的");
+        assert_eq!(entries[2].text, "🔧 Bash");
+
+        let runs = runs(SessionFormat::ClaudeCode, "claude-code", &home, cwd);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, RunStatus::Ok);
+        assert_eq!(runs[0].trace.len(), 3);
+        // Another cwd sees nothing.
+        assert_eq!(
+            list_sessions(SessionFormat::ClaudeCode, &home, Path::new("/other")).len(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn codex_sessions_are_listed_and_parsed() {
+        let home = temp("codex");
+        let cwd = Path::new("/work/project");
+        let dir = home.join(".codex/sessions/2026/12/01");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("rollout-1.jsonl");
+        let lines = [
+            serde_json::json!({"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"roll-1","cwd":"/work/project","timestamp":"2026-12-01T10:00:00Z"}}),
+            serde_json::json!({"timestamp":"2026-12-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"加个测试"}]}}),
+            serde_json::json!({"timestamp":"2026-12-01T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"已加"}]}}),
+        ];
+        std::fs::write(
+            &file,
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("write");
+
+        let sessions = list_sessions(SessionFormat::Codex, &home, cwd);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "roll-1");
+        assert_eq!(sessions[0].title, "加个测试");
+        let entries = transcript(SessionFormat::Codex, &file);
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant"]);
+        assert_eq!(entries[0].text, "加个测试");
+        let runs = runs(SessionFormat::Codex, "codex", &home, cwd);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, RunStatus::Ok);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn unknown_formats_are_not_read() {
+        assert!(session_format("kimi-code").is_none());
+        assert_eq!(
+            session_format("claude-code"),
+            Some(SessionFormat::ClaudeCode)
+        );
+        assert_eq!(session_format("codex"), Some(SessionFormat::Codex));
+    }
+}

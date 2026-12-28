@@ -388,6 +388,8 @@ export global Texts {
     in-out property <string> orch-branch: "分支";
     in-out property <string> orch-merge-branch: "合并分支";
     in-out property <string> orch-rerun-task: "重跑该任务";
+    in-out property <string> orch-history: "历史";
+    in-out property <string> orch-history-live: "当前运行";
     in-out property <string> orch-fix-round: "修复一轮";
     in-out property <string> orch-fix-rounds-ph: "修复轮数（0 = 不自动修复）";
     in-out property <string> orch-task-role: "角色（可选：planner / coder / reviewer / tester）";
@@ -1347,6 +1349,9 @@ export component AppWindow inherits Window {
     in-out property <string> orch-new-budget: "";
     in-out property <string> orch-fix-rounds: "";
     in-out property <string> orch-cost: "";
+    in-out property <[string]> orch-history-options: [];
+    in-out property <int> orch-history-index: 0;
+    callback orch-history-picked(int);
     in-out property <bool> orch-task-isolate: false;
     in-out property <string> orch-result-detail: "";
     in-out property <string> orch-selected-task: "";
@@ -4012,6 +4017,12 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; vertical-alignment: center; }
+                                    ComboBox {
+                                        min-width: 160px;
+                                        model: root.orch-history-options;
+                                        current-index <=> root.orch-history-index;
+                                        selected => { root.orch-history-picked(root.orch-history-index); }
+                                    }
                                     Text { text: root.orch-cost; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; horizontal-stretch: 1; }
                                     RowButton { label: Texts.orch-rerun-task; primary: false; enabled: root.orch-selected-task != ""; clicked => { root.orch-rerun-task(); } }
                                     RowButton { label: Texts.orch-fix-round; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-fix-round(); } }

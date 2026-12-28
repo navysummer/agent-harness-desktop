@@ -8,6 +8,7 @@
 //! kernel-specific (only kernels with a known native config implement it).
 
 mod config;
+mod sessions;
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -269,6 +270,23 @@ impl GenericCliAdapter {
             .find_map(|exec| ah_infra::find_executable(exec))
     }
 
+    /// The config file the native-settings page edits: the first configured
+    /// file that exists, else the first one listed.
+    fn primary_config(&self) -> Option<PathBuf> {
+        let home = ah_infra::home_dir()?;
+        let paths: Vec<PathBuf> = self
+            .spec
+            .config_files
+            .iter()
+            .map(|raw| expand_home(&home, raw))
+            .collect();
+        paths
+            .iter()
+            .find(|path| path.exists())
+            .cloned()
+            .or_else(|| paths.first().cloned())
+    }
+
     /// Directory holding this kernel's `*.md` subagent definitions, when the
     /// kernel supports them.
     fn agents_dir(&self) -> Option<PathBuf> {
@@ -398,8 +416,34 @@ impl KernelAdapter for GenericCliAdapter {
         )))
     }
 
-    fn list_sessions(&self, _cwd: &Path) -> Result<Vec<SessionSummary>> {
-        Ok(Vec::new())
+    fn list_sessions(&self, cwd: &Path) -> Result<Vec<SessionSummary>> {
+        let Some(format) = sessions::session_format(self.spec.id) else {
+            return Ok(Vec::new());
+        };
+        let Some(home) = ah_infra::home_dir() else {
+            return Ok(Vec::new());
+        };
+        Ok(sessions::list_sessions(format, &home, cwd))
+    }
+
+    fn session_transcript(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<Vec<ah_domain::TranscriptEntry>> {
+        let Some(format) = sessions::session_format(self.spec.id) else {
+            return Ok(Vec::new());
+        };
+        Ok(sessions::transcript(format, path))
+    }
+
+    fn session_runs(&self, cwd: &Path) -> Result<Vec<ah_domain::RunRecord>> {
+        let Some(format) = sessions::session_format(self.spec.id) else {
+            return Ok(Vec::new());
+        };
+        let Some(home) = ah_infra::home_dir() else {
+            return Ok(Vec::new());
+        };
+        Ok(sessions::runs(format, self.spec.id, &home, cwd))
     }
 
     fn agent_defs(&self) -> Result<Vec<AgentDef>> {
@@ -470,6 +514,79 @@ impl KernelAdapter for GenericCliAdapter {
     fn mcp_config_path(&self, project_dir: Option<&std::path::Path>) -> Result<std::path::PathBuf> {
         let (path, _) = self.mcp_target(project_dir)?;
         Ok(path)
+    }
+
+    fn scan_external_mcp(&self) -> Result<Vec<ah_domain::ScannedMcp>> {
+        Ok(config::scan_external_mcp())
+    }
+
+    fn supports_model_editing(&self) -> bool {
+        true
+    }
+
+    /// The model this kernel is configured to use: for the generic CLIs the
+    /// "model registry" is the kernel's own `model` setting.
+    fn config_models(&self) -> Result<Vec<ah_domain::ModelSpec>> {
+        let settings = self.native_settings()?;
+        let Some(model) = settings.get("model").and_then(serde_json::Value::as_str) else {
+            return Ok(Vec::new());
+        };
+        let model = model.trim();
+        if model.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![ah_domain::ModelSpec {
+            provider: self.spec.id.to_owned(),
+            id: model.to_owned(),
+            name: model.to_owned(),
+            api: None,
+            reasoning: false,
+            vision: false,
+            context_window: None,
+            max_tokens: None,
+        }])
+    }
+
+    fn save_model(&self, spec: &ah_domain::ModelSpec) -> Result<()> {
+        spec.validate().map_err(ah_domain::Error::InvalidProfile)?;
+        self.write_native_setting("model", &serde_json::json!(spec.id))
+    }
+
+    fn delete_model(&self, _provider: &str, _id: &str) -> Result<()> {
+        let path = self.primary_config().ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 没有已知的配置文件", self.spec.display))
+        })?;
+        config::remove_setting(&path, "model")
+    }
+
+    fn catalog_models(&self) -> Result<Vec<ah_domain::ModelInfo>> {
+        Ok(self
+            .config_models()?
+            .into_iter()
+            .map(|spec| ah_domain::ModelInfo {
+                provider: spec.provider,
+                model_id: spec.id,
+                name: spec.name,
+                api: spec.api,
+                reasoning: spec.reasoning,
+                vision: spec.vision,
+                context_window: spec.context_window,
+            })
+            .collect())
+    }
+
+    fn native_settings(&self) -> Result<serde_json::Value> {
+        let path = self.primary_config().ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 没有已知的配置文件", self.spec.display))
+        })?;
+        config::read_settings(&path)
+    }
+
+    fn write_native_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        let path = self.primary_config().ok_or_else(|| {
+            ah_domain::Error::Storage(format!("{} 没有已知的配置文件", self.spec.display))
+        })?;
+        config::write_setting(&path, key, value)
     }
 }
 

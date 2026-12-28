@@ -44,6 +44,7 @@ pub struct OrchestrationSnapshot {
 /// Shared, pollable state of one running plan.
 pub struct OrchestrationRun {
     plan_id: String,
+    plan_name: String,
     started_at: u64,
     tasks: Mutex<Vec<TaskRun>>,
     /// Signalled whenever a task changes state, so dependents wake up
@@ -61,6 +62,7 @@ impl OrchestrationRun {
     fn new(plan: &OrchestrationPlan, started_at: u64) -> Self {
         Self {
             plan_id: plan.id.clone(),
+            plan_name: plan.name.clone(),
             started_at,
             tasks: Mutex::new(plan.tasks.iter().map(TaskRun::pending).collect()),
             changed: std::sync::Condvar::new(),
@@ -169,6 +171,9 @@ pub struct OrchestrationService {
     /// project checkout stays clean).
     worktree_root: PathBuf,
     latest: Mutex<Option<Arc<OrchestrationRun>>>,
+    /// Journal of finished runs (optional: tests and headless callers may
+    /// run without one).
+    runs: Option<Arc<dyn ah_ports::OrchestrationRunStore>>,
 }
 
 impl OrchestrationService {
@@ -185,7 +190,24 @@ impl OrchestrationService {
             store,
             worktree_root,
             latest: Mutex::new(None),
+            runs: None,
         }
+    }
+
+    /// Attaches the run journal so finished runs are persisted.
+    #[must_use]
+    pub fn with_run_store(mut self, runs: Arc<dyn ah_ports::OrchestrationRunStore>) -> Self {
+        self.runs = Some(runs);
+        self
+    }
+
+    /// Most recent finished runs, newest first.
+    #[must_use]
+    pub fn history(&self, limit: usize) -> Vec<ah_domain::PlanRunRecord> {
+        self.runs
+            .as_ref()
+            .and_then(|store| store.recent(limit).ok())
+            .unwrap_or_default()
     }
 
     /// All saved plans.
@@ -442,6 +464,7 @@ impl OrchestrationService {
         let worker_task = task.clone();
         let worker_kernel = Arc::clone(&self.kernel);
         let worker_git = Arc::clone(&self.git);
+        let worker_store = self.runs.clone();
         let worktree_root = self.worktree_root.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("ah-orch-{}", task.id))
@@ -455,7 +478,9 @@ impl OrchestrationService {
                     &worker_run,
                     index,
                 );
-                worker_run.active_workers.fetch_sub(1, Ordering::SeqCst);
+                if worker_run.active_workers.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    persist_run(worker_store.as_ref(), &worker_run);
+                }
             });
         if let Err(e) = spawned {
             run.update(index, |state| {
@@ -464,6 +489,25 @@ impl OrchestrationService {
             });
             run.active_workers.fetch_sub(1, Ordering::SeqCst);
         }
+    }
+}
+
+/// Appends one finished run to the journal (best effort: a journal failure
+/// must never take a run down).
+fn persist_run(store: Option<&Arc<dyn ah_ports::OrchestrationRunStore>>, run: &OrchestrationRun) {
+    let Some(store) = store else {
+        return;
+    };
+    let snapshot = run.snapshot();
+    let record = ah_domain::PlanRunRecord {
+        plan_id: snapshot.plan_id,
+        plan_name: run.plan_name.clone(),
+        finished_at: now_millis(),
+        status: snapshot.status,
+        tasks: snapshot.tasks,
+    };
+    if let Err(e) = store.append(&record) {
+        tracing::warn!(error = %e, "could not journal the orchestration run");
     }
 }
 
@@ -1280,6 +1324,25 @@ mod tests {
         )
     }
 
+    /// In-memory run journal for tests.
+    #[derive(Default)]
+    struct MemoryRuns {
+        records: Mutex<Vec<ah_domain::PlanRunRecord>>,
+    }
+
+    impl ah_ports::OrchestrationRunStore for MemoryRuns {
+        fn append(&self, record: &ah_domain::PlanRunRecord) -> Result<()> {
+            self.records.lock().expect("records").push(record.clone());
+            Ok(())
+        }
+        fn recent(&self, limit: usize) -> Result<Vec<ah_domain::PlanRunRecord>> {
+            let mut records = self.records.lock().expect("records").clone();
+            records.reverse();
+            records.truncate(limit);
+            Ok(records)
+        }
+    }
+
     #[derive(Default)]
     struct MemoryPlans {
         plans: Mutex<Vec<OrchestrationPlan>>,
@@ -1810,6 +1873,29 @@ mod tests {
             service.fix_round("bounded").expect("fix round"),
             FixOutcome::Exhausted | FixOutcome::NotNeeded
         ));
+    }
+
+    #[test]
+    fn finished_runs_are_journaled() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let runs = Arc::new(MemoryRuns::default());
+        let service = service_with_cost(git, 0.0).with_run_store(Arc::clone(&runs) as _);
+        let plan = plan(vec![task("a", "echo-a", false), task("b", "echo-b", false)]);
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        wait_for(&service);
+        let history = service.history(10);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].plan_id, "demo");
+        assert_eq!(history[0].plan_name, "Demo");
+        assert_eq!(history[0].status, PlanStatus::Succeeded);
+        assert_eq!(history[0].tasks.len(), 2);
+        // A second run appends a second record (newest first).
+        service.run(&plan).expect("run again");
+        wait_for(&service);
+        let history = service.history(10);
+        assert_eq!(history.len(), 2);
+        assert_eq!(service.history(1).len(), 1);
     }
 
     #[test]

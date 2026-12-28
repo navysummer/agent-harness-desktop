@@ -125,6 +125,7 @@ fn start_facts_refresher(app: &AppWindow, state: &Arc<AppState>) {
                 app.set_kernel_status(state2.status_line().into());
                 refresh_console_data(&app, &state2);
                 refresh_orch_results(&app, &state2);
+                refresh_orch_history(&app, &state2);
             });
             // Parsing session logs is cached by mtime, so this stays cheap;
             // 5s keeps the panes fresh without waking the CPU up.
@@ -6818,24 +6819,30 @@ fn refresh_orch_draft(app: &AppWindow, state: &AppState) {
 /// Renders the latest orchestration run (polled, so no callback crosses
 /// thread boundaries).
 fn refresh_orch_results(app: &AppWindow, state: &AppState) {
-    let Some(snapshot) = state.orchestrations().latest() else {
+    // A run picked from the history replaces the live results until the user
+    // switches back to "当前运行".
+    let (tasks, cost_usd) = if let Some(record) = state.selected_orch_history() {
+        let cost = record.cost_usd();
+        (record.tasks, cost)
+    } else if let Some(snapshot) = state.orchestrations().latest() {
+        (snapshot.tasks, snapshot.cost_usd)
+    } else {
         app.set_orch_results(ModelRc::default());
         app.set_orch_cost("".into());
         return;
     };
     let texts = state.text();
     app.set_orch_cost(
-        if snapshot.cost_usd > 0.0 {
+        if cost_usd > 0.0 {
             texts
                 .msg_orch_cost
-                .replace("{e}", &format!("{:.2}", snapshot.cost_usd))
+                .replace("{e}", &format!("{cost_usd:.2}"))
         } else {
             String::new()
         }
         .into(),
     );
-    let rows: Vec<OrchResultRow> = snapshot
-        .tasks
+    let rows: Vec<OrchResultRow> = tasks
         .iter()
         .enumerate()
         .map(|(index, task)| {
@@ -6860,10 +6867,48 @@ fn refresh_orch_results(app: &AppWindow, state: &AppState) {
     app.set_orch_results(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
+/// Rebuilds the history picker: "当前运行" plus the finished runs (newest
+/// first) loaded from the journal.
+fn refresh_orch_history(app: &AppWindow, state: &AppState) {
+    let texts = state.text();
+    let mut options: Vec<slint::SharedString> =
+        vec![slint::SharedString::from(texts.orch_history_live)];
+    for record in state.refresh_orch_history() {
+        let status = match record.status {
+            ah_domain::PlanStatus::Succeeded => texts.orch_state_succeeded,
+            ah_domain::PlanStatus::Failed => texts.orch_state_failed,
+            ah_domain::PlanStatus::Running => texts.orch_state_running,
+            ah_domain::PlanStatus::Pending => texts.orch_state_pending,
+        };
+        options.push(
+            format!(
+                "{} · {} · {}",
+                record.plan_name,
+                relative_time(record.finished_at),
+                status
+            )
+            .into(),
+        );
+    }
+    app.set_orch_history_options(ModelRc::from(Rc::new(VecModel::from(options))));
+}
+
 fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
     refresh_orch_plans(app, state);
     refresh_orch_draft(app, state);
     refresh_orch_results(app, state);
+    refresh_orch_history(app, state);
+
+    app.on_orch_history_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let index = usize::try_from(index).unwrap_or(0);
+            state.select_orch_history(index.checked_sub(1));
+            refresh_orch_results(&app, &state);
+        }
+    });
 
     app.on_orch_refresh({
         let state = Arc::clone(state);
@@ -7019,6 +7064,7 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
             state.set_orch_draft_fix_rounds(&app.get_orch_fix_rounds());
             let plan = state.draft_plan();
             let texts = state.text();
+            state.select_orch_history(None);
             match state.orchestrations().run(&plan) {
                 Ok(run) => {
                     app.set_orch_status(
@@ -7188,6 +7234,7 @@ fn wire_orch_rerun(app: &AppWindow, state: &Arc<AppState>) {
             let state = Arc::clone(&state);
             let weak = weak.clone();
             std::thread::spawn(move || {
+                state.select_orch_history(None);
                 let result = state.orchestrations().rerun_task(&plan_id, &task_id);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
@@ -7221,6 +7268,7 @@ fn wire_orch_fix_round(app: &AppWindow, state: &Arc<AppState>) {
             let state = Arc::clone(&state);
             let weak = weak.clone();
             std::thread::spawn(move || {
+                state.select_orch_history(None);
                 let result = state.orchestrations().fix_round(&plan_id);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };

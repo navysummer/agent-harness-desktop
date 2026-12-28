@@ -24,6 +24,27 @@ use state::AppState;
 
 slint::include_modules!();
 
+/// Orchestration service over the config root: plans plus the finished-run
+/// journal.
+fn orchestration_service(
+    kernel: Arc<KernelService>,
+    git: Arc<GitService>,
+) -> Arc<ah_services::OrchestrationService> {
+    Arc::new(
+        ah_services::OrchestrationService::new(
+            kernel,
+            git,
+            Arc::new(ah_infra::TomlOrchestrationStore::new(
+                config_root().join("orchestrations.toml"),
+            )),
+            config_root().join("worktrees"),
+        )
+        .with_run_store(Arc::new(ah_infra::JsonlPlanRunStore::new(
+            config_root().join("orchestration_runs.jsonl"),
+        ))),
+    )
+}
+
 /// Voice input: microphone capture (`capta`, no C dependency) + realtime
 /// voice client.
 fn voice_input_service() -> Arc<ah_services::VoiceInputService> {
@@ -123,14 +144,7 @@ fn main() {
     ))));
     // Multi-kernel parallel orchestration (P2-13): task worktrees live under
     // the config root so the project checkout stays clean.
-    let orchestrations = Arc::new(ah_services::OrchestrationService::new(
-        Arc::clone(&kernel_service),
-        Arc::clone(&git),
-        Arc::new(ah_infra::TomlOrchestrationStore::new(
-            config_root().join("orchestrations.toml"),
-        )),
-        config_root().join("worktrees"),
-    ));
+    let orchestrations = orchestration_service(Arc::clone(&kernel_service), Arc::clone(&git));
     // Remote hosts (设置 → 远程): hosts in TOML, tokens in the keyring, HTTP
     // client over the same rustls stack as the provider probe.
     let remote = Arc::new(ah_services::RemoteService::new(

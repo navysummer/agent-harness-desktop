@@ -211,3 +211,10 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 - `capabilities_for` 同步（`supports_mcp` / `supports_agents`），其余能力仍为 Pi 专属：
   模型目录与模型编辑需要内核自己的注册表，原生设置写入需要各家的 `settings.json` 键位。
 - 未接的内核继续走 trait 默认值，界面按能力表隐藏对应分区，不会静默写错文件。
+
+### ADR-0017 编排运行历史：JSONL 日志，与内核运行日志同构
+
+`orchestration_runs.jsonl` 每行一条 `PlanRunRecord`（计划 id/名、结束时间、状态、任务快照）。
+最后一个 worker 退出时追加（journal 失败只记 warn，不影响运行）；`history(limit)` 读最近 N 条并倒序。
+界面用下拉在「当前运行」与历史之间切换，选历史时不覆盖内存里的最新运行状态。
+选 JSONL 而非 TOML：追加写、可 diff、坏行可跳过（与 ADR-0005 的运行日志一致）。

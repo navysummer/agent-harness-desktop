@@ -132,6 +132,10 @@ pub struct AppState {
     orch_draft: std::sync::Mutex<OrchDraft>,
     /// Id of the plan selected in the plan list (empty = none).
     orch_selected: std::sync::RwLock<String>,
+    /// Finished runs loaded from the journal (newest first).
+    orch_history: std::sync::Mutex<Vec<ah_domain::PlanRunRecord>>,
+    /// Index into [`Self::orch_history`] currently shown in the results list.
+    orch_history_selected: std::sync::RwLock<Option<usize>>,
     /// Remote host selected in 设置 → 远程 (empty = none).
     remote_selected: std::sync::RwLock<String>,
     /// Incremental text of the remote prompt currently streaming.
@@ -212,6 +216,8 @@ impl AppState {
             mcp_project: std::sync::RwLock::new(project_dir),
             orch_draft: std::sync::Mutex::new(OrchDraft::default()),
             orch_selected: std::sync::RwLock::new(String::new()),
+            orch_history: std::sync::Mutex::new(Vec::new()),
+            orch_history_selected: std::sync::RwLock::new(None),
             remote_selected: std::sync::RwLock::new(String::new()),
             remote_stream: std::sync::Mutex::new(RemoteStream::default()),
             remote_entries: std::sync::Mutex::new(Vec::new()),
@@ -1002,6 +1008,34 @@ impl AppState {
             .iter()
             .find(|entry| entry.path == path)
             .cloned()
+    }
+
+    /// Reloads the finished-run journal (newest first) and returns it.
+    pub fn refresh_orch_history(&self) -> Vec<ah_domain::PlanRunRecord> {
+        let history = self.orchestrations().history(20);
+        if let Ok(mut slot) = self.orch_history.lock() {
+            slot.clone_from(&history);
+        }
+        if let Ok(mut selected) = self.orch_history_selected.write()
+            && selected.is_some_and(|index| index >= history.len())
+        {
+            *selected = None;
+        }
+        history
+    }
+
+    /// Shows one historical run in the results list (`None` = live run).
+    pub fn select_orch_history(&self, index: Option<usize>) {
+        if let Ok(mut selected) = self.orch_history_selected.write() {
+            *selected = index;
+        }
+    }
+
+    /// The historical run currently shown, if any.
+    #[must_use]
+    pub fn selected_orch_history(&self) -> Option<ah_domain::PlanRunRecord> {
+        let index = (*self.orch_history_selected.read().ok()?)?;
+        self.orch_history.lock().ok()?.get(index).cloned()
     }
 
     /// Id of the remote host selected in 设置 → 远程 (empty = none).

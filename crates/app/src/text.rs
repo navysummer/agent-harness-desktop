@@ -518,6 +518,8 @@ pub struct UiTexts {
     pub msg_orch_fix_not_needed: &'static str,
     pub msg_orch_fix_exhausted: &'static str,
     pub msg_orch_fix_failed: &'static str,
+    pub orch_history: &'static str,
+    pub orch_history_live: &'static str,
     pub orch_rerun_task: &'static str,
     pub msg_orch_rerun_failed: &'static str,
     pub orch_merge_branch: &'static str,
@@ -1099,6 +1101,8 @@ const ZH: UiTexts = UiTexts {
     msg_orch_fix_not_needed: "审查未发现需要修复的问题",
     msg_orch_fix_exhausted: "已达到修复轮数上限",
     msg_orch_fix_failed: "修复轮失败：{e}",
+    orch_history: "历史",
+    orch_history_live: "当前运行",
     orch_rerun_task: "重跑该任务",
     msg_orch_rerun_failed: "重跑失败：{e}",
     orch_merge_branch: "合并分支",
@@ -1678,6 +1682,8 @@ const EN: UiTexts = UiTexts {
     msg_orch_fix_not_needed: "The review found nothing to fix",
     msg_orch_fix_exhausted: "All fix rounds were used",
     msg_orch_fix_failed: "Fix round failed: {e}",
+    orch_history: "History",
+    orch_history_live: "Current run",
     orch_rerun_task: "Re-run task",
     msg_orch_rerun_failed: "Re-run failed: {e}",
     orch_merge_branch: "Merge branch",
@@ -2071,6 +2077,8 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_branch(t.orch_branch.into());
     global.set_orch_merge_branch(t.orch_merge_branch.into());
     global.set_orch_rerun_task(t.orch_rerun_task.into());
+    global.set_orch_history(t.orch_history.into());
+    global.set_orch_history_live(t.orch_history_live.into());
     global.set_orch_fix_round(t.orch_fix_round.into());
     global.set_orch_fix_rounds_ph(t.orch_fix_rounds_ph.into());
     global.set_orch_task_role(t.orch_task_role.into());

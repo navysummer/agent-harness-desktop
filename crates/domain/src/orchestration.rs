@@ -318,7 +318,7 @@ impl TaskStatus {
 }
 
 /// Observable state of one task inside a run.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskRun {
     pub task_id: String,
     pub title: String,
@@ -359,8 +359,28 @@ impl TaskRun {
     }
 }
 
+/// One finished orchestration run, as persisted in the run journal so results
+/// survive a restart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanRunRecord {
+    pub plan_id: String,
+    pub plan_name: String,
+    /// Millisecond epoch when the run finished.
+    pub finished_at: u64,
+    pub status: PlanStatus,
+    pub tasks: Vec<TaskRun>,
+}
+
+impl PlanRunRecord {
+    /// Total spend of the run (USD).
+    #[must_use]
+    pub fn cost_usd(&self) -> f64 {
+        plan_cost(&self.tasks)
+    }
+}
+
 /// Roll-up of a whole run, derived from the task statuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlanStatus {
     Pending,
     Running,

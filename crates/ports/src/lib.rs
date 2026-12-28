@@ -29,7 +29,7 @@ pub use checkpoints::CheckpointStore;
 pub use fs::{FileStore, MAX_BLOB_BYTES, MAX_TEXT_BYTES, read_error};
 pub use git::GitRunner;
 pub use market::MarketStore;
-pub use orchestration::OrchestrationStore;
+pub use orchestration::{OrchestrationRunStore, OrchestrationStore};
 pub use pet::PetStore;
 pub use probe::{ProbeOutcome, ProviderProbe};
 pub use prompts::PromptStore;

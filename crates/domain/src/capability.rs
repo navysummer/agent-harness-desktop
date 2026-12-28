@@ -147,6 +147,9 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     let is_pi = id == "pi";
     let supports_mcp = is_pi || matches!(id, "claude-code" | "codex" | "gemini-cli");
     let supports_agents = is_pi || id == "claude-code";
+    // Every kernel exposes a model catalogue now: the generic adapters read
+    // the kernel's own `model` setting instead of a separate registry.
+    let supports_model_catalog = true;
     KernelCapabilities {
         id: id.to_owned(),
         display: display.to_owned(),
@@ -155,7 +158,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
         market_folder: folder_for(id),
         supports_mcp,
         supports_agents,
-        supports_model_catalog: is_pi,
+        supports_model_catalog,
         supports_native_config: is_pi,
     }
 }
@@ -190,8 +193,8 @@ mod tests {
         );
         assert!(claude.supports_section("providers"));
         assert!(
-            !claude.supports_section("models"),
-            "model catalog is Pi-only"
+            claude.supports_section("models"),
+            "every kernel has a model catalogue"
         );
         assert!(!claude.supports_native_config, "providers travel via env");
 
@@ -208,7 +211,10 @@ mod tests {
         let kimi = capabilities_for("kimi-code");
         assert!(!kimi.supports_mcp);
         assert!(!kimi.supports_agents);
-        assert!(!kimi.supports_model_catalog);
+        assert!(
+            kimi.supports_model_catalog,
+            "the model setting is read generically"
+        );
     }
 
     #[test]
