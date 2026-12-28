@@ -72,6 +72,8 @@ struct Settings {
     kernel_paths: String,
     #[serde(default)]
     model_meta: String,
+    #[serde(default = "default_true")]
+    sound_enabled: bool,
     #[serde(default)]
     theme_pack: String,
 }
@@ -126,6 +128,7 @@ impl Default for Settings {
             pet_position: String::new(),
             kernel_paths: String::new(),
             model_meta: String::new(),
+            sound_enabled: true,
             theme_pack: String::new(),
         }
     }
@@ -437,6 +440,16 @@ impl UiSettingsStore for TomlSettingsStore {
     fn set_pet_pack(&self, id: &str) -> Result<()> {
         let mut settings = self.read();
         id.trim().to_owned().clone_into(&mut settings.pet_pack);
+        self.write(&settings)
+    }
+
+    fn sound_enabled(&self) -> bool {
+        self.read().sound_enabled
+    }
+
+    fn set_sound_enabled(&self, enabled: bool) -> Result<()> {
+        let mut settings = self.read();
+        settings.sound_enabled = enabled;
         self.write(&settings)
     }
 

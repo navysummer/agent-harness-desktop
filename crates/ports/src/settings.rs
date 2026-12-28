@@ -198,6 +198,14 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Play a sound when a turn finishes.
+    fn sound_enabled(&self) -> bool {
+        true
+    }
+    fn set_sound_enabled(&self, _enabled: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// JSON map of `provider/id` -> `{ hidden, updated_at }` for the model
     /// table (visibility toggle + "更新时间" column).
     fn model_meta(&self) -> String {

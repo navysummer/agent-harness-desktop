@@ -71,6 +71,8 @@ export global Texts {
     in-out property <string> manual-paths-hint: "保存后会重新探测该内核，并用于之后启动的会话。";
     in-out property <string> btn-clear: "清除";
     in-out property <string> btn-compact: "压缩上下文";
+    in-out property <string> label-sound: "完成提示音";
+    in-out property <string> hint-sound: "回合结束时播放提示音";
     in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
     in-out property <string> btn-refresh-probe: "重新探测内核";
     in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
@@ -1408,6 +1410,8 @@ export component AppWindow inherits Window {
     in-out property <string> session-search: "";
     callback session-search-changed(string);
     callback compact-context();
+    in-out property <bool> sound-enabled: true;
+    callback sound-changed(bool);
     in-out property <[string]> console-tabs;
     in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
@@ -4155,6 +4159,13 @@ export component AppWindow inherits Window {
                                                 LineEdit { text <=> root.assistant-name; width: 320px; horizontal-alignment: right; }
                                             }
                                             VerticalLayout { padding-top: 6px; Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; } }
+                                            Rectangle { height: 1px; background: Theme.border; }
+                                            HorizontalLayout {
+                                                padding-top: 10px; padding-bottom: 10px;
+                                                Text { text: Texts.label-sound; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
+                                                Text { text: Texts.hint-sound; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; horizontal-stretch: 1; }
+                                                GoldSwitch { checked <=> root.sound-enabled; toggled => { root.sound-changed(root.sound-enabled); } }
+                                            }
                                         }
                                     }
 

@@ -1898,6 +1898,37 @@ fn wire_abort_session(app: &AppWindow, state: Arc<AppState>) {
     });
 }
 
+/// Mirrors the live session into the status line and the desktop pet:
+/// compaction progress ("正在压缩上下文… / 上下文已压缩") and the agent state
+/// (thinking → working → idle).
+fn sync_chat_signals(app: &AppWindow, state: &AppState) {
+    let (running, thinking, compacting, compacted) =
+        state
+            .chat
+            .lock()
+            .map_or((false, false, false, false), |mut hub| {
+                (
+                    hub.is_running(),
+                    hub.is_thinking(),
+                    hub.is_compacting(),
+                    hub.take_compaction_done(),
+                )
+            });
+    if compacting {
+        app.set_session_status(state.text().msg_compacting.into());
+    } else if compacted {
+        app.set_session_status(state.text().msg_compacted.into());
+    }
+    // The pet mirrors the agent: working while a turn is running.
+    crate::pet_window::set_state(if thinking {
+        ah_domain::PetState::Thinking
+    } else if running {
+        ah_domain::PetState::Working
+    } else {
+        ah_domain::PetState::Idle
+    });
+}
+
 /// Polls the session's event stream on the UI thread and refreshes the
 /// transcript model when something changed.
 fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
@@ -1922,31 +1953,7 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .ok()
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
-                // The pet mirrors the agent: working while a turn is running.
-                let (running, thinking, compacting, compacted) =
-                    state
-                        .chat
-                        .lock()
-                        .map_or((false, false, false, false), |mut hub| {
-                            (
-                                hub.is_running(),
-                                hub.is_thinking(),
-                                hub.is_compacting(),
-                                hub.take_compaction_done(),
-                            )
-                        });
-                if compacting {
-                    app.set_session_status(state.text().msg_compacting.into());
-                } else if compacted {
-                    app.set_session_status(state.text().msg_compacted.into());
-                }
-                crate::pet_window::set_state(if thinking {
-                    ah_domain::PetState::Thinking
-                } else if running {
-                    ah_domain::PetState::Working
-                } else {
-                    ah_domain::PetState::Idle
-                });
+                sync_chat_signals(&app, &state);
                 // Consume the turn cost only when the turn actually ends:
                 // taking it on every tick would drop a usage event that
                 // arrives before `TurnFinished` and record a $0 run.
@@ -1958,6 +1965,9 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     (None, 0.0)
                 };
                 if let Some((ok, message)) = outcome {
+                    if state.ui_settings().sound_enabled() {
+                        crate::sound::play();
+                    }
                     let (tool_spans, artifacts) = state
                         .chat
                         .lock()
@@ -6176,6 +6186,13 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
                 _ => state.settings().set_glow_input(on),
             };
             let _ = result;
+        }
+    });
+    app.set_sound_enabled(state.ui_settings().sound_enabled());
+    app.on_sound_changed({
+        let state = Arc::clone(state);
+        move |enabled| {
+            let _ = state.ui_settings().set_sound_enabled(enabled);
         }
     });
     app.on_language_picked({
