@@ -123,6 +123,23 @@ impl RemoteService {
             .prompt(&host.address, &token, kernel, cwd, prompt)
     }
 
+    /// Sends one prompt and reports incremental text through `on_delta`
+    /// (streaming). **Blocking** for the whole remote turn.
+    #[instrument(skip(self, prompt, on_delta), name = "remote.prompt_stream")]
+    pub fn prompt_stream(
+        &self,
+        id: &str,
+        kernel: &str,
+        cwd: &str,
+        prompt: &str,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<RemoteReply> {
+        let (_, host) = self.host(id)?;
+        let token = self.token(&host)?;
+        self.client
+            .prompt_stream(&host.address, &token, kernel, cwd, prompt, on_delta)
+    }
+
     /// The stored pairing token of a host (keyring read).
     fn token(&self, host: &RemoteHost) -> Result<String> {
         self.secrets

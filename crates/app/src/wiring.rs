@@ -1938,6 +1938,29 @@ fn sync_chat_signals(app: &AppWindow, state: &AppState) {
     });
 }
 
+/// Copies the streaming remote reply into the UI only when it changed
+/// (the version check keeps the 60 ms poll cheap).
+fn sync_remote_stream(app: &AppWindow, state: &AppState) {
+    thread_local! {
+        static LAST_VERSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    let (text, version) = state.remote_stream();
+    if version == 0 {
+        return;
+    }
+    let changed = LAST_VERSION.with(|last| {
+        if last.get() == version {
+            false
+        } else {
+            last.set(version);
+            true
+        }
+    });
+    if changed {
+        app.set_remote_reply(text.into());
+    }
+}
+
 /// Polls the session's event stream on the UI thread and refreshes the
 /// transcript model when something changed.
 fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
@@ -1963,6 +1986,7 @@ fn start_chat_poll(app: &AppWindow, state: Arc<AppState>) {
                     .and_then(|mut hub| hub.poll().then(|| hub.take_turn_outcome()).flatten());
                 let changed = outcome.is_some();
                 sync_chat_signals(&app, &state);
+                sync_remote_stream(&app, &state);
                 // Consume the turn cost only when the turn actually ends:
                 // taking it on every tick would drop a usage event that
                 // arrives before `TurnFinished` and record a $0 run.
@@ -6479,6 +6503,19 @@ fn clip(text: &str, limit: usize) -> String {
     out
 }
 
+/// Parses the "依赖" field: comma (or space) separated upstream task ids,
+/// deduplicated and trimmed.
+fn split_dependencies(text: &str) -> Vec<String> {
+    let mut deps: Vec<String> = Vec::new();
+    for part in text.split([',', '，', ' ', '\n']) {
+        let part = part.trim();
+        if !part.is_empty() && !deps.iter().any(|dep| dep == part) {
+            deps.push(part.to_owned());
+        }
+    }
+    deps
+}
+
 fn orch_state_label(texts: &crate::text::UiTexts, status: ah_domain::TaskStatus) -> &'static str {
     match status {
         ah_domain::TaskStatus::Pending => texts.orch_state_pending,
@@ -6515,6 +6552,7 @@ fn refresh_orch_draft(app: &AppWindow, state: &AppState) {
         .iter()
         .enumerate()
         .map(|(index, task)| OrchTaskRow {
+            id: task.id.clone().into(),
             title: task.title.clone().into(),
             kernel: task.kernel.0.clone().into(),
             isolate: task.isolate,
@@ -6603,9 +6641,11 @@ fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
                 kernel.trim(),
                 prompt.trim(),
                 app.get_orch_task_isolate(),
+                split_dependencies(&app.get_orch_task_deps()),
             );
             app.set_orch_task_title("".into());
             app.set_orch_task_prompt("".into());
+            app.set_orch_task_deps("".into());
             app.set_orch_status(texts.msg_orch_task_added.replace("{e}", &id).into());
             refresh_orch_draft(&app, &state);
         }
@@ -7008,6 +7048,11 @@ fn wire_remote_session_actions(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
 
+    wire_remote_send_prompt(app, state);
+}
+
+/// Sends one prompt to the selected remote host (streaming reply).
+fn wire_remote_send_prompt(app: &AppWindow, state: &Arc<AppState>) {
     app.on_remote_send_prompt({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -7028,10 +7073,18 @@ fn wire_remote_session_actions(app: &AppWindow, state: &Arc<AppState>) {
                 return;
             }
             app.set_remote_status(state.text().remote_reply.into());
+            state.reset_remote_stream();
             std::thread::spawn(move || {
-                let result = state
-                    .remote()
-                    .prompt(&host_id, &kernel, &cwd, prompt.trim());
+                // Streaming: deltas land in the state buffer and the 60 ms UI
+                // poll copies them into the reply area as they arrive.
+                let sink = Arc::clone(&state);
+                let result = state.remote().prompt_stream(
+                    &host_id,
+                    &kernel,
+                    &cwd,
+                    prompt.trim(),
+                    &move |delta| sink.push_remote_stream(delta),
+                );
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     let texts = state.text();
@@ -7151,6 +7204,23 @@ mod tests {
         assert_eq!(format_context(128_000), "128K");
         assert_eq!(format_context(1_048_576), "1.0M");
         assert_eq!(format_context(2_500_000), "2.5M");
+    }
+
+    #[test]
+    fn dependencies_parse_commas_and_dedupe() {
+        assert_eq!(split_dependencies(""), Vec::<String>::new());
+        assert_eq!(
+            split_dependencies(" a , b "),
+            vec!["a".to_owned(), "b".to_owned()]
+        );
+        assert_eq!(
+            split_dependencies("a，b a"),
+            vec!["a".to_owned(), "b".to_owned()]
+        );
+        assert_eq!(
+            split_dependencies("a b"),
+            vec!["a".to_owned(), "b".to_owned()]
+        );
     }
 
     #[test]

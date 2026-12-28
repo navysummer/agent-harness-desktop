@@ -72,12 +72,14 @@
   （`ah-domain::orchestration` + `ah-services::OrchestrationService` + 界面「编排」页）：
   一个计划由若干独立任务组成，每个任务自带内核与提示词（一个计划可跨内核），一线程一任务并行执行，
   可勾选 **worktree 隔离**（每任务独立 `git worktree` + `ah/<plan>/<task>` 分支，落在配置目录 `worktrees/` 下）。
-  未做：任务间依赖（DAG）、自动合并、Agent Teams 角色编排（待内核侧能力，见 ADR-0012）。
+  已补：任务间依赖（DAG，`depends_on` + 拓扑校验 + 上游输出注入下游提示词）。
+  未做：自动合并、Agent Teams 角色编排（待内核侧能力，见 ADR-0012）。
 - **远程主机（参考实现设置 → 远程）**：**已交付（2026-12-28）**——配对远程主机（名称 + 地址 + 配对令牌）
   与远程会话控制。远程协议与服务端均已落地：`ah-remote-server`（纯 std HTTP/1.1，随主程序以
   `agent-harness --remote-serve` 发布，或在 设置 → 系统 → 远程 一键启动），客户端 `ah_infra::HttpRemoteClient`，
   页面在 设置 → 系统 → 远程（配对 / 健康检查 / 会话列表 / 远端提示词）。
-  未做：远端会话的流式输出、远端文件传输（当前远端提示词是一次性回合），见 ADR-0013。
+  已补：远端提示词流式输出（`stream: true` → NDJSON，界面增量显示）。
+  未做：远端文件传输，见 ADR-0013。
 
 ### 2.3 非功能需求
 

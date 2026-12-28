@@ -41,6 +41,8 @@ crates/
 
 ## 状态
 
+- **编排 DAG（任务依赖）**：任务可声明上游任务（`depends_on`，界面「依赖」输入框填上游任务 id，草稿行会显示 id）。领域层用 Kahn 拓扑校验未知依赖 / 自依赖 / 环（带单测），`task_prompt_with_upstream` 把上游输出注入下游提示词；服务层下游任务在上游全部成功后才启动（条件变量唤醒，取消可感知），上游失败则下游直接标记失败且不执行。
+- **远程流式输出**：`POST /v1/prompt` 支持 `"stream": true`，服务端返回 `application/x-ndjson`（`{"delta":…}` 增量 + 末尾 `{"done":true,"session_id","output"}` 或 `{"error":…}`）；客户端 `prompt_stream` 逐行读取并回调，`KernelService::run_prompt_streaming` 把内核 `TextDelta` 实时吐出（`run_prompt_once` 复用同一实现）。设置 → 远程 的「发送」改为流式，增量文本进状态缓冲、由 60ms UI 轮询按版本号同步到回复区。带真实客户端↔服务端流式回环测试；真机验证：`--remote-serve` 下 curl 流式请求收到多条 delta 后再收到 done。
 - **多内核并行会话编排（requirements P2-13，已交付）**：新增「编排」页 + `ah_domain::orchestration` / `ah_ports::OrchestrationStore` / `ah_services::OrchestrationService` / `TomlOrchestrationStore`。一个计划 = 若干独立任务，每个任务自带内核与提示词（`KernelService::start_session_for` 可驱动任意内核，一个计划可跨内核），**一线程一任务**并行执行，可取消；勾选「隔离（worktree）」的任务在独立 `git worktree`（`ah/<plan>/<task>` 分支，位于配置目录 `worktrees/`）中运行，同名分支重跑时复用。计划持久化在 `orchestrations.toml`，结果由服务层快照供界面轮询。纯规则（校验 / 分支命名 / 状态汇总 / slug）带单测；服务层用 echo 内核 + 假 git 验证并行、隔离、失败隔离（ADR-0012）。
 - **远程主机（设置 → 系统 → 远程，已交付）**：协议与服务端均在本仓落地——`ah_domain::remote` 定义极小 HTTP/1.1 JSON 协议（`/v1/pair` `/v1/health` `/v1/sessions` `/v1/prompt`，Bearer 鉴权），新 crate `ah-remote-server` 用 `std::net` 手写服务端（零 C 依赖、零异步运行时），随主程序以 `agent-harness --remote-serve` 发布（或在页面上一键启动本机服务）；客户端 `ah_infra::HttpRemoteClient`（reqwest + rustls）。页面支持配对、健康检查、主机列表、远端会话列表与远端提示词，令牌存 keyring（`ah/remote/<id>`），`remote.toml` 只存引用。带真实客户端↔服务端回环集成测试；真机验证：`--remote-serve` 下 `/v1/health` 返回本机 9 个已装内核、`/v1/sessions` 列出真实 pi 会话、`/v1/prompt` 经 pi RPC 返回 `pong`（ADR-0013）。
 - **设置侧栏可滚动**：导航项总数已超过小窗口高度（系统分组会被裁掉），设置子导航改为 `Flickable`，底部版本页脚始终可见。

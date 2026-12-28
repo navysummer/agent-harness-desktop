@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use ah_domain::{
     Error, KernelEvent, KernelId, OrchestrationPlan, OrchestrationTask, PlanStatus, Result,
-    TaskRun, TaskStatus, plan_status, task_branch, validate_plan,
+    TaskRun, TaskStatus, plan_status, task_branch, task_prompt_with_upstream, validate_plan,
 };
 use ah_ports::OrchestrationStore;
 
@@ -42,6 +42,9 @@ pub struct OrchestrationRun {
     plan_id: String,
     started_at: u64,
     tasks: Mutex<Vec<TaskRun>>,
+    /// Signalled whenever a task changes state, so dependents wake up
+    /// without polling the whole list.
+    changed: std::sync::Condvar,
     cancelled: AtomicBool,
     finished: AtomicBool,
 }
@@ -52,6 +55,7 @@ impl OrchestrationRun {
             plan_id: plan.id.clone(),
             started_at,
             tasks: Mutex::new(plan.tasks.iter().map(TaskRun::pending).collect()),
+            changed: std::sync::Condvar::new(),
             cancelled: AtomicBool::new(false),
             finished: AtomicBool::new(false),
         }
@@ -94,6 +98,7 @@ impl OrchestrationRun {
         {
             f(task);
         }
+        self.changed.notify_all();
     }
 }
 
@@ -246,11 +251,17 @@ fn run_task(
     }
     run.update(index, |state| state.status = Some(TaskStatus::Running));
 
+    // A task with upstream dependencies waits for them; a failed upstream
+    // fails this task instead of running it on incomplete input.
+    let Some(upstream) = wait_for_dependencies(run, task, index) else {
+        return;
+    };
     let Some(cwd) = task_cwd(git, worktree_root, plan, task, run, index) else {
         return;
     };
+    let prompt = task_prompt_with_upstream(task, &upstream);
     let outcome = match kernel.start_session_for(&task.kernel, &cwd, None) {
-        Ok((_, session)) => drive_session(session, task, run),
+        Ok((_, session)) => drive_session(session, &prompt, run),
         Err(e) => TurnOutcome::failed(e.to_string()),
     };
     run.update(index, |state| {
@@ -305,18 +316,90 @@ fn task_cwd(
     Some(path)
 }
 
-/// Sends the task's prompt and waits for its turn to finish (or for the run
+/// Blocks until every upstream task of `task` succeeded (or fails this task
+/// when one of them failed / the run was cancelled). Returns the upstream
+/// `(title, output)` pairs to inject into the prompt.
+fn wait_for_dependencies(
+    run: &OrchestrationRun,
+    task: &OrchestrationTask,
+    index: usize,
+) -> Option<Vec<(String, String)>> {
+    if task.depends_on.is_empty() {
+        return Some(Vec::new());
+    }
+    loop {
+        if run.is_cancelled() {
+            run.update(index, |state| state.status = Some(TaskStatus::Aborted));
+            return None;
+        }
+        let ready = {
+            let Ok(tasks) = run.tasks.lock() else {
+                run.update(index, |state| {
+                    state.status = Some(TaskStatus::Failed);
+                    state.error = "orchestration state is poisoned".into();
+                });
+                return None;
+            };
+            // Every dependency must be a succeeded task of this plan.
+            let mut upstream = Vec::with_capacity(task.depends_on.len());
+            let mut blocked: Option<String> = None;
+            for dep in &task.depends_on {
+                match tasks.iter().find(|t| t.task_id == *dep) {
+                    Some(state) if state.status() == TaskStatus::Succeeded => {
+                        upstream.push((state.title.clone(), state.output.clone()));
+                    }
+                    Some(state)
+                        if matches!(state.status(), TaskStatus::Failed | TaskStatus::Aborted) =>
+                    {
+                        blocked = Some(format!("上游任务 `{dep}` 未成功，本任务未执行"));
+                        break;
+                    }
+                    Some(_) => {
+                        blocked = None;
+                        upstream.clear();
+                        break;
+                    }
+                    None => {
+                        blocked = Some(format!("未知的上游任务 `{dep}`"));
+                        break;
+                    }
+                }
+            }
+            if let Some(message) = blocked {
+                drop(tasks);
+                run.update(index, |state| {
+                    state.status = Some(TaskStatus::Failed);
+                    state.error = message;
+                });
+                return None;
+            }
+            if upstream.len() == task.depends_on.len() {
+                upstream
+            } else {
+                // Still waiting: sleep on the condvar (bounded so a cancel
+                // is noticed even when nothing else changes).
+                let _ = run
+                    .changed
+                    .wait_timeout(tasks, std::time::Duration::from_millis(100));
+                continue;
+            }
+        };
+        return Some(ready);
+    }
+}
+
+/// Sends the composed prompt and waits for the turn to finish (or for the run
 /// to be cancelled / the deadline to pass).
 fn drive_session(
     mut session: Box<dyn ah_ports::KernelSession>,
-    task: &OrchestrationTask,
+    prompt: &str,
     run: &OrchestrationRun,
 ) -> TurnOutcome {
     let Ok(receiver) = session.subscribe() else {
         session.shutdown();
         return TurnOutcome::failed("could not subscribe to the kernel event stream");
     };
-    if let Err(e) = session.prompt(task.prompt.clone()) {
+    if let Err(e) = session.prompt(prompt.to_owned()) {
         session.shutdown();
         return TurnOutcome::failed(e.to_string());
     }
@@ -668,7 +751,15 @@ mod tests {
             kernel: KernelId::new(kernel),
             prompt: format!("do {id}"),
             isolate,
+            depends_on: Vec::new(),
         }
+    }
+
+    /// A task that waits for `deps` before it runs.
+    fn dependent(id: &str, kernel: &str, deps: &[&str]) -> OrchestrationTask {
+        let mut task = task(id, kernel, false);
+        task.depends_on = deps.iter().map(|dep| (*dep).to_owned()).collect();
+        task
     }
 
     fn wait_for(service: &OrchestrationService) -> OrchestrationSnapshot {
@@ -751,6 +842,44 @@ mod tests {
         let snapshot = wait_for(&service);
         assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
         assert_eq!(snapshot.tasks[1].status(), TaskStatus::Succeeded);
+    }
+
+    #[test]
+    fn dependent_task_waits_for_upstream_and_gets_its_output() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        service
+            .run(&plan(vec![
+                dependent("b", "echo-b", &["a"]),
+                task("a", "echo-a", false),
+            ]))
+            .expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        // The dependent task ran after `a` and saw its output in the prompt.
+        let dependent = &snapshot.tasks[0].output;
+        assert!(dependent.contains("## task a"), "{dependent}");
+        assert!(dependent.contains("do a"), "{dependent}");
+        assert!(dependent.ends_with("do b"), "{dependent}");
+        assert_eq!(snapshot.tasks[1].output, "echo: do a");
+    }
+
+    #[test]
+    fn failed_upstream_stops_its_dependents() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        service
+            .run(&plan(vec![
+                dependent("b", "echo-b", &["a"]),
+                task("a", "nope", false),
+            ]))
+            .expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[1].status(), TaskStatus::Failed);
+        // `b` never ran: no output, and the error names the failed upstream.
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+        assert_eq!(snapshot.tasks[0].output, "");
+        assert!(snapshot.tasks[0].error.contains("上游任务"));
     }
 
     #[test]

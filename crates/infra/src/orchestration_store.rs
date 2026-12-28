@@ -64,6 +64,7 @@ mod tests {
                     kernel: KernelId::new("pi"),
                     prompt: "do it".into(),
                     isolate: true,
+                    depends_on: vec!["a".into()],
                 }],
                 created_at: 42,
             }])
@@ -72,6 +73,7 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].tasks[0].kernel.0, "pi");
         assert!(loaded[0].tasks[0].isolate);
+        assert_eq!(loaded[0].tasks[0].depends_on, vec!["a".to_owned()]);
         // A second save keeps a backup of the previous file.
         store.save(&loaded).expect("resave");
         assert!(dir.join("orchestrations.bak").exists());

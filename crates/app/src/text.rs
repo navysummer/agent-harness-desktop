@@ -492,6 +492,7 @@ pub struct UiTexts {
     pub orch_task_kernel: &'static str,
     pub orch_task_prompt: &'static str,
     pub orch_task_isolate: &'static str,
+    pub orch_task_deps: &'static str,
     pub orch_add_task: &'static str,
     pub orch_save_plan: &'static str,
     pub orch_run_plan: &'static str,
@@ -1030,6 +1031,7 @@ const ZH: UiTexts = UiTexts {
     orch_task_kernel: "内核",
     orch_task_prompt: "提示词",
     orch_task_isolate: "隔离（worktree）",
+    orch_task_deps: "依赖（上游任务 id，逗号分隔）",
     orch_add_task: "添加任务",
     orch_save_plan: "保存计划",
     orch_run_plan: "运行",
@@ -1566,6 +1568,7 @@ const EN: UiTexts = UiTexts {
     orch_task_kernel: "Kernel",
     orch_task_prompt: "Prompt",
     orch_task_isolate: "Isolate (worktree)",
+    orch_task_deps: "Depends on (upstream task ids, comma separated)",
     orch_add_task: "Add task",
     orch_save_plan: "Save plan",
     orch_run_plan: "Run",
@@ -1925,6 +1928,7 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_task_kernel(t.orch_task_kernel.into());
     global.set_orch_task_prompt(t.orch_task_prompt.into());
     global.set_orch_task_isolate(t.orch_task_isolate.into());
+    global.set_orch_task_deps(t.orch_task_deps.into());
     global.set_orch_add_task(t.orch_add_task.into());
     global.set_orch_save_plan(t.orch_save_plan.into());
     global.set_orch_run_plan(t.orch_run_plan.into());

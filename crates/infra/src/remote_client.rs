@@ -5,6 +5,7 @@
 //! `ah-remote-server`; the wire shapes are documented in
 //! `ah_domain::remote`.
 
+use std::io::BufRead;
 use std::time::Duration;
 
 use ah_domain::{Error, RemoteHealth, RemoteReply, RemoteSession, Result};
@@ -138,6 +139,66 @@ impl RemoteClient for HttpRemoteClient {
                     })
                     .collect()
             }))
+    }
+
+    #[instrument(skip(self, token, prompt, on_delta), name = "remote.prompt_stream")]
+    fn prompt_stream(
+        &self,
+        address: &str,
+        token: &str,
+        kernel: &str,
+        cwd: &str,
+        prompt: &str,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<RemoteReply> {
+        let response = Self::client_with(self.prompt_timeout)?
+            .post(format!("{}/v1/prompt", address.trim_end_matches('/')))
+            .bearer_auth(token)
+            .json(&serde_json::json!({
+                "kernel": kernel,
+                "cwd": cwd,
+                "prompt": prompt,
+                "stream": true,
+            }))
+            .send()
+            .map_err(|e| Error::Storage(format!("remote unreachable: {e}")))?;
+        if !response.status().is_success() {
+            // Error answers are still plain JSON (`{ "error": … }`).
+            let _ = Self::json(response, "prompt")?;
+            return Err(Error::Storage("remote prompt failed".into()));
+        }
+        let mut reader = std::io::BufReader::new(response);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = reader
+                .read_line(&mut line)
+                .map_err(|e| Error::Storage(format!("remote stream: {e}")))?;
+            if read == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let value: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| Error::Storage(format!("remote stream: invalid line: {e}")))?;
+            if let Some(message) = value.get("error").and_then(|v| v.as_str()) {
+                return Err(Error::Storage(format!("remote prompt failed: {message}")));
+            }
+            if let Some(delta) = value.get("delta").and_then(|v| v.as_str()) {
+                on_delta(delta);
+            }
+            if value.get("done").and_then(serde_json::Value::as_bool) == Some(true) {
+                return Ok(RemoteReply {
+                    session_id: string_field(&value, "session_id"),
+                    output: string_field(&value, "output"),
+                });
+            }
+        }
+        Err(Error::Storage(
+            "remote stream ended without a final reply".into(),
+        ))
     }
 
     #[instrument(skip(self, token, prompt), name = "remote.prompt")]

@@ -74,4 +74,16 @@ impl RemoteKernelHost for KernelHostBridge {
     ) -> Result<(Option<String>, String)> {
         self.kernel.run_prompt_once(kernel, cwd, prompt, timeout)
     }
+
+    fn prompt_stream(
+        &self,
+        kernel: &KernelId,
+        cwd: &Path,
+        prompt: &str,
+        timeout: Duration,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<(Option<String>, String)> {
+        self.kernel
+            .run_prompt_streaming(kernel, cwd, prompt, timeout, on_delta)
+    }
 }

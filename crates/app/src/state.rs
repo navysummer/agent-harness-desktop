@@ -129,6 +129,8 @@ pub struct AppState {
     orch_selected: std::sync::RwLock<String>,
     /// Remote host selected in 设置 → 远程 (empty = none).
     remote_selected: std::sync::RwLock<String>,
+    /// Incremental text of the remote prompt currently streaming.
+    remote_stream: std::sync::Mutex<RemoteStream>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -200,6 +202,7 @@ impl AppState {
             orch_draft: std::sync::Mutex::new(OrchDraft::default()),
             orch_selected: std::sync::RwLock::new(String::new()),
             remote_selected: std::sync::RwLock::new(String::new()),
+            remote_stream: std::sync::Mutex::new(RemoteStream::default()),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
     }
@@ -770,7 +773,14 @@ impl AppState {
 
     /// Appends one task to the draft; the id is derived from the title and
     /// deduplicated so parallel worktrees never collide.
-    pub fn add_orch_task(&self, title: &str, kernel: &str, prompt: &str, isolate: bool) -> String {
+    pub fn add_orch_task(
+        &self,
+        title: &str,
+        kernel: &str,
+        prompt: &str,
+        isolate: bool,
+        depends_on: Vec<String>,
+    ) -> String {
         let taken: Vec<String> = self
             .orch_draft()
             .tasks
@@ -785,6 +795,7 @@ impl AppState {
                 kernel: KernelId::new(kernel),
                 prompt: prompt.to_owned(),
                 isolate,
+                depends_on,
             });
         }
         id
@@ -863,6 +874,31 @@ impl AppState {
         }
     }
 
+    /// Clears the remote stream buffer (a new remote prompt starts).
+    pub fn reset_remote_stream(&self) {
+        if let Ok(mut stream) = self.remote_stream.lock() {
+            stream.text.clear();
+            stream.version = stream.version.wrapping_add(1);
+        }
+    }
+
+    /// Appends one incremental chunk from a streaming remote prompt.
+    pub fn push_remote_stream(&self, delta: &str) {
+        if let Ok(mut stream) = self.remote_stream.lock() {
+            stream.text.push_str(delta);
+            stream.version = stream.version.wrapping_add(1);
+        }
+    }
+
+    /// `(text, version)` of the remote stream buffer.
+    #[must_use]
+    pub fn remote_stream(&self) -> (String, u64) {
+        self.remote_stream.lock().map_or_else(
+            |_| (String::new(), 0),
+            |stream| (stream.text.clone(), stream.version),
+        )
+    }
+
     /// Id of the remote host selected in 设置 → 远程 (empty = none).
     #[must_use]
     pub fn remote_selected(&self) -> String {
@@ -873,6 +909,14 @@ impl AppState {
     pub fn set_remote_selected(&self, id: &str) {
         id.clone_into(&mut self.remote_selected.write().expect("poisoned"));
     }
+}
+
+/// Text streamed back by a remote kernel prompt (设置 → 远程).
+#[derive(Debug, Default, Clone)]
+struct RemoteStream {
+    text: String,
+    /// Bumped on every change so the UI poll can skip unchanged snapshots.
+    version: u64,
 }
 
 /// The orchestration plan currently being edited in the UI.

@@ -30,8 +30,9 @@ pub use kernel::{
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};
 pub use orchestration::{
-    OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun, TaskStatus, is_valid_plan_id,
-    is_valid_task_id, plan_status, slug_id, task_branch, validate_plan,
+    OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun, TaskStatus, dependency_order,
+    is_valid_plan_id, is_valid_task_id, plan_status, slug_id, task_branch,
+    task_prompt_with_upstream, validate_plan,
 };
 pub use pet::{
     PetFrames, PetManifest, PetPack, PetState, PetWindow, is_valid_pet_id, png_size,

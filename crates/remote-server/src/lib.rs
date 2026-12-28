@@ -193,8 +193,19 @@ fn handle_connection(stream: TcpStream, state: &ServerState) -> std::io::Result<
     let Some(request) = read_request(&mut reader)? else {
         return Ok(());
     };
-    let (status, body) = route(&request, state);
-    write_response(stream, status, &body)
+    // Streaming prompts answer with `application/x-ndjson` instead of a
+    // single JSON body, so they bypass `route`.
+    if request.method == "POST" && request.path == "/v1/prompt" && wants_stream(&request) {
+        if authorized(&request, state) {
+            handle_prompt_stream(stream, &request, state)
+        } else {
+            let (status, body) = unauthorized();
+            write_response(stream, status, &body)
+        }
+    } else {
+        let (status, body) = route(&request, state);
+        write_response(stream, status, &body)
+    }
 }
 
 /// Reads one request; `Ok(None)` when the peer closed without sending one.
@@ -423,9 +434,78 @@ fn handle_sessions(request: &Request, state: &ServerState) -> (u16, serde_json::
     }
 }
 
-fn handle_prompt(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+/// Whether the client asked for an NDJSON stream (`"stream": true` in the
+/// body or `?stream=1` in the query).
+fn wants_stream(request: &Request) -> bool {
+    if request
+        .query("stream")
+        .is_some_and(|v| v == "1" || v == "true")
+    {
+        return true;
+    }
+    request
+        .json()
+        .ok()
+        .and_then(|body| body.get("stream").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// Streaming variant of [`handle_prompt`]: writes one JSON object per line
+/// (`{"delta": …}` while the kernel talks, then a final `{"done": true, …}`
+/// or `{"error": …}`) and closes the connection.
+fn handle_prompt_stream(
+    mut stream: TcpStream,
+    request: &Request,
+    state: &ServerState,
+) -> std::io::Result<()> {
+    let (kernel, path, prompt) = match parse_prompt(request) {
+        Ok(parts) => parts,
+        Err((status, body)) => return write_response(stream, status, &body),
+    };
+    tracing::info!(%kernel, cwd = %path.display(), "remote streaming prompt received");
+    stream.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n",
+    )?;
+    let out = std::sync::Mutex::new(stream.try_clone()?);
+    let write_line = |value: &serde_json::Value| -> std::io::Result<()> {
+        let mut guard = out
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.write_all(value.to_string().as_bytes())?;
+        guard.write_all(b"\n")?;
+        guard.flush()
+    };
+    let on_delta = |delta: &str| {
+        let _ = write_line(&serde_json::json!({ "delta": delta }));
+    };
+    let result = state.host.prompt_stream(
+        &KernelId::new(&kernel),
+        &path,
+        &prompt,
+        PROMPT_TIMEOUT,
+        &on_delta,
+    );
+    match result {
+        Ok((session_id, output)) => {
+            let _ = write_line(&serde_json::json!({
+                "done": true,
+                "session_id": session_id.unwrap_or_default(),
+                "output": output,
+            }));
+        }
+        Err(e) => {
+            let _ = write_line(&serde_json::json!({ "error": e.to_string() }));
+        }
+    }
+    Ok(())
+}
+
+/// Parses and validates a `/v1/prompt` body into `(kernel, cwd, prompt)`.
+fn parse_prompt(
+    request: &Request,
+) -> std::result::Result<(String, PathBuf, String), (u16, serde_json::Value)> {
     let Ok(body) = request.json() else {
-        return (400, serde_json::json!({ "error": "invalid JSON body" }));
+        return Err((400, serde_json::json!({ "error": "invalid JSON body" })));
     };
     let kernel = body
         .get("kernel")
@@ -445,19 +525,27 @@ fn handle_prompt(request: &Request, state: &ServerState) -> (u16, serde_json::Va
         .trim()
         .to_owned();
     if kernel.is_empty() || prompt.trim().is_empty() || cwd.is_empty() {
-        return (
+        return Err((
             400,
             serde_json::json!({ "error": "kernel, cwd and prompt are required" }),
-        );
+        ));
     }
     let path = PathBuf::from(&cwd);
     if !path.is_dir() {
-        return (
+        return Err((
             400,
             serde_json::json!({ "error": format!("cwd is not a directory: {cwd}") }),
-        );
+        ));
     }
-    tracing::info!(%kernel, %cwd, "remote prompt received");
+    Ok((kernel, path, prompt))
+}
+
+fn handle_prompt(request: &Request, state: &ServerState) -> (u16, serde_json::Value) {
+    let (kernel, path, prompt) = match parse_prompt(request) {
+        Ok(parts) => parts,
+        Err((status, body)) => return (status, body),
+    };
+    tracing::info!(%kernel, cwd = %path.display(), "remote prompt received");
     match state
         .host
         .prompt(&KernelId::new(kernel), &path, &prompt, PROMPT_TIMEOUT)

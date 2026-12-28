@@ -109,7 +109,10 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 - 隔离用 `git worktree add -b ah/<plan>/<task>`（git CLI，ADR-0004），
   worktree 落在配置目录的 `worktrees/` 下，不污染项目工作区；
   同名分支已存在时复用（`rev-parse --verify` 判定），重跑不会因旧分支失败；
-- 计划持久化为 `orchestrations.toml`（ADR-0006）；运行结果不进磁盘，由服务层快照供 UI 轮询。
+- 计划持久化为 `orchestrations.toml`（ADR-0006）；运行结果不进磁盘，由服务层快照供 UI 轮询；
+- 任务可声明上游任务（`depends_on`）：未知 id / 自依赖 / 环在 `validate_plan` 就被拒绝
+  （Kahn 拓扑校验），下游等上游全部成功后才启动（条件变量唤醒），并把上游输出注入提示词；
+  上游失败则下游直接标记失败、不执行。任务间并行度不受影响。
 
 理由：编排的本质是"把多个会话并行拉起来并收集结果"，这层逻辑本来就在应用层；
 把它做在应用层而不是等内核提供编排协议，既不阻塞也不假装。
@@ -122,6 +125,8 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 
 - **协议**（`ah_domain::remote` 模块注释）：`POST /v1/pair`（无鉴权，但请求体必须带配对令牌）、
   `GET /v1/health`、`GET /v1/sessions?kernel=&cwd=`、`POST /v1/prompt`（Bearer 令牌）；
+  提示词请求体带 `"stream": true` 时响应为 `application/x-ndjson`（逐行 `{"delta":…}`，
+  末行 `{"done":true,…}` 或 `{"error":…}`），不带则仍是一次性 JSON；
 - **服务端**（新 crate `ah-remote-server`）：`std::net::TcpListener` + 手写 HTTP/1.1，
   连接一线程，零 C 依赖、零异步运行时；通过 `ah_ports::RemoteKernelHost` 端口调用内核，
   因此不反向依赖 `ah-services`；宿主实现 `ah_services::KernelHostBridge` 在应用层。

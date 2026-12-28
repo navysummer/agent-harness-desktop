@@ -44,6 +44,26 @@ pub trait RemoteClient: Send + Sync {
         cwd: &str,
         prompt: &str,
     ) -> Result<RemoteReply>;
+
+    /// Sends one prompt and reports incremental text through `on_delta`
+    /// (streaming). The returned reply carries the full output; the default
+    /// implementation is the non-streaming call with a single delta, so
+    /// servers without streaming keep working.
+    fn prompt_stream(
+        &self,
+        address: &str,
+        token: &str,
+        kernel: &str,
+        cwd: &str,
+        prompt: &str,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<RemoteReply> {
+        let reply = self.prompt(address, token, kernel, cwd, prompt)?;
+        if !reply.output.is_empty() {
+            on_delta(&reply.output);
+        }
+        Ok(reply)
+    }
 }
 
 /// Server-side bridge: what the headless remote service can do with the
@@ -65,4 +85,21 @@ pub trait RemoteKernelHost: Send + Sync {
         prompt: &str,
         timeout: Duration,
     ) -> Result<(Option<String>, String)>;
+
+    /// Same as [`RemoteKernelHost::prompt`], but reports incremental text as
+    /// it arrives (remote streaming). The default emits the whole output once.
+    fn prompt_stream(
+        &self,
+        kernel: &KernelId,
+        cwd: &Path,
+        prompt: &str,
+        timeout: Duration,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<(Option<String>, String)> {
+        let (session_id, output) = self.prompt(kernel, cwd, prompt, timeout)?;
+        if !output.is_empty() {
+            on_delta(&output);
+        }
+        Ok((session_id, output))
+    }
 }

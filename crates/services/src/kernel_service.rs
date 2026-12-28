@@ -107,6 +107,20 @@ impl KernelService {
         prompt: &str,
         timeout: std::time::Duration,
     ) -> Result<(Option<String>, String)> {
+        self.run_prompt_streaming(kernel, cwd, prompt, timeout, &|_| {})
+    }
+
+    /// Same as [`Self::run_prompt_once`], but reports incremental text through
+    /// `on_delta` as it arrives (remote streaming, 设置 → 远程).
+    /// **Blocking** for up to `timeout`.
+    pub fn run_prompt_streaming(
+        &self,
+        kernel: &KernelId,
+        cwd: &std::path::Path,
+        prompt: &str,
+        timeout: std::time::Duration,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<(Option<String>, String)> {
         let (_id, mut session) = self.start_session_for(kernel, cwd, None)?;
         let receiver = session
             .subscribe()
@@ -124,7 +138,10 @@ impl KernelService {
                 break;
             }
             match receiver.recv_timeout(remaining) {
-                Ok(KernelEvent::TextDelta(text)) => output.push_str(&text),
+                Ok(KernelEvent::TextDelta(text)) => {
+                    on_delta(&text);
+                    output.push_str(&text);
+                }
                 Ok(KernelEvent::TurnFinished) => {
                     finished = true;
                     break;

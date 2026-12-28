@@ -18,6 +18,11 @@
 //!                    → { "session_id": "…", "output": "…" }
 //! ```
 //!
+//! Adding `"stream": true` to the prompt body switches the answer to
+//! `application/x-ndjson`: one `{ "delta": "…" }` line per incremental chunk,
+//! then a final `{ "done": true, "session_id": "…", "output": "…" }` or
+//! `{ "error": "…" }` line.
+//!
 //! Everything in this module is pure data and validation.
 
 use serde::{Deserialize, Serialize};

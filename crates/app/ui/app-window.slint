@@ -371,6 +371,7 @@ export global Texts {
     in-out property <string> orch-task-kernel: "内核";
     in-out property <string> orch-task-prompt: "提示词";
     in-out property <string> orch-task-isolate: "隔离（worktree）";
+    in-out property <string> orch-task-deps: "依赖（上游任务 id，逗号分隔）";
     in-out property <string> orch-add-task: "添加任务";
     in-out property <string> orch-save-plan: "保存计划";
     in-out property <string> orch-run-plan: "运行";
@@ -614,6 +615,8 @@ export struct OrchPlanRow {
 }
 
 export struct OrchTaskRow {
+    /// Task id (what a dependency refers to).
+    id: string,
     title: string,
     kernel: string,
     isolate: bool,
@@ -1302,6 +1305,7 @@ export component AppWindow inherits Window {
     in-out property <string> orch-task-title: "";
     in-out property <string> orch-task-kernel: "pi";
     in-out property <string> orch-task-prompt: "";
+    in-out property <string> orch-task-deps: "";
     in-out property <bool> orch-task-isolate: false;
     in-out property <string> orch-result-detail: "";
     callback orch-new();
@@ -3909,7 +3913,7 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     Text { text: Texts.orch-task-isolate; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                     GoldSwitch { checked <=> root.orch-task-isolate; }
-                                    Rectangle { horizontal-stretch: 1; }
+                                    LineEdit { text <=> root.orch-task-deps; placeholder-text: Texts.orch-task-deps; horizontal-stretch: 1; }
                                 }
                                 if root.orch-draft-tasks.length == 0: Text { text: Texts.orch-no-tasks; font-size: Theme.font-small; color: Theme.text-dim; }
                                 ListView {
@@ -3921,6 +3925,7 @@ export component AppWindow inherits Window {
                                             padding-right: 4px;
                                             spacing: 8px;
                                             Text { text: task.title; font-size: Theme.font-small; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: task.id; font-family: Theme.mono-font; font-size: 10px; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: task.kernel; font-family: Theme.mono-font; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: task.isolate ? "worktree" : ""; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
                                             NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.orch-remove-task(task.index); } }

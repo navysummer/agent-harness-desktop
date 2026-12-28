@@ -45,6 +45,21 @@ impl RemoteKernelHost for FakeHost {
         assert_eq!(cwd, self.cwd);
         Ok((Some("sess-1".into()), format!("echo: {prompt}")))
     }
+
+    fn prompt_stream(
+        &self,
+        kernel: &KernelId,
+        cwd: &Path,
+        prompt: &str,
+        _timeout: Duration,
+        on_delta: &(dyn Fn(&str) + Send),
+    ) -> Result<(Option<String>, String)> {
+        assert_eq!(kernel.0, "pi");
+        assert_eq!(cwd, self.cwd);
+        on_delta("echo: ");
+        on_delta(prompt);
+        Ok((Some("sess-1".into()), format!("echo: {prompt}")))
+    }
 }
 
 #[test]
@@ -86,6 +101,31 @@ fn pair_health_sessions_and_prompt_round_trip() {
         .expect("prompt");
     assert_eq!(reply.session_id, "sess-1");
     assert_eq!(reply.output, "echo: hello");
+
+    // Streaming prompt: deltas arrive incrementally and the final reply
+    // carries the same full output.
+    let chunks: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let sink = Arc::clone(&chunks);
+    let streamed = client
+        .prompt_stream(&base, TOKEN, "pi", &cwd_text, "streamed", &move |delta| {
+            sink.lock().expect("chunks").push(delta.to_owned());
+        })
+        .expect("streaming prompt");
+    assert_eq!(streamed.session_id, "sess-1");
+    assert_eq!(streamed.output, "echo: streamed");
+    let chunks = chunks.lock().expect("chunks").clone();
+    assert_eq!(chunks, vec!["echo: ".to_owned(), "streamed".to_owned()]);
+
+    // Streaming without the token is refused, and nothing is streamed.
+    let refused = client.prompt_stream(
+        &base,
+        "wrong-token-0123456789",
+        "pi",
+        &cwd_text,
+        "streamed",
+        &|_| {},
+    );
+    assert!(refused.is_err());
 
     // A directory that does not exist is rejected, not silently accepted.
     assert!(
