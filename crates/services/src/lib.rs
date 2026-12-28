@@ -26,7 +26,9 @@ pub use git_service::GitService;
 pub use kernel_registry::KernelRegistry;
 pub use kernel_service::KernelService;
 pub use market_service::MarketService;
-pub use orchestration_service::{OrchestrationRun, OrchestrationService, OrchestrationSnapshot};
+pub use orchestration_service::{
+    FixOutcome, OrchestrationRun, OrchestrationService, OrchestrationSnapshot,
+};
 pub use pet_service::PetService;
 pub use prompt_service::PromptService;
 pub use provider_service::ProviderService;

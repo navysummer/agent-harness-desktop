@@ -512,6 +512,12 @@ pub struct UiTexts {
     pub orch_team_goal_ph: &'static str,
     pub orch_budget_ph: &'static str,
     pub msg_orch_cost: &'static str,
+    pub orch_fix_round: &'static str,
+    pub orch_fix_rounds_ph: &'static str,
+    pub msg_orch_fix_started: &'static str,
+    pub msg_orch_fix_not_needed: &'static str,
+    pub msg_orch_fix_exhausted: &'static str,
+    pub msg_orch_fix_failed: &'static str,
     pub orch_rerun_task: &'static str,
     pub msg_orch_rerun_failed: &'static str,
     pub orch_merge_branch: &'static str,
@@ -1086,6 +1092,12 @@ const ZH: UiTexts = UiTexts {
     orch_team_goal_ph: "团队目标：生成 规划 → 实现 → 审查 + 测试",
     orch_budget_ph: "花费上限 USD（0 = 不限制）",
     msg_orch_cost: "花费 ${e}",
+    orch_fix_round: "修复一轮",
+    orch_fix_rounds_ph: "修复轮数（0 = 不自动修复）",
+    msg_orch_fix_started: "已开始第 {e} 轮修复",
+    msg_orch_fix_not_needed: "审查未发现需要修复的问题",
+    msg_orch_fix_exhausted: "已达到修复轮数上限",
+    msg_orch_fix_failed: "修复轮失败：{e}",
     orch_rerun_task: "重跑该任务",
     msg_orch_rerun_failed: "重跑失败：{e}",
     orch_merge_branch: "合并分支",
@@ -1658,6 +1670,12 @@ const EN: UiTexts = UiTexts {
     orch_team_goal_ph: "Team goal: planner → implementer → reviewer + tester",
     orch_budget_ph: "Spend ceiling USD (0 = no limit)",
     msg_orch_cost: "Spend ${e}",
+    orch_fix_round: "Fix round",
+    orch_fix_rounds_ph: "Fix rounds (0 = off)",
+    msg_orch_fix_started: "Fix round {e} started",
+    msg_orch_fix_not_needed: "The review found nothing to fix",
+    msg_orch_fix_exhausted: "All fix rounds were used",
+    msg_orch_fix_failed: "Fix round failed: {e}",
     orch_rerun_task: "Re-run task",
     msg_orch_rerun_failed: "Re-run failed: {e}",
     orch_merge_branch: "Merge branch",
@@ -2050,6 +2068,8 @@ fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_orch_branch(t.orch_branch.into());
     global.set_orch_merge_branch(t.orch_merge_branch.into());
     global.set_orch_rerun_task(t.orch_rerun_task.into());
+    global.set_orch_fix_round(t.orch_fix_round.into());
+    global.set_orch_fix_rounds_ph(t.orch_fix_rounds_ph.into());
     global.set_orch_task_role(t.orch_task_role.into());
     global.set_orch_team_plan(t.orch_team_plan.into());
     global.set_orch_team_goal_ph(t.orch_team_goal_ph.into());

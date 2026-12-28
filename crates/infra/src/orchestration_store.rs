@@ -69,6 +69,7 @@ mod tests {
                 }],
                 created_at: 42,
                 max_cost_usd: 1.5,
+                fix_rounds: 2,
             }])
             .expect("save");
         let loaded = store.load().expect("load");
@@ -78,6 +79,7 @@ mod tests {
         assert_eq!(loaded[0].tasks[0].depends_on, vec!["a".to_owned()]);
         assert_eq!(loaded[0].tasks[0].role, "coder");
         assert!((loaded[0].max_cost_usd - 1.5).abs() < 1e-9);
+        assert_eq!(loaded[0].fix_rounds, 2);
         // A second save keeps a backup of the previous file.
         store.save(&loaded).expect("resave");
         assert!(dir.join("orchestrations.bak").exists());

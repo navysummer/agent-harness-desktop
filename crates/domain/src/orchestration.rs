@@ -175,7 +175,7 @@ pub const ROLE_TEMPLATES: &[RoleTemplate] = &[
         id: "reviewer",
         name: "审查",
         hint: "审查上游改动，指出风险与改进点",
-        prompt_prefix: "You are the reviewer. Review the upstream work: correctness, edge cases, security and clarity. List concrete issues with file and line, or say it is fine.",
+        prompt_prefix: "You are the reviewer. Review the upstream work: correctness, edge cases, security and clarity. List concrete issues with file and line. End your reply with a line `VERDICT: PASS` when the work is acceptable, or `VERDICT: FAIL` when it must be fixed.",
     },
     RoleTemplate {
         id: "tester",
@@ -200,6 +200,71 @@ pub fn with_role_prompt(prompt: &str, role: &str) -> String {
     }
 }
 
+/// What a reviewer task concluded (`VERDICT: PASS` / `VERDICT: FAIL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Fail,
+}
+
+/// Reads the reviewer's verdict out of a task output. The last `VERDICT:`
+/// line wins, so an early draft verdict cannot override the final one.
+#[must_use]
+pub fn verdict(output: &str) -> Option<Verdict> {
+    let mut found = None;
+    for line in output.lines() {
+        let line = line.trim();
+        let Some(rest) = line
+            .strip_prefix("VERDICT:")
+            .or_else(|| line.strip_prefix("Verdict:"))
+            .or_else(|| line.strip_prefix("verdict:"))
+        else {
+            continue;
+        };
+        match rest.trim().to_ascii_uppercase().as_str() {
+            "PASS" => found = Some(Verdict::Pass),
+            "FAIL" => found = Some(Verdict::Fail),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Appends review feedback to an implementer prompt (used by fix rounds).
+#[must_use]
+pub fn with_feedback(prompt: &str, feedback: &str) -> String {
+    format!(
+        "{prompt}\n\n以下是审查意见，请据此修复：\n{}",
+        feedback.trim()
+    )
+}
+
+/// Builds the plan of the next fix round: same tasks and dependencies, with
+/// the implementer tasks' prompts extended by the review feedback.
+#[must_use]
+pub fn fix_round_plan(
+    plan: &OrchestrationPlan,
+    round: u32,
+    feedback: &str,
+    taken_ids: &[String],
+) -> OrchestrationPlan {
+    let mut tasks = plan.tasks.clone();
+    for task in &mut tasks {
+        if task.role == "coder" {
+            task.prompt = with_feedback(&task.prompt, feedback);
+        }
+    }
+    OrchestrationPlan {
+        id: slug_id(&format!("{}-fix{round}", plan.id), taken_ids),
+        name: format!("{}（修复 {round}）", plan.name),
+        cwd: plan.cwd.clone(),
+        tasks,
+        created_at: 0,
+        max_cost_usd: plan.max_cost_usd,
+        fix_rounds: plan.fix_rounds,
+    }
+}
+
 /// A named set of parallel tasks sharing one working directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OrchestrationPlan {
@@ -217,6 +282,9 @@ pub struct OrchestrationPlan {
     /// aborted instead of started.
     #[serde(default)]
     pub max_cost_usd: f64,
+    /// How many fix rounds a `VERDICT: FAIL` review may trigger (`0` = off).
+    #[serde(default)]
+    pub fix_rounds: u32,
 }
 
 /// Lifecycle of one task run.
@@ -513,6 +581,7 @@ pub fn team_plan(
         ],
         created_at: 0,
         max_cost_usd: 0.0,
+        fix_rounds: 0,
     }
 }
 
@@ -579,6 +648,7 @@ mod tests {
             tasks,
             created_at: 0,
             max_cost_usd: 0.0,
+            fix_rounds: 0,
         }
     }
 
@@ -701,6 +771,56 @@ mod tests {
             std::slice::from_ref(&plan.id),
         );
         assert_ne!(second.id, plan.id);
+    }
+
+    #[test]
+    fn verdicts_are_read_from_the_last_verdict_line() {
+        assert_eq!(verdict("looks fine"), None);
+        assert_eq!(verdict("VERDICT: PASS"), Some(Verdict::Pass));
+        assert_eq!(verdict("notes\nverdict: fail\n"), Some(Verdict::Fail));
+        // The last line wins.
+        assert_eq!(
+            verdict("VERDICT: FAIL\n...\nVERDICT: PASS"),
+            Some(Verdict::Pass)
+        );
+        assert_eq!(verdict("VERDICT: maybe"), None);
+    }
+
+    #[test]
+    fn fix_round_extends_coder_prompts_and_keeps_the_dag() {
+        let kernel = KernelId::new("pi");
+        let mut plan = team_plan(
+            "修复登录",
+            std::path::PathBuf::from("/tmp/repo"),
+            "修好登录",
+            &kernel,
+            &[],
+        );
+        plan.fix_rounds = 2;
+        let fixed = fix_round_plan(&plan, 1, "VERDICT: FAIL\n- 缺少测试", &[]);
+        assert_ne!(fixed.id, plan.id);
+        assert!(fixed.name.contains("修复 1"));
+        assert_eq!(fixed.fix_rounds, 2);
+        // The implementer got the feedback, the others did not.
+        let coder = fixed
+            .tasks
+            .iter()
+            .find(|task| task.role == "coder")
+            .expect("coder task");
+        assert!(coder.prompt.contains("以下是审查意见"));
+        assert!(coder.prompt.contains("缺少测试"));
+        let planner = fixed
+            .tasks
+            .iter()
+            .find(|task| task.role == "planner")
+            .expect("planner task");
+        assert!(!planner.prompt.contains("审查意见"));
+        // Dependencies are unchanged.
+        assert_eq!(coder.depends_on, vec!["plan".to_owned()]);
+        assert!(validate_plan(&fixed).is_ok());
+        // A name clash gets a fresh id.
+        let second = fix_round_plan(&plan, 1, "again", std::slice::from_ref(&fixed.id));
+        assert_ne!(second.id, fixed.id);
     }
 
     #[test]

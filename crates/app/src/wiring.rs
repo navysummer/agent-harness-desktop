@@ -6877,6 +6877,7 @@ fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
             app.set_orch_new_name("".into());
             app.set_orch_new_cwd("".into());
             app.set_orch_new_budget("".into());
+            app.set_orch_fix_rounds("".into());
             app.set_orch_status("".into());
             refresh_orch_plans(&app, &state);
             refresh_orch_draft(&app, &state);
@@ -6941,6 +6942,7 @@ fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
                 app.set_orch_new_name(draft.name.into());
                 app.set_orch_new_cwd(draft.cwd.into());
                 app.set_orch_new_budget(draft.max_cost_usd.into());
+                app.set_orch_fix_rounds(draft.fix_rounds.into());
                 app.set_orch_status("".into());
                 refresh_orch_plans(&app, &state);
                 refresh_orch_draft(&app, &state);
@@ -6956,6 +6958,7 @@ fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
             state.set_orch_draft_name(&app.get_orch_new_name());
             state.set_orch_draft_cwd(&app.get_orch_new_cwd());
             state.set_orch_draft_budget(&app.get_orch_new_budget());
+            state.set_orch_draft_fix_rounds(&app.get_orch_fix_rounds());
             let plan = state.draft_plan();
             let texts = state.text();
             match state.orchestrations().save_plan(plan.clone()) {
@@ -7005,6 +7008,7 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
             state.set_orch_draft_name(&app.get_orch_new_name());
             state.set_orch_draft_cwd(&app.get_orch_new_cwd());
             state.set_orch_draft_budget(&app.get_orch_new_budget());
+            state.set_orch_draft_fix_rounds(&app.get_orch_fix_rounds());
             let plan = state.draft_plan();
             let texts = state.text();
             match state.orchestrations().run(&plan) {
@@ -7081,6 +7085,7 @@ fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
     });
 
     wire_orch_rerun(app, state);
+    wire_orch_fix_round(app, state);
 
     app.on_orch_merge_all({
         let state = Arc::clone(state);
@@ -7140,6 +7145,7 @@ fn wire_orch_team(app: &AppWindow, state: &Arc<AppState>) {
                     app.set_orch_new_name(draft.name.into());
                     app.set_orch_new_cwd(draft.cwd.into());
                     app.set_orch_new_budget(draft.max_cost_usd.into());
+                    app.set_orch_fix_rounds(draft.fix_rounds.into());
                     app.set_orch_team_goal("".into());
                     app.set_orch_status(texts.msg_orch_saved.replace("{e}", &plan.name).into());
                     refresh_orch_plans(&app, &state);
@@ -7186,6 +7192,48 @@ fn wire_orch_rerun(app: &AppWindow, state: &Arc<AppState>) {
                                 .into(),
                         );
                     }
+                    refresh_orch_results(&app, &state);
+                });
+            });
+        }
+    });
+}
+
+/// "修复一轮" handler: starts the next fix round when the reviewer reported
+/// `VERDICT: FAIL` (split out to keep each function inside the lint budget).
+fn wire_orch_fix_round(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_orch_fix_round({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let plan_id = state.orch_selected();
+            if plan_id.is_empty() {
+                return;
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.orchestrations().fix_round(&plan_id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    let status = match result {
+                        Ok(ah_services::FixOutcome::Started(_)) => {
+                            texts.msg_orch_fix_started.replace("{e}", "1").into()
+                        }
+                        Ok(ah_services::FixOutcome::NotNeeded) => {
+                            texts.msg_orch_fix_not_needed.into()
+                        }
+                        Ok(ah_services::FixOutcome::Exhausted) => {
+                            texts.msg_orch_fix_exhausted.into()
+                        }
+                        Err(error) => texts
+                            .msg_orch_fix_failed
+                            .replace("{e}", &error.to_string())
+                            .into(),
+                    };
+                    app.set_orch_status(status);
+                    refresh_orch_plans(&app, &state);
                     refresh_orch_results(&app, &state);
                 });
             });

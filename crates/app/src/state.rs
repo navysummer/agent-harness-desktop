@@ -821,6 +821,13 @@ impl AppState {
         }
     }
 
+    /// Sets the draft's fix-round budget (empty = 0 = no automatic fix).
+    pub fn set_orch_draft_fix_rounds(&self, rounds: &str) {
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            rounds.trim().clone_into(&mut draft.fix_rounds);
+        }
+    }
+
     /// Clears the draft ("新建计划").
     pub fn reset_orch_draft(&self) {
         if let Ok(mut draft) = self.orch_draft.lock() {
@@ -889,6 +896,11 @@ impl AppState {
                 } else {
                     String::new()
                 },
+                fix_rounds: if plan.fix_rounds > 0 {
+                    plan.fix_rounds.to_string()
+                } else {
+                    String::new()
+                },
                 tasks: plan.tasks.clone(),
             };
         }
@@ -937,6 +949,7 @@ impl AppState {
             .ok()
             .filter(|budget| budget.is_finite() && *budget >= 0.0)
             .unwrap_or(0.0);
+        let fix_rounds = draft.fix_rounds.trim().parse::<u32>().unwrap_or(0);
         ah_domain::OrchestrationPlan {
             id,
             name: draft.name.trim().to_owned(),
@@ -944,6 +957,7 @@ impl AppState {
             tasks: draft.tasks,
             created_at: now_millis(),
             max_cost_usd,
+            fix_rounds,
         }
     }
 
@@ -1017,6 +1031,8 @@ pub struct OrchDraft {
     pub cwd: String,
     /// Spend ceiling in USD as typed (empty / 0 = no limit).
     pub max_cost_usd: String,
+    /// Fix rounds as typed (empty / 0 = no automatic fix).
+    pub fix_rounds: String,
     pub tasks: Vec<ah_domain::OrchestrationTask>,
 }
 

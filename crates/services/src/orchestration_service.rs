@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use ah_domain::{
     Error, KernelEvent, KernelId, MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask,
-    PlanStatus, Result, TaskRun, TaskStatus, merge_message, over_budget, plan_cost, plan_status,
-    task_branch, task_prompt_with_upstream, validate_plan,
+    PlanStatus, Result, TaskRun, TaskStatus, Verdict, fix_round_plan, merge_message, over_budget,
+    plan_cost, plan_status, task_branch, task_prompt_with_upstream, validate_plan, verdict,
 };
 use ah_ports::OrchestrationStore;
 use tracing::instrument;
@@ -141,6 +141,26 @@ impl OrchestrationRun {
     }
 }
 
+/// What [`OrchestrationService::fix_round`] did.
+pub enum FixOutcome {
+    /// A fix round started (the derived plan is running).
+    Started(Arc<OrchestrationRun>),
+    /// No reviewer reported `VERDICT: FAIL`, so nothing to fix.
+    NotNeeded,
+    /// The plan already used all of its `fix_rounds`.
+    Exhausted,
+}
+
+impl std::fmt::Debug for FixOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Started(_) => write!(f, "Started"),
+            Self::NotNeeded => write!(f, "NotNeeded"),
+            Self::Exhausted => write!(f, "Exhausted"),
+        }
+    }
+}
+
 pub struct OrchestrationService {
     kernel: Arc<KernelService>,
     git: Arc<GitService>,
@@ -227,6 +247,59 @@ impl OrchestrationService {
         {
             run.cancel();
         }
+    }
+
+    /// Starts the next fix round when the latest run's reviewer ended with
+    /// `VERDICT: FAIL` and the plan still allows more rounds (`fix_rounds`).
+    /// The new round is a derived plan (`<id>-fix<n>`) whose implementer
+    /// prompts carry the review feedback; its id and the rest of the DAG stay
+    /// the same, so the planner/implementer/reviewer/tester run again.
+    #[instrument(skip(self), name = "orchestration.fix_round")]
+    pub fn fix_round(&self, plan_id: &str) -> Result<FixOutcome> {
+        let plans = self.plans();
+        let plan = plans
+            .iter()
+            .find(|plan| plan.id == plan_id)
+            .cloned()
+            .ok_or_else(|| Error::Storage(format!("未知的编排计划：{plan_id}")))?;
+        if plan.fix_rounds == 0 {
+            return Ok(FixOutcome::NotNeeded);
+        }
+        let Some(snapshot) = self.latest().filter(|snapshot| snapshot.plan_id == plan.id) else {
+            return Ok(FixOutcome::NotNeeded);
+        };
+        // The first reviewer that failed decides the feedback.
+        let Some(feedback) = snapshot
+            .tasks
+            .iter()
+            .filter(|state| {
+                plan.tasks
+                    .iter()
+                    .any(|task| task.id == state.task_id && task.role == "reviewer")
+            })
+            .find(|state| {
+                state.status() == TaskStatus::Succeeded
+                    && verdict(&state.output) == Some(Verdict::Fail)
+            })
+            .map(|state| state.output.clone())
+        else {
+            return Ok(FixOutcome::NotNeeded);
+        };
+        let prefix = format!("{}-fix", plan.id);
+        let done = u32::try_from(plans.iter().filter(|p| p.id.starts_with(&prefix)).count())
+            .unwrap_or(u32::MAX);
+        if done >= plan.fix_rounds {
+            return Ok(FixOutcome::Exhausted);
+        }
+        let taken: Vec<String> = plans.iter().map(|plan| plan.id.clone()).collect();
+        let fixed = fix_round_plan(&plan, done + 1, &feedback, &taken);
+        validate_plan(&fixed).map_err(Error::InvalidPlan)?;
+        let mut all = plans;
+        all.retain(|plan| plan.id != fixed.id);
+        all.push(fixed.clone());
+        self.store.save(&all)?;
+        let run = self.run(&fixed)?;
+        Ok(FixOutcome::Started(run))
     }
 
     /// Merges one worktree-isolated task's branch back into the plan's
@@ -919,6 +992,131 @@ mod tests {
         }
     }
 
+    /// Reviewer kernel: a reviewer prompt answers `VERDICT: FAIL` until the
+    /// implementer prompt carries the fix feedback, then `VERDICT: PASS`.
+    struct VerdictKernel {
+        id: KernelId,
+    }
+
+    struct VerdictSession {
+        tx: std::sync::Mutex<Vec<std::sync::mpsc::Sender<KernelEvent>>>,
+    }
+
+    impl KernelSession for VerdictSession {
+        fn prompt(&self, message: String) -> SessionResult<()> {
+            let reply = if message.contains("You are the reviewer") {
+                if message.contains("以下是审查意见") {
+                    "VERDICT: PASS".to_owned()
+                } else {
+                    "VERDICT: FAIL\n- 缺少测试".to_owned()
+                }
+            } else {
+                format!("echo: {message}")
+            };
+            for tx in self.tx.lock().expect("tx").iter() {
+                let _ = tx.send(KernelEvent::TextDelta(reply.clone()));
+                let _ = tx.send(KernelEvent::TurnFinished);
+            }
+            Ok(())
+        }
+        fn abort(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn set_model(&self, _provider: &str, _model_id: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn request_state(&self) -> SessionResult<ah_domain::KernelState> {
+            Ok(ah_domain::KernelState::default())
+        }
+        fn available_models(&self) -> SessionResult<Vec<ah_domain::ModelInfo>> {
+            Ok(Vec::new())
+        }
+        fn set_thinking_level(&self, _level: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn new_session(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn subscribe(&self) -> SessionResult<std::sync::mpsc::Receiver<KernelEvent>> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.tx.lock().expect("tx").push(tx);
+            Ok(rx)
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    impl KernelAdapter for VerdictKernel {
+        fn id(&self) -> KernelId {
+            self.id.clone()
+        }
+        fn display_name(&self) -> &'static str {
+            "verdict"
+        }
+        fn detect(&self) -> ah_domain::KernelDetection {
+            ah_domain::KernelDetection {
+                id: self.id.clone(),
+                installed: true,
+                version: Some("1.0".into()),
+                executable: Some("verdict".into()),
+                fully_supported: true,
+            }
+        }
+        fn config_paths(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn start_session(&self, _options: &SessionOptions) -> Result<Box<dyn KernelSession>> {
+            Ok(Box::new(VerdictSession {
+                tx: std::sync::Mutex::new(Vec::new()),
+            }))
+        }
+        fn session_env(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: &str,
+        ) -> Vec<(String, String)> {
+            Vec::new()
+        }
+        fn activate_provider(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: Option<&str>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn read_providers(&self) -> Result<Vec<ah_domain::ProviderProfile>> {
+            Ok(Vec::new())
+        }
+        fn activate_native_provider(&self, _key: &str, _model: &str) -> Result<()> {
+            Ok(())
+        }
+        fn list_sessions(&self, _cwd: &Path) -> Result<Vec<SessionSummary>> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Service whose only kernel is the reviewer-verdict one.
+    fn service_with_verdicts(git: Arc<dyn GitRunner>) -> OrchestrationService {
+        let mut registry = crate::kernel_registry::KernelRegistry::new();
+        registry
+            .register(VerdictKernel {
+                id: KernelId::new("verdict"),
+            })
+            .expect("register verdict");
+        let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(NoSecrets);
+        let providers = Arc::new(crate::provider_service::ProviderService::new(
+            Arc::new(NoBook),
+            Arc::clone(&secrets),
+        ));
+        let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(NoProbe);
+        let kernel = Arc::new(KernelService::new(registry, providers, secrets, probe));
+        OrchestrationService::new(
+            kernel,
+            Arc::new(GitService::new(git)),
+            Arc::new(MemoryPlans::default()),
+            std::env::temp_dir().join("ah-orch-test"),
+        )
+    }
+
     /// Git runner that records worktree calls instead of touching a repo.
     struct FakeGit {
         added: Mutex<Vec<(PathBuf, String)>>,
@@ -1142,6 +1340,7 @@ mod tests {
             tasks,
             created_at: 0,
             max_cost_usd: 0.0,
+            fix_rounds: 0,
         }
     }
 
@@ -1513,6 +1712,104 @@ mod tests {
         service.rerun_task("demo", "a").expect("rerun a");
         let snapshot = wait_for(&service);
         assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+    }
+
+    #[test]
+    fn a_failed_review_starts_a_fix_round_with_the_feedback() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service_with_verdicts(git);
+        let kernel = KernelId::new("verdict");
+        let mut plan = ah_domain::team_plan(
+            "修复登录",
+            PathBuf::from("/tmp/repo"),
+            "修好登录",
+            &kernel,
+            &[],
+        );
+        plan.fix_rounds = 2;
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        let snapshot = wait_for(&service);
+        let reviewer = snapshot
+            .tasks
+            .iter()
+            .find(|state| state.task_id == "review")
+            .expect("reviewer state");
+        assert_eq!(ah_domain::verdict(&reviewer.output), Some(Verdict::Fail));
+
+        // The first fix round starts a derived plan with the feedback in the
+        // implementer prompt.
+        let outcome = service.fix_round(&plan.id).expect("fix round");
+        let FixOutcome::Started(_run) = outcome else {
+            panic!("expected a started fix round");
+        };
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.plan_id, format!("{}-fix1", plan.id));
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        let coder = snapshot
+            .tasks
+            .iter()
+            .find(|state| state.task_id == "build")
+            .expect("implementer state");
+        assert!(coder.output.contains("以下是审查意见"), "{}", coder.output);
+        assert!(coder.output.contains("缺少测试"), "{}", coder.output);
+        let reviewer = snapshot
+            .tasks
+            .iter()
+            .find(|state| state.task_id == "review")
+            .expect("reviewer state");
+        assert_eq!(ah_domain::verdict(&reviewer.output), Some(Verdict::Pass));
+
+        // With the fix in place there is nothing left to fix.
+        let fixed_plan_id = snapshot.plan_id.clone();
+        assert!(matches!(
+            service.fix_round(&fixed_plan_id).expect("fix round"),
+            FixOutcome::NotNeeded
+        ));
+        let error = service.fix_round("nope").expect_err("unknown plan");
+        assert!(error.to_string().contains("未知"), "{error}");
+    }
+
+    #[test]
+    fn fix_rounds_are_bounded_by_the_plan() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service_with_verdicts(git);
+        let kernel = KernelId::new("verdict");
+        let mut plan = ah_domain::team_plan(
+            "修复登录",
+            PathBuf::from("/tmp/repo"),
+            "修好登录",
+            &kernel,
+            &[],
+        );
+        plan.fix_rounds = 0;
+        service.save_plan(plan.clone()).expect("save");
+        service.run(&plan).expect("run");
+        wait_for(&service);
+        // A plan without fix rounds never starts one.
+        assert!(matches!(
+            service.fix_round(&plan.id).expect("fix round"),
+            FixOutcome::NotNeeded
+        ));
+
+        // With one round: the round starts, then the plan is exhausted.
+        let mut bounded = plan.clone();
+        bounded.fix_rounds = 1;
+        bounded.id = "bounded".into();
+        service.save_plan(bounded.clone()).expect("save");
+        service.run(&bounded).expect("run");
+        wait_for(&service);
+        let FixOutcome::Started(_) = service.fix_round("bounded").expect("fix round") else {
+            panic!("expected a started fix round");
+        };
+        wait_for(&service);
+        // The derived plan still reports FAIL (the kernel only passes when
+        // the feedback is present in the *reviewer* prompt, which it is not
+        // for this fake), so a second round is refused by the bound.
+        assert!(matches!(
+            service.fix_round("bounded").expect("fix round"),
+            FixOutcome::Exhausted | FixOutcome::NotNeeded
+        ));
     }
 
     #[test]

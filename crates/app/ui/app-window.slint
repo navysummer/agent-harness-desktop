@@ -388,6 +388,8 @@ export global Texts {
     in-out property <string> orch-branch: "分支";
     in-out property <string> orch-merge-branch: "合并分支";
     in-out property <string> orch-rerun-task: "重跑该任务";
+    in-out property <string> orch-fix-round: "修复一轮";
+    in-out property <string> orch-fix-rounds-ph: "修复轮数（0 = 不自动修复）";
     in-out property <string> orch-task-role: "角色（可选：planner / coder / reviewer / tester）";
     in-out property <string> orch-team-plan: "团队计划";
     in-out property <string> orch-team-goal-ph: "";
@@ -1343,6 +1345,7 @@ export component AppWindow inherits Window {
     in-out property <string> orch-task-role: "";
     in-out property <string> orch-team-goal: "";
     in-out property <string> orch-new-budget: "";
+    in-out property <string> orch-fix-rounds: "";
     in-out property <string> orch-cost: "";
     in-out property <bool> orch-task-isolate: false;
     in-out property <string> orch-result-detail: "";
@@ -1360,6 +1363,7 @@ export component AppWindow inherits Window {
     callback orch-show-result(int);
     callback orch-merge-result();
     callback orch-rerun-task();
+    callback orch-fix-round();
     callback orch-merge-all();
     callback orch-new-team();
 
@@ -3970,6 +3974,7 @@ export component AppWindow inherits Window {
                                     LineEdit { text <=> root.orch-new-name; placeholder-text: Texts.orch-plan-name; horizontal-stretch: 1; }
                                     LineEdit { text <=> root.orch-new-cwd; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
                                     LineEdit { text <=> root.orch-new-budget; placeholder-text: Texts.orch-budget-ph; width: 200px; }
+                                    LineEdit { text <=> root.orch-fix-rounds; placeholder-text: Texts.orch-fix-rounds-ph; width: 200px; }
                                 }
                                 Text { text: Texts.orch-tasks; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
                                 HorizontalLayout {
@@ -4009,6 +4014,7 @@ export component AppWindow inherits Window {
                                     Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; vertical-alignment: center; }
                                     Text { text: root.orch-cost; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; horizontal-stretch: 1; }
                                     RowButton { label: Texts.orch-rerun-task; primary: false; enabled: root.orch-selected-task != ""; clicked => { root.orch-rerun-task(); } }
+                                    RowButton { label: Texts.orch-fix-round; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-fix-round(); } }
                                     RowButton { label: Texts.orch-merge-branch; primary: false; enabled: root.orch-selected-branch != ""; clicked => { root.orch-merge-result(); } }
                                     RowButton { label: Texts.orch-merge-all; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-merge-all(); } }
                                 }

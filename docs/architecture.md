@@ -123,6 +123,10 @@ libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因�
 - 计划级花费上限（P2-12 预算在编排上的落地）：`OrchestrationPlan.max_cost_usd`，任务花费取自内核
   `UsageReported`；每个任务结束后累计检查，超限则置 `over_budget` 标志，剩余任务直接中止
   （不再启动），正在运行的任务在下一次轮询边界 `abort`。上限为 0 表示不限制；
+- review → fix 循环：审查角色以 `VERDICT: PASS|FAIL` 结尾（`verdict()` 取最后一行），
+  计划用 `fix_rounds` 限轮数；`fix_round` 在有 FAIL 时派生 `<id>-fix<n>` 计划（实现者提示词追加
+  审查意见，DAG 不变）并运行，返回 `Started / NotNeeded / Exhausted`——不做自动收敛判断，
+  由人或轮数上限决定何时停；
 - 合并回主干：`git merge --no-ff -m "orchestrate(<plan>): merge task <id>"`（ADR-0004 的 git CLI），
   冲突时用 `diff --diff-filter=U` 列出文件并 `merge --abort` 还原仓库，结果分类为
   `Merged / UpToDate / Conflict`（纯函数 `classify_merge`）。不做自动解决冲突，
