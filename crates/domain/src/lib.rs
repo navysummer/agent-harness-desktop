@@ -16,6 +16,7 @@ pub mod provider;
 pub mod remote;
 pub mod run;
 pub mod theme;
+pub mod voice;
 
 pub use agent_def::{AgentDef, parse_agent_markdown};
 pub use capability::{KernelCapabilities, capabilities_for};
@@ -49,4 +50,8 @@ pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};
 pub use theme::{
     ThemeAccent, ThemeColors, ThemeFonts, ThemeMode, ThemeModes, ThemeRadius, ThemeSpec,
     is_hex_color, is_valid_pack_id, validate_theme,
+};
+pub use voice::{
+    VOICE_ADAPTERS, VOICE_PROFILES, VoiceAdapter, VoiceProfile, VoiceSettings, voice_adapter,
+    voice_profile,
 };

@@ -41,6 +41,7 @@ crates/
 
 ## 状态
 
+- **实时语音配置对齐 pi-harness**：新增 `ah_domain::voice`——四个适配器（`openai-realtime` / `gemini-live` / `codex-live` / `doubao-realtime`）、两个协议（`realtime-ga` / `realtime-compat-v1`），默认值照抄 pi-harness（endpoint `https://api.openai.com/v1`、model `gpt-realtime`、voice `marin`、profile `realtime-ga`；豆包 `https://openspeech.bytedance.com/api/v3`；Gemini Live 的 BidiGenerateContent 地址）。设置 → 实时语音 的「语音服务」「协议」改为下拉（按 pi-harness 的取值），切换适配器时按需补齐空字段、并清掉不适用协议；保存前按 pi-harness 的规则校验（未知适配器/协议、协议只适用于 OpenAI Realtime 且必填、启用时必须有 endpoint）。带领域层单测（适配器/协议/默认值/校验）。音频管线（麦克风采集 + WebSocket 实时协议）仍未接，见 ADR-0014。
 - **编排单任务重跑**：`OrchestrationService::rerun_task(plan_id, task_id)` 只重跑最新一次运行里的一个任务（其余任务保留原结果，结果列表不丢），依赖该任务的下游不受影响；上游任务必须已成功（否则报错，避免用不完整输入重跑）；未运行过的计划或未知计划/任务直接报错。运行模型从 `finished: bool` 改为**活跃 worker 计数**，所以重跑会让该次运行重新变为「运行中」，重跑前会清掉取消/超预算标志。带服务层测试：flaky 内核首次失败、重跑成功；重跑只多起一个会话（计数验证 b 未被重跑）；上游失败时拒绝只重跑下游。
 - **编排计划级花费上限**：`OrchestrationPlan.max_cost_usd`（0 = 不限制；界面「花费上限 USD」字段，载入计划时回填、新建时清空）。任务的花费取自内核 `UsageReported`（`TaskRun.cost_usd`），每个任务结束后检查计划累计花费，超限即把剩余任务标记为「已取消（计划超出花费上限）」且不再启动；快照暴露 `cost_usd` 合计，结果行显示 `$0.02 · …`，结果区标题行显示总花费。带服务层测试：每任务 $0.02、上限 $0.01 时后续任务被中止且未执行；上限为 0 时不限制。
 - **编排角色与团队计划（Agent Teams 第一刀）**：任务可带 `role`（内置 `planner` / `coder` / `reviewer` / `tester`，未知角色在保存前就被拒绝），角色前缀自动拼进任务提示词（`with_role_prompt`）；「团队计划」按钮按目标一键生成四任务 DAG：规划 → 实现 →（审查 ∥ 测试），内核取当前内核、目录取项目目录。任务表单新增「角色」输入框，草稿行显示角色。服务层测试验证四人按依赖顺序执行、角色前缀与上游输出都真的到达了内核。

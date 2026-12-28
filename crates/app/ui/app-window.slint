@@ -1180,6 +1180,12 @@ export component AppWindow inherits Window {
     callback reload-config();
     in-out property <bool> voice-enabled: false;
     in-out property <string> voice-service-value: "OpenAI Realtime";
+    in-out property <[string]> voice-adapter-options: [];
+    in-out property <[string]> voice-profile-options: [];
+    in-out property <int> voice-adapter-index: 0;
+    in-out property <int> voice-profile-index: 0;
+    callback voice-adapter-picked(int);
+    callback voice-profile-picked(int);
     in-out property <string> voice-account-value: "";
     in-out property <string> voice-base-url-value: "";
     in-out property <string> voice-model-value: "";
@@ -5368,7 +5374,11 @@ export component AppWindow inherits Window {
                                             VerticalLayout {
                                                 padding-top: 10px; spacing: 6px;
                                                 Text { text: Texts.voice-service; font-size: Theme.font-body; color: Theme.text; }
-                                                LineEdit { text <=> root.voice-service-value; }
+                                                ComboBox {
+                                                    model: root.voice-adapter-options;
+                                                    current-index <=> root.voice-adapter-index;
+                                                    selected => { root.voice-adapter-picked(root.voice-adapter-index); }
+                                                }
                                             }
                                             VerticalLayout {
                                                 padding-top: 10px; spacing: 6px;
@@ -5398,7 +5408,11 @@ export component AppWindow inherits Window {
                                             VerticalLayout {
                                                 padding-top: 10px; spacing: 6px;
                                                 Text { text: Texts.voice-protocol; font-size: Theme.font-body; color: Theme.text; }
-                                                LineEdit { text <=> root.voice-protocol-value; }
+                                                ComboBox {
+                                                    model: root.voice-profile-options;
+                                                    current-index <=> root.voice-profile-index;
+                                                    selected => { root.voice-profile-picked(root.voice-profile-index); }
+                                                }
                                             }
                                             VerticalLayout {
                                                 padding-top: 10px; spacing: 6px;

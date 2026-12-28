@@ -163,3 +163,19 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
 留空则仍是不限制（启动日志会提示）。白名单同时约束 `/v1/prompt` 与 `/v1/sessions` 的 `cwd`
 （越界 403；配置了白名单时 `/v1/sessions` 必须显式给出 `cwd`），但**不限制内核进程自身的文件权限**——
 需要更强隔离时由部署层用受限账号或只读挂载。
+
+### ADR-0014 实时语音：配置与 pi-harness 对齐，音频管线暂不接
+
+参考实现（pi-harness）的实时语音是**通话**：渲染进程用浏览器麦克风采集（getUserMedia），
+主进程与所选 AI 语音服务建立 WebSocket，把音频帧发给模型，由模型做语音识别/合成。
+配置项（`ah_domain::voice`）已按其 schema 对齐：适配器 `openai-realtime` / `gemini-live` /
+`codex-live` / `doubao-realtime`，协议 `realtime-ga` / `realtime-compat-v1`（仅 OpenAI Realtime），
+默认值 `https://api.openai.com/v1` / `gpt-realtime` / `marin` / `realtime-ga`，校验规则同源。
+
+**音频管线未接**的原因（按本仓库"不背 C 依赖、保持 12 平台矩阵"的约束）：
+1. 麦克风采集需要平台音频 API；纯 Rust 侧没有可用的离线 crate，Linux 走 ALSA/Pulse 会引入 C 依赖；
+2. 实时协议是 WebSocket；本仓库没有可用的 WebSocket 客户端 crate，手写需要额外的 TLS 栈；
+3. 参考实现依赖渲染进程的 getUserMedia，本应用是 Slint 原生窗口，没有等价的浏览器能力。
+
+因此目前保持"配置 + 密钥"（与参考实现文档一致），并把上述约束记录在此，
+待引入平台音频采集与 WebSocket 客户端后再接实时语音通话。

@@ -5887,15 +5887,106 @@ fn wire_pet(app: &AppWindow, state: &Arc<AppState>) {
 /// Wires the realtime-voice settings form. Everything except the API key
 /// lives in `settings.toml`; the key goes to the OS keyring (never to disk),
 /// matching the provider-key rule in ADR-0003.
+/// Maps a stored adapter / protocol value (id or legacy label) to its index.
+fn voice_option_index(options: &[(&str, &str)], value: &str) -> i32 {
+    let value = value.trim();
+    options
+        .iter()
+        .position(|(id, label)| *id == value || *label == value)
+        .map_or(0, |index| i32::try_from(index).unwrap_or(0))
+}
+
+/// The adapter / protocol ids of a picker index.
+fn voice_option_id(options: &[(&str, &str)], index: i32) -> String {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| options.get(index))
+        .map_or_else(String::new, |(id, _)| (*id).to_owned())
+}
+
+/// Adapter / protocol pickers of 设置 → 实时语音 (split out of
+/// [`wire_voice`] to keep each function inside the lint budget).
+fn wire_voice_pickers(app: &AppWindow, state: &Arc<AppState>) {
+    let store = Arc::clone(state.ui_settings());
+    // The adapter / protocol pickers mirror pi-harness's voice settings.
+    let adapters: Vec<(&str, &str)> = ah_domain::VOICE_ADAPTERS
+        .iter()
+        .map(|adapter| (adapter.id, adapter.label))
+        .collect();
+    let profiles: Vec<(&str, &str)> = ah_domain::VOICE_PROFILES
+        .iter()
+        .map(|profile| (profile.id, profile.label))
+        .collect();
+    app.set_voice_adapter_options(ModelRc::from(Rc::new(VecModel::from(
+        adapters
+            .iter()
+            .map(|(_, label)| slint::SharedString::from(*label))
+            .collect::<Vec<_>>(),
+    ))));
+    app.set_voice_profile_options(ModelRc::from(Rc::new(VecModel::from(
+        profiles
+            .iter()
+            .map(|(_, label)| slint::SharedString::from(*label))
+            .collect::<Vec<_>>(),
+    ))));
+    let adapter_index = voice_option_index(&adapters, &store.voice_service());
+    let profile_index = voice_option_index(&profiles, &store.voice_protocol());
+    app.set_voice_adapter_index(adapter_index);
+    app.set_voice_profile_index(profile_index);
+    app.set_voice_service_value(voice_option_id(&adapters, adapter_index).into());
+    app.set_voice_protocol_value(voice_option_id(&profiles, profile_index).into());
+
+    app.on_voice_adapter_picked({
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(adapter) = usize::try_from(index)
+                .ok()
+                .and_then(|index| ah_domain::VOICE_ADAPTERS.get(index))
+            else {
+                return;
+            };
+            app.set_voice_service_value(adapter.id.into());
+            // Fill the adapter's defaults only where the user left a field
+            // empty, so typed values are never overwritten.
+            if app.get_voice_base_url_value().trim().is_empty() {
+                app.set_voice_base_url_value(adapter.default_endpoint.into());
+            }
+            if app.get_voice_model_value().trim().is_empty() {
+                app.set_voice_model_value(adapter.default_model.into());
+            }
+            if app.get_voice_timbre_value().trim().is_empty() {
+                app.set_voice_timbre_value(adapter.default_voice.into());
+            }
+            if !adapter.needs_profile {
+                app.set_voice_protocol_value("".into());
+            } else if app.get_voice_protocol_value().trim().is_empty() {
+                app.set_voice_protocol_value("realtime-ga".into());
+            }
+        }
+    });
+    app.on_voice_profile_picked({
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let profiles: Vec<(&str, &str)> = ah_domain::VOICE_PROFILES
+                .iter()
+                .map(|profile| (profile.id, profile.label))
+                .collect();
+            app.set_voice_protocol_value(voice_option_id(&profiles, index).into());
+        }
+    });
+}
+
 fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
     let store = Arc::clone(state.ui_settings());
     app.set_voice_enabled(store.voice_enabled());
-    app.set_voice_service_value(store.voice_service().into());
     app.set_voice_account_value(store.voice_account().into());
     app.set_voice_base_url_value(store.voice_base_url().into());
     app.set_voice_model_value(store.voice_model().into());
     app.set_voice_timbre_value(store.voice_timbre().into());
-    app.set_voice_protocol_value(store.voice_protocol().into());
+
+    wire_voice_pickers(app, state);
 
     // Keyring access can block: load the masked key off the UI thread, and
     // migrate a plaintext key left behind by older builds on the way.
@@ -5931,6 +6022,20 @@ fn wire_voice(app: &AppWindow, state: &Arc<AppState>) {
             let timbre = app.get_voice_timbre_value().to_string();
             let protocol = app.get_voice_protocol_value().to_string();
             let api_key = app.get_voice_api_key_value().to_string();
+            // Validate the same way pi-harness does before persisting.
+            let settings = ah_domain::VoiceSettings {
+                enabled,
+                adapter: service.clone(),
+                provider_key: account.clone(),
+                endpoint: base_url.clone(),
+                model: model.clone(),
+                voice: timbre.clone(),
+                profile: protocol.clone(),
+            };
+            if let Err(error) = settings.validate() {
+                app.set_voice_status(error.into());
+                return;
+            }
             let state = Arc::clone(&state);
             let weak = weak.clone();
             std::thread::spawn(move || {

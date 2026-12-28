@@ -179,3 +179,5 @@ flowchart TD
 1. P2 功能（多 Agent Teams / Evaluation / Policy 预算等）：**保留**，不承诺排期。
 2. 3.2 的 9 个补充依赖：**全部通过**（含 git CLI 方案与 JSONL 运行历史方案）。
 3. MCP / Skills / 提示词管理：**放 P2**。
+
+- 实时语音：配置项（适配器/协议/默认值/校验）已按 pi-harness 对齐；音频管线未接（ADR-0014）。
