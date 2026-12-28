@@ -1,0 +1,17 @@
+[package]
+name = "ah-remote-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Remote host service: a tiny HTTP/1.1 JSON server that exposes this machine's kernels to another cockpit (std only, no C deps)"
+
+[dependencies]
+ah-domain.workspace = true
+ah-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

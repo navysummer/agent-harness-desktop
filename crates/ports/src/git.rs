@@ -35,6 +35,25 @@ pub trait GitRunner: Send + Sync {
         ))
     }
 
+    /// Creates a worktree at `path` on a new branch `branch` (P2-13 task
+    /// isolation). The branch is created at `HEAD` of `repo`.
+    fn worktree_add(&self, repo: &Path, path: &Path, branch: &str) -> Result<()> {
+        let _ = (repo, path, branch);
+        Err(ah_domain::Error::Storage("worktrees unsupported".into()))
+    }
+
+    /// Removes a worktree created by [`GitRunner::worktree_add`].
+    fn worktree_remove(&self, repo: &Path, path: &Path) -> Result<()> {
+        let _ = (repo, path);
+        Err(ah_domain::Error::Storage("worktrees unsupported".into()))
+    }
+
+    /// Lists the worktree paths attached to `repo`.
+    fn worktree_list(&self, repo: &Path) -> Result<Vec<std::path::PathBuf>> {
+        let _ = repo;
+        Ok(Vec::new())
+    }
+
     #[must_use]
     fn is_repo(&self, repo: &Path) -> bool;
 }

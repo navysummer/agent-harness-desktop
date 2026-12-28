@@ -4,6 +4,7 @@
 //! dedicated threads (keyring and file I/O can block); results re-enter the
 //! UI thread through `slint::invoke_from_event_loop`.
 
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,7 +14,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::state::AppState;
 use crate::{
     AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
-    PromptRow, ProviderRow, RunRow, ScannedRow, Theme,
+    OrchPlanRow, OrchResultRow, OrchTaskRow, PromptRow, ProviderRow, RemoteHostRow,
+    RemoteSessionRow, RunRow, ScannedRow, Theme,
 };
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
@@ -122,6 +124,7 @@ fn start_facts_refresher(app: &AppWindow, state: &Arc<AppState>) {
                 // detection cache (it is filled asynchronously at startup).
                 app.set_kernel_status(state2.status_line().into());
                 refresh_console_data(&app, &state2);
+                refresh_orch_results(&app, &state2);
             });
             // Parsing session logs is cached by mtime, so this stays cheap;
             // 5s keeps the panes fresh without waking the CPU up.
@@ -282,6 +285,8 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_export_session(app, state);
     wire_attach_image(app, state);
     wire_full_history(app, state);
+    wire_orchestration(app, state);
+    wire_remote(app, state);
     wire_updates(app, state);
     wire_model_filter(app, state);
     wire_model_editor(app, state);
@@ -6461,6 +6466,633 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
     app.set_config_dir(state.config_dir.display().to_string().into());
 }
 
+// ------------------------------------------- multi-kernel orchestration (P2-13)
+
+/// Shortens `text` to at most `limit` characters for list rows.
+fn clip(text: &str, limit: usize) -> String {
+    let cleaned = text.trim();
+    if cleaned.chars().count() <= limit {
+        return cleaned.to_owned();
+    }
+    let mut out: String = cleaned.chars().take(limit).collect();
+    out.push('…');
+    out
+}
+
+fn orch_state_label(texts: &crate::text::UiTexts, status: ah_domain::TaskStatus) -> &'static str {
+    match status {
+        ah_domain::TaskStatus::Pending => texts.orch_state_pending,
+        ah_domain::TaskStatus::Running => texts.orch_state_running,
+        ah_domain::TaskStatus::Succeeded => texts.orch_state_succeeded,
+        ah_domain::TaskStatus::Failed => texts.orch_state_failed,
+        ah_domain::TaskStatus::Aborted => texts.orch_state_aborted,
+    }
+}
+
+fn refresh_orch_plans(app: &AppWindow, state: &AppState) {
+    let selected = state.orch_selected();
+    let rows: Vec<OrchPlanRow> = state
+        .orchestrations()
+        .plans()
+        .into_iter()
+        .map(|plan| {
+            let isolated = plan.tasks.iter().filter(|task| task.isolate).count();
+            OrchPlanRow {
+                id: plan.id.clone().into(),
+                name: plan.name.clone().into(),
+                summary: format!("{} 个任务 · {} 隔离", plan.tasks.len(), isolated).into(),
+                selected: plan.id == selected,
+            }
+        })
+        .collect();
+    app.set_orch_plans(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+fn refresh_orch_draft(app: &AppWindow, state: &AppState) {
+    let draft = state.orch_draft();
+    let rows: Vec<OrchTaskRow> = draft
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(index, task)| OrchTaskRow {
+            title: task.title.clone().into(),
+            kernel: task.kernel.0.clone().into(),
+            isolate: task.isolate,
+            index: i32::try_from(index).unwrap_or(0),
+        })
+        .collect();
+    app.set_orch_draft_tasks(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Renders the latest orchestration run (polled, so no callback crosses
+/// thread boundaries).
+fn refresh_orch_results(app: &AppWindow, state: &AppState) {
+    let Some(snapshot) = state.orchestrations().latest() else {
+        app.set_orch_results(ModelRc::default());
+        return;
+    };
+    let texts = state.text();
+    let rows: Vec<OrchResultRow> = snapshot
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(index, task)| {
+            let detail = if task.error.is_empty() {
+                clip(&task.output, 160)
+            } else {
+                clip(&task.error, 160)
+            };
+            OrchResultRow {
+                title: task.title.clone().into(),
+                kernel: task.kernel.0.clone().into(),
+                status: orch_state_label(&texts, task.status()).into(),
+                branch: task.branch.clone().into(),
+                detail: detail.into(),
+                index: i32::try_from(index).unwrap_or(0),
+            }
+        })
+        .collect();
+    app.set_orch_results(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+fn wire_orchestration(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_orch_plans(app, state);
+    refresh_orch_draft(app, state);
+    refresh_orch_results(app, state);
+
+    app.on_orch_refresh({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            refresh_orch_plans(&app, &state);
+            refresh_orch_draft(&app, &state);
+            refresh_orch_results(&app, &state);
+        }
+    });
+
+    app.on_orch_new({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            state.reset_orch_draft();
+            let Some(app) = weak.upgrade() else { return };
+            app.set_orch_new_name("".into());
+            app.set_orch_new_cwd("".into());
+            app.set_orch_status("".into());
+            refresh_orch_plans(&app, &state);
+            refresh_orch_draft(&app, &state);
+        }
+    });
+
+    app.on_orch_add_task({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            let title = app.get_orch_task_title().to_string();
+            let kernel = app.get_orch_task_kernel().to_string();
+            let prompt = app.get_orch_task_prompt().to_string();
+            if title.trim().is_empty() || kernel.trim().is_empty() || prompt.trim().is_empty() {
+                app.set_orch_status(texts.msg_orch_task_incomplete.into());
+                return;
+            }
+            let id = state.add_orch_task(
+                title.trim(),
+                kernel.trim(),
+                prompt.trim(),
+                app.get_orch_task_isolate(),
+            );
+            app.set_orch_task_title("".into());
+            app.set_orch_task_prompt("".into());
+            app.set_orch_status(texts.msg_orch_task_added.replace("{e}", &id).into());
+            refresh_orch_draft(&app, &state);
+        }
+    });
+
+    app.on_orch_remove_task({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            state.remove_orch_task(usize::try_from(index).unwrap_or(0));
+            if let Some(app) = weak.upgrade() {
+                refresh_orch_draft(&app, &state);
+            }
+        }
+    });
+
+    wire_orchestration_plan_actions(app, state);
+    wire_orchestration_run(app, state);
+}
+
+/// Plan selection / saving / deletion handlers (split out of
+/// [`wire_orchestration`] to keep each function inside the lint budget).
+fn wire_orchestration_plan_actions(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_orch_select_plan({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            if state.load_orch_plan(id.as_str()) {
+                let draft = state.orch_draft();
+                app.set_orch_new_name(draft.name.into());
+                app.set_orch_new_cwd(draft.cwd.into());
+                app.set_orch_status("".into());
+                refresh_orch_plans(&app, &state);
+                refresh_orch_draft(&app, &state);
+            }
+        }
+    });
+
+    app.on_orch_save_plan({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.set_orch_draft_name(&app.get_orch_new_name());
+            state.set_orch_draft_cwd(&app.get_orch_new_cwd());
+            let plan = state.draft_plan();
+            let texts = state.text();
+            match state.orchestrations().save_plan(plan.clone()) {
+                Ok(()) => {
+                    state.set_orch_selected(&plan.id);
+                    app.set_orch_status(texts.msg_orch_saved.replace("{e}", &plan.name).into());
+                }
+                Err(e) => {
+                    app.set_orch_status(
+                        texts
+                            .msg_orch_save_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                }
+            }
+            refresh_orch_plans(&app, &state);
+        }
+    });
+
+    app.on_orch_delete_plan({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let _ = state.orchestrations().remove_plan(id.as_str());
+            if state.orch_selected() == id.as_str() {
+                state.reset_orch_draft();
+            }
+            if let Some(app) = weak.upgrade() {
+                refresh_orch_plans(&app, &state);
+                refresh_orch_draft(&app, &state);
+            }
+        }
+    });
+}
+
+/// Run/cancel/detail handlers of the orchestration page (split out of
+/// [`wire_orchestration`] to keep each function inside the lint budget).
+fn wire_orchestration_run(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_orch_run_plan({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.set_orch_draft_name(&app.get_orch_new_name());
+            state.set_orch_draft_cwd(&app.get_orch_new_cwd());
+            let plan = state.draft_plan();
+            let texts = state.text();
+            match state.orchestrations().run(&plan) {
+                Ok(run) => {
+                    app.set_orch_status(
+                        texts
+                            .msg_orch_started
+                            .replace("{e}", &run.snapshot().tasks.len().to_string())
+                            .into(),
+                    );
+                }
+                Err(e) => {
+                    app.set_orch_status(
+                        texts.msg_orch_failed.replace("{e}", &e.to_string()).into(),
+                    );
+                }
+            }
+            refresh_orch_results(&app, &state);
+        }
+    });
+
+    app.on_orch_cancel_run({
+        let state = Arc::clone(state);
+        move || {
+            state.orchestrations().cancel();
+        }
+    });
+
+    app.on_orch_show_result({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let index = usize::try_from(index).unwrap_or(0);
+            let detail = state
+                .orchestrations()
+                .latest()
+                .and_then(|snapshot| snapshot.tasks.get(index).cloned())
+                .map_or_else(String::new, |task| {
+                    let mut out = String::new();
+                    if !task.branch.is_empty() {
+                        let _ = writeln!(out, "branch: {}", task.branch);
+                    }
+                    if !task.worktree.is_empty() {
+                        let _ = writeln!(out, "worktree: {}", task.worktree);
+                    }
+                    if !task.error.is_empty() {
+                        let _ = writeln!(out, "error: {}", task.error);
+                    }
+                    out.push_str(&task.output);
+                    out
+                });
+            app.set_orch_result_detail(detail.into());
+        }
+    });
+}
+
+// ------------------------------------------- remote hosts (设置 → 远程)
+
+fn refresh_remote_hosts(app: &AppWindow, state: &AppState) {
+    let selected = state.remote_selected();
+    let rows: Vec<RemoteHostRow> = state
+        .remote()
+        .hosts()
+        .into_iter()
+        .map(|host| {
+            let mut status = String::new();
+            if !host.remote_version.is_empty() {
+                let _ = write!(status, "v{} · ", host.remote_version);
+            }
+            if !host.kernels.is_empty() {
+                let _ = write!(status, "{} 个内核", host.kernels.len());
+            }
+            if host.last_seen.is_some() && status.is_empty() {
+                status.push_str("已连接");
+            }
+            if status.is_empty() {
+                status.push_str("已配对，未连接");
+            }
+            RemoteHostRow {
+                id: host.id.clone().into(),
+                name: host.name.clone().into(),
+                address: host.address.clone().into(),
+                status: status.into(),
+                selected: host.id == selected,
+            }
+        })
+        .collect();
+    app.set_remote_hosts(ModelRc::from(Rc::new(VecModel::from(rows))));
+}
+
+/// Reflects the in-process remote service state in the page.
+fn refresh_local_remote(app: &AppWindow, state: &AppState) {
+    if let Some((url, token)) = state.local_remote_info() {
+        app.set_remote_local_running(true);
+        app.set_remote_local_url(url.into());
+        app.set_remote_local_token(token.into());
+    } else {
+        app.set_remote_local_running(false);
+        app.set_remote_local_url("".into());
+        app.set_remote_local_token("".into());
+    }
+}
+
+fn wire_remote(app: &AppWindow, state: &Arc<AppState>) {
+    refresh_remote_hosts(app, state);
+    refresh_local_remote(app, state);
+    app.set_remote_cwd(state.project_dir().display().to_string().into());
+    wire_remote_hosts(app, state);
+    wire_remote_session_actions(app, state);
+    wire_remote_local_service(app, state);
+}
+
+/// Connectivity test handler (split out of [`wire_remote_hosts`] to keep each
+/// function inside the lint budget).
+fn wire_remote_test(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_test({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let id = id.to_string();
+            std::thread::spawn(move || {
+                let result = state.remote().health(&id);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(health) => {
+                            let summary = format!(
+                                "{} · {} · {} 个内核",
+                                health.version,
+                                health.platform,
+                                health.kernels.len()
+                            );
+                            app.set_remote_status(
+                                texts.msg_remote_healthy.replace("{e}", &summary).into(),
+                            );
+                        }
+                        Err(e) => {
+                            app.set_remote_status(
+                                texts
+                                    .msg_remote_unhealthy
+                                    .replace("{e}", &e.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                    refresh_remote_hosts(&app, &state);
+                });
+            });
+        }
+    });
+}
+
+/// Pairing / removal / selection / connectivity handlers (split out of
+/// [`wire_remote`] to keep each function inside the lint budget).
+fn wire_remote_hosts(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_refresh({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            refresh_remote_hosts(&app, &state);
+            refresh_local_remote(&app, &state);
+        }
+    });
+
+    app.on_remote_pair({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(app) = weak.upgrade() else { return };
+                let name = app.get_remote_name().to_string();
+                let address = app.get_remote_address().to_string();
+                let token = app.get_remote_token().to_string();
+                let result = state.remote().pair(&name, &address, &token);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(host) => {
+                            state.set_remote_selected(&host.id);
+                            app.set_remote_token("".into());
+                            app.set_remote_status(
+                                texts.msg_remote_paired.replace("{e}", &host.name).into(),
+                            );
+                        }
+                        Err(e) => {
+                            app.set_remote_status(
+                                texts
+                                    .msg_remote_pair_failed
+                                    .replace("{e}", &e.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                    refresh_remote_hosts(&app, &state);
+                });
+            });
+        }
+    });
+
+    app.on_remote_remove({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let texts = state.text();
+            match state.remote().remove(id.as_str()) {
+                Ok(()) => {
+                    if state.remote_selected() == id.as_str() {
+                        state.set_remote_selected("");
+                        app.set_remote_sessions(ModelRc::default());
+                    }
+                    app.set_remote_status(
+                        texts.msg_remote_removed.replace("{e}", id.as_str()).into(),
+                    );
+                }
+                Err(e) => {
+                    app.set_remote_status(
+                        texts
+                            .msg_remote_failed
+                            .replace("{e}", &e.to_string())
+                            .into(),
+                    );
+                }
+            }
+            refresh_remote_hosts(&app, &state);
+        }
+    });
+
+    app.on_remote_select({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            state.set_remote_selected(id.as_str());
+            let Some(app) = weak.upgrade() else { return };
+            if let Some(host) = state
+                .remote()
+                .hosts()
+                .into_iter()
+                .find(|h| h.id == id.as_str())
+                && let Some(kernel) = host.kernels.first()
+            {
+                app.set_remote_kernel(kernel.clone().into());
+            }
+            refresh_remote_hosts(&app, &state);
+        }
+    });
+
+    wire_remote_test(app, state);
+}
+
+/// Remote session listing and prompt sending (split out of [`wire_remote`]
+/// to keep each function inside the lint budget).
+fn wire_remote_session_actions(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_load_sessions({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let host_id = state.remote_selected();
+            if host_id.is_empty() {
+                return;
+            }
+            let kernel = weak
+                .upgrade()
+                .map_or_else(String::new, |app| app.get_remote_kernel().to_string());
+            let kernel = if kernel.trim().is_empty() {
+                "pi".to_owned()
+            } else {
+                kernel
+            };
+            std::thread::spawn(move || {
+                let result = state.remote().sessions(&host_id, &kernel, None);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(sessions) => {
+                            let rows: Vec<RemoteSessionRow> = sessions
+                                .into_iter()
+                                .map(|session| RemoteSessionRow {
+                                    id: session.id.into(),
+                                    title: session.title.into(),
+                                    started: session.started_at.into(),
+                                })
+                                .collect();
+                            app.set_remote_sessions(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        }
+                        Err(e) => {
+                            app.set_remote_status(
+                                texts
+                                    .msg_remote_failed
+                                    .replace("{e}", &e.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                });
+            });
+        }
+    });
+
+    app.on_remote_send_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            let host_id = state.remote_selected();
+            if host_id.is_empty() {
+                let texts = state.text();
+                app.set_remote_status(texts.remote_empty.into());
+                return;
+            }
+            let kernel = app.get_remote_kernel().to_string();
+            let cwd = app.get_remote_cwd().to_string();
+            let prompt = app.get_remote_prompt_input().to_string();
+            if prompt.trim().is_empty() {
+                return;
+            }
+            app.set_remote_status(state.text().remote_reply.into());
+            std::thread::spawn(move || {
+                let result = state
+                    .remote()
+                    .prompt(&host_id, &kernel, &cwd, prompt.trim());
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let texts = state.text();
+                    match result {
+                        Ok(reply) => {
+                            app.set_remote_reply(reply.output.clone().into());
+                            app.set_remote_status(
+                                texts
+                                    .msg_remote_reply
+                                    .replace("{e}", &reply.output.chars().count().to_string())
+                                    .into(),
+                            );
+                        }
+                        Err(e) => {
+                            app.set_remote_status(
+                                texts
+                                    .msg_remote_failed
+                                    .replace("{e}", &e.to_string())
+                                    .into(),
+                            );
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// This machine as a remote host (in-process service).
+fn wire_remote_local_service(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_remote_start_server({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let bind = format!("0.0.0.0:{}", ah_remote_server::DEFAULT_PORT);
+            match state.start_local_remote(&bind, None) {
+                Ok((url, token)) => {
+                    app.set_remote_local_running(true);
+                    app.set_remote_local_url(url.into());
+                    app.set_remote_local_token(token.into());
+                }
+                Err(e) => {
+                    app.set_remote_status(state.text().msg_remote_failed.replace("{e}", &e).into());
+                }
+            }
+        }
+    });
+
+    app.on_remote_stop_server({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            state.stop_local_remote();
+            if let Some(app) = weak.upgrade() {
+                refresh_local_remote(&app, &state);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6519,6 +7151,16 @@ mod tests {
         assert_eq!(format_context(128_000), "128K");
         assert_eq!(format_context(1_048_576), "1.0M");
         assert_eq!(format_context(2_500_000), "2.5M");
+    }
+
+    #[test]
+    fn clip_keeps_short_text_and_shortens_long_text() {
+        assert_eq!(clip("  hello ", 10), "hello");
+        assert_eq!(clip("", 5), "");
+        // Multi-byte characters count as characters, not bytes.
+        assert_eq!(clip("一二三四五", 3), "一二三…");
+        assert_eq!(clip("abcde", 5), "abcde");
+        assert_eq!(clip("abcdef", 5), "abcde…");
     }
 
     #[test]

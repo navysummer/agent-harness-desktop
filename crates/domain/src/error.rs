@@ -13,6 +13,9 @@ pub enum Error {
     #[error("invalid profile: {0}")]
     InvalidProfile(String),
 
+    #[error("invalid orchestration plan: {0}")]
+    InvalidPlan(String),
+
     #[error("storage error: {0}")]
     Storage(String),
 }

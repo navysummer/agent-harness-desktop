@@ -125,6 +125,46 @@ impl GitRunner for GitCli {
     fn is_repo(&self, repo: &Path) -> bool {
         repo.join(".git").exists()
     }
+
+    fn worktree_add(&self, repo: &Path, path: &Path, branch: &str) -> Result<()> {
+        let branch = branch.trim();
+        if branch.is_empty() || branch.contains(char::is_whitespace) || branch.starts_with('-') {
+            return Err(ah_domain::Error::Storage(format!(
+                "invalid worktree branch `{branch}`"
+            )));
+        }
+        let target = path.to_string_lossy().into_owned();
+        if target.trim().is_empty() {
+            return Err(ah_domain::Error::Storage(
+                "worktree path is required".into(),
+            ));
+        }
+        // A re-run of the same task reuses its branch when it already exists
+        // (created at HEAD the first time), so the add never fails on a
+        // leftover branch from an earlier run.
+        let branch_ref = format!("refs/heads/{branch}");
+        let branch_exists =
+            Self::run(repo, &["rev-parse", "--verify", "--quiet", &branch_ref]).is_ok();
+        if branch_exists {
+            Self::run(repo, &["worktree", "add", &target, branch]).map(|_| ())
+        } else {
+            Self::run(repo, &["worktree", "add", "-b", branch, &target]).map(|_| ())
+        }
+    }
+
+    fn worktree_remove(&self, repo: &Path, path: &Path) -> Result<()> {
+        let target = path.to_string_lossy().into_owned();
+        Self::run(repo, &["worktree", "remove", "--force", &target]).map(|_| ())
+    }
+
+    fn worktree_list(&self, repo: &Path) -> Result<Vec<std::path::PathBuf>> {
+        let out = Self::run(repo, &["worktree", "list", "--porcelain"])?;
+        Ok(out
+            .lines()
+            .filter_map(|line| line.strip_prefix("worktree "))
+            .map(std::path::PathBuf::from)
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +181,19 @@ mod tests {
                 "`{bad}` must be rejected without touching git"
             );
         }
+    }
+
+    #[test]
+    fn worktree_arguments_are_validated_before_running_git() {
+        let git = GitCli::new();
+        let repo = Path::new(".");
+        let path = Path::new("/tmp/ah-wt-check");
+        for bad in ["", "  ", "ah/demo a", "-b", "--orphan"] {
+            assert!(
+                git.worktree_add(repo, path, bad).is_err(),
+                "`{bad}` must be rejected without touching git"
+            );
+        }
+        assert!(git.worktree_add(repo, Path::new(""), "ah/demo/a").is_err());
     }
 }

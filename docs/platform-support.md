@@ -32,6 +32,8 @@
 | 系统托盘 | ✅ | ✅ | ❌ | 菜单：显示主窗口 / 退出；见 §3 |
 | 内核安装检测 | ✅ | ✅ | ✅ | arm32 上 Node 系内核"尽力而为" |
 | 检查更新 | ✅ | ✅ | ✅ | 访问 GitHub Releases（rustls）；离线时给出失败原因，不阻塞界面 |
+| 多内核并行编排（P2-13） | ✅ | ✅ | ✅ | 每任务一线程 + 可选 git worktree 隔离（git CLI）；跨内核并行 |
+| 远程主机（配对 + 远程会话） | ✅ | ✅ | ✅ | 客户端 rustls；服务端 `--remote-serve` 纯 std HTTP，无 C 依赖 |
 
 图例：✅ 可用 / ⏳ 资产与设计就绪、宿主待接 / ❌ 平台限制（有降级路径）。
 
@@ -48,6 +50,12 @@
    `NSFloatingWindowLevel`（`crates/app/src/platform.rs`，窗口注册后延迟重试）；Windows 的
    `FindWindowW + SetWindowPos` 变体因本机无法编译校验暂未启用，Linux 保持普通层级。
 4. **armv7 Linux**：应用本体可构建运行；Node 系内核在该架构支持很弱（requirements §2.4）。
+5. **远程主机**：服务端（`agent-harness --remote-serve`）只用 `std::net` 实现 HTTP/1.1，
+   不引入异步运行时或 TLS 库；因此**本机服务不提供 HTTPS**（跨公网请放在反向代理后或走内网/VPN）。
+   配对令牌经 keyring 保存，客户端与服务端都需显式携带（`Authorization: Bearer`）。
+   客户端侧（配对、健康检查、会话列表、远端提示词）与三个平台无关。
+6. **多内核并行编排**：worktree 隔离依赖 `git worktree`（git CLI，ADR-0004）；
+   非 git 仓库的项目仍可并行运行，只是该任务的隔离选项会明确报错而不会静默降级。
 
 ## 3.1 验证状态（2026-12-28）
 

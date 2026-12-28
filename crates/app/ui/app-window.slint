@@ -357,6 +357,57 @@ export global Texts {
     in-out property <string> tools-hint: "下次新建会话生效";
     in-out property <string> lang-zh: "中文";
     in-out property <string> lang-en: "English";
+
+    // ---- multi-kernel orchestration ----
+    in-out property <string> nav-orchestrate: "编排";
+    in-out property <string> page-orchestrate: "多内核编排";
+    in-out property <string> orch-sub: "";
+    in-out property <string> orch-plans: "计划";
+    in-out property <string> orch-tasks: "任务";
+    in-out property <string> orch-new-plan: "新建计划";
+    in-out property <string> orch-plan-name: "计划名称";
+    in-out property <string> orch-plan-cwd: "项目目录";
+    in-out property <string> orch-task-title: "任务标题";
+    in-out property <string> orch-task-kernel: "内核";
+    in-out property <string> orch-task-prompt: "提示词";
+    in-out property <string> orch-task-isolate: "隔离（worktree）";
+    in-out property <string> orch-add-task: "添加任务";
+    in-out property <string> orch-save-plan: "保存计划";
+    in-out property <string> orch-run-plan: "运行";
+    in-out property <string> orch-cancel-run: "取消运行";
+    in-out property <string> orch-results: "运行结果";
+    in-out property <string> orch-empty: "";
+    in-out property <string> orch-no-tasks: "";
+    in-out property <string> orch-no-results: "";
+    in-out property <string> orch-state-pending: "等待中";
+    in-out property <string> orch-state-running: "运行中";
+    in-out property <string> orch-state-succeeded: "成功";
+    in-out property <string> orch-state-failed: "失败";
+    in-out property <string> orch-state-aborted: "已取消";
+    in-out property <string> orch-branch: "分支";
+
+    // ---- remote hosts ----
+    in-out property <string> nav-remote: "远程";
+    in-out property <string> remote-sub: "";
+    in-out property <string> remote-pair: "配对";
+    in-out property <string> remote-name-ph: "";
+    in-out property <string> remote-address-ph: "";
+    in-out property <string> remote-token-ph: "";
+    in-out property <string> remote-hosts: "已配对主机";
+    in-out property <string> remote-empty: "";
+    in-out property <string> remote-test: "测试连接";
+    in-out property <string> remote-sessions: "远端会话";
+    in-out property <string> remote-load-sessions: "加载会话";
+    in-out property <string> remote-prompt-ph: "";
+    in-out property <string> remote-reply: "远端回复";
+    in-out property <string> remote-local-title: "";
+    in-out property <string> remote-local-hint: "";
+    in-out property <string> remote-start-server: "启动本机服务";
+    in-out property <string> remote-stop-server: "停止";
+    in-out property <string> remote-local-running: "";
+    in-out property <string> remote-local-stopped: "";
+    in-out property <string> remote-address: "地址";
+    in-out property <string> remote-token-label: "配对令牌";
 }
 
 export struct KernelRow {
@@ -554,6 +605,47 @@ export struct ChatBlock {
     text: string,
 }
 
+export struct OrchPlanRow {
+    id: string,
+    name: string,
+    /// "3 个任务 · 1 隔离" style summary.
+    summary: string,
+    selected: bool,
+}
+
+export struct OrchTaskRow {
+    title: string,
+    kernel: string,
+    isolate: bool,
+    index: int,
+}
+
+export struct OrchResultRow {
+    title: string,
+    kernel: string,
+    status: string,
+    /// Branch the task ran on, empty when not isolated.
+    branch: string,
+    /// Output or error, truncated for the list.
+    detail: string,
+    index: int,
+}
+
+export struct RemoteHostRow {
+    id: string,
+    name: string,
+    address: string,
+    /// "已配对 · 版本 0.1.0 · 2 个内核" style summary.
+    status: string,
+    selected: bool,
+}
+
+export struct RemoteSessionRow {
+    id: string,
+    title: string,
+    started: string,
+}
+
 // M0 skeleton page container; real panels land in M1+ (workspace pages).
 // Shared line icons. Every icon (rail and settings alike) draws with the same
 // two theme tokens, so a theme pack tints the whole icon set at once
@@ -618,6 +710,7 @@ component NavIcon inherits Rectangle {
                     : root.icon == "image" ? "M4 5 h16 v14 h-16 z M8 10 a1.5 1.5 0 1 0 0 -3 a1.5 1.5 0 0 0 0 3 M4 17 l5 -4 4 3 3 -2 4 3"
                     : root.icon == "export" ? "M12 4 v10 M8 10 l4 4 4 -4 M5 20 h14 M5 15 v5 M19 15 v5"
                     : root.icon == "compact" ? "M9 4 v4 h-4 M15 4 v4 h4 M9 20 v-4 h-4 M15 20 v-4 h4 M12 8 v8 M9 11 l3 -3 3 3 M9 13 l3 3 3 -3"
+                    : root.icon == "orchestrate" ? "M12 4 v4 M12 8 h-7 v3 M12 8 h7 v3 M5 14 h4 M15 14 h4 M5 11 v3 M15 11 v3 M5 17 h4 M15 17 h4"
                     : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
             }
@@ -1198,6 +1291,55 @@ export component AppWindow inherits Window {
     callback reload-ai-settings();
     callback save-budget(string);
 
+    // ---- Multi-kernel orchestration (P2-13) ----
+    in-out property <[OrchPlanRow]> orch-plans;
+    in-out property <[OrchTaskRow]> orch-draft-tasks;
+    in-out property <[OrchResultRow]> orch-results;
+    in-out property <string> orch-selected: "";
+    in-out property <string> orch-status: "";
+    in-out property <string> orch-new-name: "";
+    in-out property <string> orch-new-cwd: "";
+    in-out property <string> orch-task-title: "";
+    in-out property <string> orch-task-kernel: "pi";
+    in-out property <string> orch-task-prompt: "";
+    in-out property <bool> orch-task-isolate: false;
+    in-out property <string> orch-result-detail: "";
+    callback orch-new();
+    callback orch-add-task();
+    callback orch-remove-task(int);
+    callback orch-save-plan();
+    callback orch-delete-plan(string);
+    callback orch-select-plan(string);
+    callback orch-run-plan();
+    callback orch-cancel-run();
+    callback orch-refresh();
+    callback orch-show-result(int);
+
+    // ---- Remote hosts ----
+    in-out property <[RemoteHostRow]> remote-hosts;
+    in-out property <[RemoteSessionRow]> remote-sessions;
+    in-out property <string> remote-name: "";
+    in-out property <string> remote-address: "";
+    in-out property <string> remote-token: "";
+    in-out property <string> remote-status: "";
+    in-out property <string> remote-selected: "";
+    in-out property <string> remote-kernel: "pi";
+    in-out property <string> remote-cwd: "";
+    in-out property <string> remote-prompt-input: "";
+    in-out property <string> remote-reply: "";
+    in-out property <string> remote-local-url: "";
+    in-out property <string> remote-local-token: "";
+    in-out property <bool> remote-local-running: false;
+    callback remote-pair();
+    callback remote-remove(string);
+    callback remote-test(string);
+    callback remote-select(string);
+    callback remote-refresh();
+    callback remote-load-sessions();
+    callback remote-send-prompt();
+    callback remote-start-server();
+    callback remote-stop-server();
+
     // Project
     in-out property <string> tools-allowlist;
     in-out property <string> budget-input;
@@ -1505,6 +1647,7 @@ export component AppWindow inherits Window {
                 if root.nav-show-console: RailItem { icon: "console"; label: Texts.nav-console; active: root.current-page == "console"; clicked => { root.current-page = "console"; } }
                 if root.nav-show-prompts: RailItem { icon: "prompts"; label: Texts.nav-prompts; active: root.current-page == "prompts"; clicked => { root.current-page = "prompts"; } }
                 if root.nav-show-agents: RailItem { icon: "agents"; label: Texts.nav-agents; active: root.current-page == "agents"; clicked => { root.current-page = "agents"; } }
+                RailItem { icon: "orchestrate"; label: Texts.nav-orchestrate; active: root.current-page == "orchestrate"; clicked => { root.current-page = "orchestrate"; root.orch-refresh(); } }
 
                 Rectangle { vertical-stretch: 1; }
 
@@ -1531,6 +1674,7 @@ export component AppWindow inherits Window {
                             : root.current-page == "console" ? Texts.page-console
                             : root.current-page == "prompts" ? Texts.page-prompts
                             : root.current-page == "agents" ? Texts.page-agents
+                            : root.current-page == "orchestrate" ? Texts.page-orchestrate
                             : Texts.page-settings;
                         font-family: Theme.title-font;
                         font-size: Theme.font-title;
@@ -3686,6 +3830,159 @@ export component AppWindow inherits Window {
                     }
 
                     // ---- Settings: sub-nav + content pages ----
+                    // ---- Multi-kernel orchestration (P2-13) ----
+                    if root.current-page == "orchestrate": HorizontalLayout {
+                        spacing: 12px;
+                        vertical-stretch: 1;
+
+                        Rectangle {
+                            width: 300px;
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.orch-plans; font-size: Theme.font-body; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                                    RowButton { label: Texts.orch-new-plan; primary: false; clicked => { root.orch-new(); } }
+                                    RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.orch-refresh(); } }
+                                }
+                                Text { text: Texts.orch-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                if root.orch-plans.length == 0: Text { text: Texts.orch-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for plan in root.orch-plans: Rectangle {
+                                        height: 46px;
+                                        border-radius: 8px;
+                                        background: plan.selected ? Theme.accent-soft : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                Text { text: plan.name; font-size: Theme.font-body; color: Theme.text; overflow: elide; }
+                                                Text { text: plan.summary; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                            }
+                                        }
+                                        TouchArea { mouse-cursor: pointer; clicked => { root.orch-select-plan(plan.id); } }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.orch-new-plan; font-size: Theme.font-body; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                                    Text { text: root.orch-status; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    RowButton { label: Texts.orch-save-plan; primary: true; clicked => { root.orch-save-plan(); } }
+                                    RowButton { label: Texts.orch-run-plan; primary: false; enabled: root.orch-selected != ""; clicked => { root.orch-run-plan(); } }
+                                    RowButton { label: Texts.orch-cancel-run; primary: false; clicked => { root.orch-cancel-run(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit { text <=> root.orch-new-name; placeholder-text: Texts.orch-plan-name; horizontal-stretch: 1; }
+                                    LineEdit { text <=> root.orch-new-cwd; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
+                                }
+                                Text { text: Texts.orch-tasks; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit { text <=> root.orch-task-title; placeholder-text: Texts.orch-task-title; horizontal-stretch: 1; }
+                                    LineEdit { text <=> root.orch-task-kernel; placeholder-text: Texts.orch-task-kernel; width: 110px; }
+                                    LineEdit { text <=> root.orch-task-prompt; placeholder-text: Texts.orch-task-prompt; horizontal-stretch: 2; }
+                                    RowButton { label: Texts.orch-add-task; primary: false; clicked => { root.orch-add-task(); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: Texts.orch-task-isolate; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                    GoldSwitch { checked <=> root.orch-task-isolate; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                                if root.orch-draft-tasks.length == 0: Text { text: Texts.orch-no-tasks; font-size: Theme.font-small; color: Theme.text-dim; }
+                                ListView {
+                                    height: min(160px, max(40px, root.orch-draft-tasks.length * 34px));
+                                    for task in root.orch-draft-tasks: Rectangle {
+                                        height: 34px;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 4px;
+                                            spacing: 8px;
+                                            Text { text: task.title; font-size: Theme.font-small; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: task.kernel; font-family: Theme.mono-font; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: task.isolate ? "worktree" : ""; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
+                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.orch-remove-task(task.index); } }
+                                        }
+                                    }
+                                }
+                                Text { text: Texts.orch-results; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
+                                if root.orch-results.length == 0: Text { text: Texts.orch-no-results; font-size: Theme.font-small; color: Theme.text-dim; }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for result in root.orch-results: Rectangle {
+                                        height: 46px;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    Text { text: result.title; font-size: Theme.font-small; font-weight: 600; color: Theme.text; }
+                                                    Text { text: result.kernel; font-family: Theme.mono-font; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
+                                                    Text { text: result.branch; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
+                                                }
+                                                Text { text: result.detail; font-size: 11px; color: Theme.text-dim; overflow: elide; }
+                                            }
+                                            Text {
+                                                text: result.status;
+                                                font-size: Theme.font-small;
+                                                font-weight: 600;
+                                                color: result.status == Texts.orch-state-failed ? Theme.danger : result.status == Texts.orch-state-running ? Theme.warning : result.status == Texts.orch-state-succeeded ? Theme.success : Theme.text-dim;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        TouchArea { clicked => { root.orch-show-result(result.index); } }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 140px;
+                                    background: Theme.background;
+                                    border-radius: Theme.radius;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    Flickable {
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            Text {
+                                                text: root.orch-result-detail;
+                                                font-family: Theme.mono-font;
+                                                font-size: 11px;
+                                                color: Theme.text;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if root.current-page == "settings": HorizontalLayout {
                         spacing: 16px;
                         vertical-stretch: 1;
@@ -3735,12 +4032,17 @@ export component AppWindow inherits Window {
 
                                 Rectangle {
                                     vertical-stretch: 1;
-                                    VerticalLayout {
-                                        padding: 8px;
-                                        spacing: 2px;
-                                        alignment: start;
+                                    clip: true;
+                                    // The nav list is taller than a small window, so it
+                                    // scrolls instead of silently cutting off the last
+                                    // group (系统 / 远程).
+                                    Flickable {
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 2px;
+                                            alignment: start;
 
-                                        SettingsGroupTitle { text: Texts.settings-prefs; }
+                                            SettingsGroupTitle { text: Texts.settings-prefs; }
                                         if root.nav-vis-general: SettingsNavItem { icon: "sliders"; label: Texts.nav-settings-general; active: root.settings-section == "general"; clicked => { root.settings-section = "general"; } }
                                         if root.nav-vis-ai: SettingsNavItem { icon: "ai"; label: Texts.nav-settings-ai; active: root.settings-section == "ai"; clicked => { root.settings-section = "ai"; } }
                                         if root.nav-vis-providers: SettingsNavItem { icon: "providers"; label: Texts.nav-settings-providers; active: root.settings-section == "providers"; clicked => { root.settings-section = "providers"; } }
@@ -3768,6 +4070,8 @@ export component AppWindow inherits Window {
                                         if root.nav-vis-system: SettingsNavItem { icon: "archive"; label: Texts.nav-backup; active: root.settings-section == "backup"; clicked => { root.settings-section = "backup"; } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "file"; label: Texts.nav-config-files; active: root.settings-section == "config-files"; clicked => { root.settings-section = "config-files"; root.refresh-config-files(); } }
                                         if root.nav-vis-system: SettingsNavItem { icon: "settings"; label: Texts.nav-about; active: root.settings-section == "about"; clicked => { root.settings-section = "about"; } }
+                                            if root.nav-vis-system: SettingsNavItem { icon: "providers"; label: Texts.nav-remote; active: root.settings-section == "remote"; clicked => { root.settings-section = "remote"; root.remote-refresh(); } }
+                                        }
                                     }
                                 }
 
@@ -3780,6 +4084,125 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     Text { text: "Agent Harness"; font-size: 11px; font-weight: 600; color: Theme.text-dim; }
                                     Text { text: root.app-version; font-size: 10px; font-family: Theme.mono-font; color: Theme.text-dim; }
+                                }
+                            }
+                        }
+
+                        // ---- Remote hosts ----
+                        if root.settings-section == "remote": Rectangle {
+                            background: Theme.panel;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Flickable {
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 12px;
+                                    alignment: start;
+                                    Text { text: Texts.nav-remote; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
+                                    Text { text: Texts.remote-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                    Text { text: root.remote-status; font-size: Theme.font-small; color: Theme.accent; wrap: word-wrap; visible: root.remote-status != ""; }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit { text <=> root.remote-name; placeholder-text: Texts.remote-name-ph; horizontal-stretch: 1; }
+                                        LineEdit { text <=> root.remote-address; placeholder-text: Texts.remote-address-ph; horizontal-stretch: 2; }
+                                        LineEdit { text <=> root.remote-token; placeholder-text: Texts.remote-token-ph; horizontal-stretch: 2; }
+                                        RowButton { label: Texts.remote-pair; primary: true; clicked => { root.remote-pair(); } }
+                                        RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.remote-refresh(); } }
+                                    }
+
+                                    Text { text: Texts.remote-hosts; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    if root.remote-hosts.length == 0: Text { text: Texts.remote-empty; font-size: Theme.font-small; color: Theme.text-dim; }
+                                    for host in root.remote-hosts: Rectangle {
+                                        height: 52px;
+                                        border-radius: 8px;
+                                        background: host.selected ? Theme.accent-soft : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                spacing: 2px;
+                                                Text { text: host.name; font-size: Theme.font-body; color: Theme.text; overflow: elide; }
+                                                Text { text: host.address + "  ·  " + host.status; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                                            }
+                                            RowButton { label: Texts.remote-test; primary: false; clicked => { root.remote-test(host.id); } }
+                                            RowButton { label: Texts.btn-delete; primary: false; clicked => { root.remote-remove(host.id); } }
+                                            RowButton { label: Texts.remote-load-sessions; primary: false; clicked => { root.remote-select(host.id); root.remote-load-sessions(); } }
+                                        }
+                                    }
+
+                                    Text { text: Texts.remote-sessions; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    for session in root.remote-sessions: Rectangle {
+                                        height: 32px;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            Text { text: session.id; font-family: Theme.mono-font; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: session.title; font-size: Theme.font-small; color: Theme.text; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                                            Text { text: session.started; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit { text <=> root.remote-kernel; placeholder-text: Texts.orch-task-kernel; width: 120px; }
+                                        LineEdit { text <=> root.remote-cwd; placeholder-text: Texts.orch-plan-cwd; horizontal-stretch: 1; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit { text <=> root.remote-prompt-input; placeholder-text: Texts.remote-prompt-ph; horizontal-stretch: 1; }
+                                        RowButton { label: Texts.btn-send; primary: true; clicked => { root.remote-send-prompt(); } }
+                                    }
+                                    Rectangle {
+                                        height: 160px;
+                                        background: Theme.code-bg;
+                                        border-radius: 10px;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        Flickable {
+                                            VerticalLayout {
+                                                padding: 8px;
+                                                Text {
+                                                    text: root.remote-reply;
+                                                    font-family: Theme.mono-font;
+                                                    font-size: 11px;
+                                                    color: Theme.code-fg;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text { text: Texts.remote-local-title; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
+                                    Text { text: Texts.remote-local-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.remote-local-running ? Texts.remote-local-running : Texts.remote-local-stopped;
+                                            font-size: Theme.font-small;
+                                            color: root.remote-local-running ? Theme.success : Theme.text-dim;
+                                            vertical-alignment: center;
+                                            width: 120px;
+                                        }
+                                        RowButton { label: Texts.remote-start-server; primary: true; enabled: !root.remote-local-running; clicked => { root.remote-start-server(); } }
+                                        RowButton { label: Texts.remote-stop-server; primary: false; enabled: root.remote-local-running; clicked => { root.remote-stop-server(); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: Texts.remote-address; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; width: 70px; }
+                                        LineEdit { text <=> root.remote-local-url; read-only: true; horizontal-stretch: 1; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: Texts.remote-token-label; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; width: 70px; }
+                                        LineEdit { text <=> root.remote-local-token; read-only: true; horizontal-stretch: 1; }
+                                    }
                                 }
                             }
                         }

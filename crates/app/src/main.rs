@@ -24,16 +24,45 @@ use state::AppState;
 
 slint::include_modules!();
 
+/// The tokio runtime kernel processes are driven on (composition root only).
+fn kernel_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime")
+}
+
+/// Whether this process was started as a headless remote host (`--remote-serve`).
+fn remote_serve_requested() -> bool {
+    std::env::args().any(|arg| arg == "--remote-serve")
+}
+
+/// Remembered project (plan §2.1 item 10); `AH_PROJECT_DIR` still wins so
+/// tests and scripted runs stay deterministic.
+fn initial_project(settings_store: &Arc<dyn ah_ports::UiSettingsStore>) -> std::path::PathBuf {
+    std::env::var_os("AH_PROJECT_DIR")
+        .map_or_else(
+            || {
+                let remembered = std::path::PathBuf::from(settings_store.last_project());
+                (remembered.is_dir()).then_some(remembered)
+            },
+            |dir| Some(std::path::PathBuf::from(dir)),
+        )
+        .unwrap_or_else(project_dir)
+}
+
 fn main() {
     init_tracing(&config_root());
     install_panic_hook();
 
+    // Headless remote-host mode (设置 → 远程): serve this machine's kernels.
+    if remote_serve_requested() {
+        return run_remote_service();
+    }
+
     // -- composition root wiring --
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
+    let runtime = kernel_runtime();
 
     let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
     let default_kernel = ah_domain::KernelId::new("pi");
@@ -42,17 +71,7 @@ fn main() {
     let settings_store: Arc<dyn ah_ports::UiSettingsStore> = Arc::new(
         ah_infra::TomlSettingsStore::new(config_root().join("settings.toml")),
     );
-    // Remember the last opened project (plan §2.1 item 10); AH_PROJECT_DIR
-    // still wins so tests and scripted runs stay deterministic.
-    let project = std::env::var_os("AH_PROJECT_DIR")
-        .map_or_else(
-            || {
-                let remembered = std::path::PathBuf::from(settings_store.last_project());
-                (remembered.is_dir()).then_some(remembered)
-            },
-            |dir| Some(std::path::PathBuf::from(dir)),
-        )
-        .unwrap_or_else(project_dir);
+    let project = initial_project(&settings_store);
     let files = Arc::new(FileService::new(
         Arc::new(LocalFileStore::new()),
         project.clone(),
@@ -93,6 +112,27 @@ fn main() {
     let runs = Arc::new(RunService::new(Arc::new(ah_infra::JsonlRunJournal::new(
         run_journal_path,
     ))));
+    // Multi-kernel parallel orchestration (P2-13): task worktrees live under
+    // the config root so the project checkout stays clean.
+    let orchestrations = Arc::new(ah_services::OrchestrationService::new(
+        Arc::clone(&kernel_service),
+        Arc::clone(&git),
+        Arc::new(ah_infra::TomlOrchestrationStore::new(
+            config_root().join("orchestrations.toml"),
+        )),
+        config_root().join("worktrees"),
+    ));
+    // Remote hosts (设置 → 远程): hosts in TOML, tokens in the keyring, HTTP
+    // client over the same rustls stack as the provider probe.
+    let remote = Arc::new(ah_services::RemoteService::new(
+        Arc::new(ah_infra::TomlRemoteHostStore::new(
+            config_root().join("remote.toml"),
+        )),
+        Arc::clone(&secrets),
+        Arc::new(ah_infra::HttpRemoteClient::new(
+            std::time::Duration::from_secs(8),
+        )),
+    ));
     let app_state = Arc::new(AppState::new(
         state::AppServices {
             kernel: kernel_service,
@@ -106,6 +146,8 @@ fn main() {
             market,
             backup,
             updates,
+            orchestrations,
+            remote,
             settings: settings_store,
             secrets: secrets.clone(),
             text_files: Arc::new(LocalFileStore::new()),
@@ -123,6 +165,44 @@ fn main() {
     let texts = app_state.text();
     let _tray = tray::install(&app, texts.tray_show, texts.tray_quit);
     app.run().expect("Slint event loop exited unexpectedly");
+}
+
+/// Runs the remote host service in the foreground (no window). The pairing
+/// token comes from `AH_REMOTE_TOKEN` (generated when absent) and the bind
+/// address from `AH_REMOTE_BIND` (default `0.0.0.0:7788`).
+fn run_remote_service() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(KeyringSecretStore::new());
+    let kernel = kernel_stack(&runtime, secrets);
+    let host = Arc::new(ah_services::KernelHostBridge::new(kernel));
+    let token = std::env::var("AH_REMOTE_TOKEN")
+        .ok()
+        .filter(|token| !token.trim().is_empty())
+        .unwrap_or_else(ah_remote_server::generate_token);
+    let bind = std::env::var("AH_REMOTE_BIND")
+        .unwrap_or_else(|_| format!("0.0.0.0:{}", ah_remote_server::DEFAULT_PORT));
+    let config = ah_remote_server::ServerConfig::new(token.clone()).with_bind(bind);
+    match ah_remote_server::start(&config, host) {
+        Ok(handle) => {
+            // Printed on stdout so a user can copy address + token over to
+            // the cockpit that pairs with this machine.
+            println!("agent-harness remote service");
+            println!("  address: {}", handle.base_url());
+            println!("  token:   {token}");
+            println!("pair it from 设置 → 远程 in the cockpit on the other machine.");
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+        Err(e) => {
+            eprintln!("could not start the remote service: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// Kernel registry + provider book + kernel service (kept out of `main`).

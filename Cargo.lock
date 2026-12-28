@@ -147,6 +147,7 @@ version = "0.1.0"
 dependencies = [
  "ah-domain",
  "ah-ports",
+ "ah-remote-server",
  "keyring",
  "reqwest",
  "serde",
@@ -190,6 +191,17 @@ dependencies = [
  "ah-domain",
  "serde_json",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "ah-remote-server"
+version = "0.1.0"
+dependencies = [
+ "ah-domain",
+ "ah-ports",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -2095,6 +2107,7 @@ dependencies = [
  "ah-kernel-generic",
  "ah-kernel-pi",
  "ah-ports",
+ "ah-remote-server",
  "ah-services",
  "base64 0.22.1",
  "objc2 0.5.3",

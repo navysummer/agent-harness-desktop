@@ -28,6 +28,10 @@ pub struct AppServices {
     pub market: std::sync::Arc<ah_services::MarketService>,
     pub backup: std::sync::Arc<ah_services::BackupService>,
     pub updates: std::sync::Arc<ah_services::UpdateService>,
+    /// Multi-kernel parallel session orchestration (P2-13).
+    pub orchestrations: std::sync::Arc<ah_services::OrchestrationService>,
+    /// Remote host pairing + remote session control (设置 → 远程).
+    pub remote: std::sync::Arc<ah_services::RemoteService>,
     pub settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     /// Keyring-backed secrets (provider keys, realtime voice key).
     pub secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
@@ -88,6 +92,11 @@ pub struct AppState {
     market: std::sync::Arc<ah_services::MarketService>,
     backup: std::sync::Arc<ah_services::BackupService>,
     updates: std::sync::Arc<ah_services::UpdateService>,
+    orchestrations: std::sync::Arc<ah_services::OrchestrationService>,
+    remote: std::sync::Arc<ah_services::RemoteService>,
+    /// The in-process remote service, when the user started it from
+    /// 设置 → 远程 on this machine.
+    local_remote: std::sync::Mutex<Option<LocalRemoteServer>>,
     settings: std::sync::Arc<dyn ah_ports::UiSettingsStore>,
     secrets: std::sync::Arc<dyn ah_ports::SecretStore>,
     text_files: std::sync::Arc<dyn ah_ports::FileStore>,
@@ -114,6 +123,12 @@ pub struct AppState {
     pending_images: std::sync::Mutex<Vec<(String, ah_domain::ImageAttachment)>>,
     /// Project whose MCP config the settings page edits.
     mcp_project: std::sync::RwLock<std::path::PathBuf>,
+    /// Orchestration plan being edited in the UI (P2-13).
+    orch_draft: std::sync::Mutex<OrchDraft>,
+    /// Id of the plan selected in the plan list (empty = none).
+    orch_selected: std::sync::RwLock<String>,
+    /// Remote host selected in 设置 → 远程 (empty = none).
+    remote_selected: std::sync::RwLock<String>,
     /// Persisted sessions of the current kernel for `project_dir`, newest
     /// first; index-mapped to the history combo box.
     sessions: std::sync::RwLock<Vec<SessionSummary>>,
@@ -142,6 +157,8 @@ impl AppState {
             market,
             backup,
             updates,
+            orchestrations,
+            remote,
             settings,
             secrets,
             text_files,
@@ -162,6 +179,9 @@ impl AppState {
             market,
             backup,
             updates,
+            orchestrations,
+            remote,
+            local_remote: std::sync::Mutex::new(None),
             tools_allowlist: std::sync::RwLock::new(settings.tools_allowlist()),
             settings,
             secrets,
@@ -177,6 +197,9 @@ impl AppState {
             project_dir: std::sync::RwLock::new(project_dir.clone()),
             pending_images: std::sync::Mutex::new(Vec::new()),
             mcp_project: std::sync::RwLock::new(project_dir),
+            orch_draft: std::sync::Mutex::new(OrchDraft::default()),
+            orch_selected: std::sync::RwLock::new(String::new()),
+            remote_selected: std::sync::RwLock::new(String::new()),
             sessions: std::sync::RwLock::new(Vec::new()),
         }
     }
@@ -278,6 +301,68 @@ impl AppState {
     #[must_use]
     pub fn updates(&self) -> &std::sync::Arc<ah_services::UpdateService> {
         &self.updates
+    }
+
+    /// Multi-kernel orchestration (P2-13).
+    #[must_use]
+    pub fn orchestrations(&self) -> &std::sync::Arc<ah_services::OrchestrationService> {
+        &self.orchestrations
+    }
+
+    /// Remote host pairing + remote session control.
+    #[must_use]
+    pub fn remote(&self) -> &std::sync::Arc<ah_services::RemoteService> {
+        &self.remote
+    }
+
+    /// Starts the in-process remote service (this machine as a remote host)
+    /// and returns its base URL plus the pairing token. Idempotent: starting
+    /// twice returns the running instance.
+    pub fn start_local_remote(
+        &self,
+        bind: &str,
+        token: Option<String>,
+    ) -> Result<(String, String), String> {
+        if let Ok(slot) = self.local_remote.lock()
+            && let Some(server) = slot.as_ref()
+        {
+            return Ok((server.url.clone(), server.token.clone()));
+        }
+        let token = token
+            .filter(|token| !token.trim().is_empty())
+            .unwrap_or_else(ah_remote_server::generate_token);
+        let host = std::sync::Arc::new(ah_services::KernelHostBridge::new(std::sync::Arc::clone(
+            &self.kernel,
+        )));
+        let config = ah_remote_server::ServerConfig::new(token.clone()).with_bind(bind);
+        let handle = ah_remote_server::start(&config, host).map_err(|e| e.to_string())?;
+        let url = handle.base_url();
+        if let Ok(mut slot) = self.local_remote.lock() {
+            *slot = Some(LocalRemoteServer {
+                url: url.clone(),
+                token: token.clone(),
+                handle,
+            });
+        }
+        Ok((url, token))
+    }
+
+    /// Stops the in-process remote service (no-op when it is not running).
+    pub fn stop_local_remote(&self) {
+        if let Ok(mut slot) = self.local_remote.lock()
+            && let Some(server) = slot.take()
+        {
+            server.handle.shutdown();
+        }
+    }
+
+    /// `(url, token)` of the in-process remote service, when running.
+    #[must_use]
+    pub fn local_remote_info(&self) -> Option<(String, String)> {
+        self.local_remote.lock().ok().and_then(|slot| {
+            slot.as_ref()
+                .map(|server| (server.url.clone(), server.token.clone()))
+        })
     }
 
     /// Directory the daily log files live in (settings page "open logs").
@@ -652,6 +737,157 @@ impl AppState {
         let mark = if installed { "✓" } else { "✗" };
         format!("{}: {current} {mark}", texts.lbl_kernel)
     }
+
+    /// Snapshot of the orchestration draft being edited (P2-13).
+    #[must_use]
+    pub fn orch_draft(&self) -> OrchDraft {
+        self.orch_draft
+            .lock()
+            .map_or_else(|_| OrchDraft::default(), |draft| draft.clone())
+    }
+
+    /// Sets the draft's name.
+    pub fn set_orch_draft_name(&self, name: &str) {
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            name.clone_into(&mut draft.name);
+        }
+    }
+
+    /// Sets the draft's working directory.
+    pub fn set_orch_draft_cwd(&self, cwd: &str) {
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            cwd.clone_into(&mut draft.cwd);
+        }
+    }
+
+    /// Clears the draft ("新建计划").
+    pub fn reset_orch_draft(&self) {
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            *draft = OrchDraft::default();
+        }
+        self.set_orch_selected("");
+    }
+
+    /// Appends one task to the draft; the id is derived from the title and
+    /// deduplicated so parallel worktrees never collide.
+    pub fn add_orch_task(&self, title: &str, kernel: &str, prompt: &str, isolate: bool) -> String {
+        let taken: Vec<String> = self
+            .orch_draft()
+            .tasks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        let id = ah_domain::slug_id(title, &taken);
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            draft.tasks.push(ah_domain::OrchestrationTask {
+                id: id.clone(),
+                title: title.to_owned(),
+                kernel: KernelId::new(kernel),
+                prompt: prompt.to_owned(),
+                isolate,
+            });
+        }
+        id
+    }
+
+    /// Removes one task from the draft by position.
+    pub fn remove_orch_task(&self, index: usize) {
+        if let Ok(mut draft) = self.orch_draft.lock()
+            && index < draft.tasks.len()
+        {
+            draft.tasks.remove(index);
+        }
+    }
+
+    /// Loads a saved plan into the draft ("编辑计划").
+    pub fn load_orch_plan(&self, id: &str) -> bool {
+        let Some(plan) = self
+            .orchestrations()
+            .plans()
+            .into_iter()
+            .find(|plan| plan.id == id)
+        else {
+            return false;
+        };
+        if let Ok(mut draft) = self.orch_draft.lock() {
+            *draft = OrchDraft {
+                name: plan.name.clone(),
+                cwd: plan.cwd.to_string_lossy().into_owned(),
+                tasks: plan.tasks.clone(),
+            };
+        }
+        self.set_orch_selected(&plan.id);
+        true
+    }
+
+    /// Id of the selected plan (empty = none).
+    #[must_use]
+    pub fn orch_selected(&self) -> String {
+        self.orch_selected.read().expect("poisoned").clone()
+    }
+
+    /// Selects (or clears) the plan in the list.
+    pub fn set_orch_selected(&self, id: &str) {
+        id.clone_into(&mut self.orch_selected.write().expect("poisoned"));
+    }
+
+    /// Turns the draft into a plan ready to save/run. The id is kept when an
+    /// existing plan is being edited, otherwise derived from the name.
+    #[must_use]
+    pub fn draft_plan(&self) -> ah_domain::OrchestrationPlan {
+        let draft = self.orch_draft();
+        let existing = self.orch_selected();
+        let taken: Vec<String> = self
+            .orchestrations()
+            .plans()
+            .into_iter()
+            .map(|plan| plan.id)
+            .filter(|id| *id != existing)
+            .collect();
+        let id = if existing.is_empty() {
+            ah_domain::slug_id(&draft.name, &taken)
+        } else {
+            existing
+        };
+        let cwd = if draft.cwd.trim().is_empty() {
+            self.project_dir()
+        } else {
+            std::path::PathBuf::from(draft.cwd.trim())
+        };
+        ah_domain::OrchestrationPlan {
+            id,
+            name: draft.name.trim().to_owned(),
+            cwd,
+            tasks: draft.tasks,
+            created_at: now_millis(),
+        }
+    }
+
+    /// Id of the remote host selected in 设置 → 远程 (empty = none).
+    #[must_use]
+    pub fn remote_selected(&self) -> String {
+        self.remote_selected.read().expect("poisoned").clone()
+    }
+
+    /// Selects (or clears) the remote host in the page.
+    pub fn set_remote_selected(&self, id: &str) {
+        id.clone_into(&mut self.remote_selected.write().expect("poisoned"));
+    }
+}
+
+/// The orchestration plan currently being edited in the UI.
+#[derive(Debug, Default, Clone)]
+pub struct OrchDraft {
+    pub name: String,
+    pub cwd: String,
+    pub tasks: Vec<ah_domain::OrchestrationTask>,
+}
+
+/// The in-process remote service started from 设置 → 远程.
+struct LocalRemoteServer {
+    url: String,
+    token: String,
+    handle: ah_remote_server::RemoteServerHandle,
 }
 
 /// `MM-DD HH:MM · title` for the history combo box; falls back to the raw
@@ -663,4 +899,11 @@ fn history_label(started_at: &str, title: &str) -> String {
     } else {
         format!("{stamp} · {title}")
     }
+}
+
+/// Millisecond epoch (plan creation stamps).
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
 }

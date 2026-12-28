@@ -16,6 +16,7 @@ base64 = "0.22"
 ah-infra.workspace = true
 ah-kernel-pi.workspace = true
 ah-kernel-generic.workspace = true
+ah-remote-server.workspace = true
 ah-ports.workspace = true
 ah-services.workspace = true
 slint.workspace = true

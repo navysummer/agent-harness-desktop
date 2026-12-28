@@ -478,6 +478,70 @@ pub struct UiTexts {
     pub msg_file_deleted: &'static str,
     pub lang_zh: &'static str,
     pub lang_en: &'static str,
+
+    // ---- multi-kernel orchestration (P2-13) ----
+    pub nav_orchestrate: &'static str,
+    pub page_orchestrate: &'static str,
+    pub orch_sub: &'static str,
+    pub orch_plans: &'static str,
+    pub orch_tasks: &'static str,
+    pub orch_new_plan: &'static str,
+    pub orch_plan_name: &'static str,
+    pub orch_plan_cwd: &'static str,
+    pub orch_task_title: &'static str,
+    pub orch_task_kernel: &'static str,
+    pub orch_task_prompt: &'static str,
+    pub orch_task_isolate: &'static str,
+    pub orch_add_task: &'static str,
+    pub orch_save_plan: &'static str,
+    pub orch_run_plan: &'static str,
+    pub orch_cancel_run: &'static str,
+    pub orch_results: &'static str,
+    pub orch_empty: &'static str,
+    pub orch_no_tasks: &'static str,
+    pub orch_no_results: &'static str,
+    pub orch_state_pending: &'static str,
+    pub orch_state_running: &'static str,
+    pub orch_state_succeeded: &'static str,
+    pub orch_state_failed: &'static str,
+    pub orch_state_aborted: &'static str,
+    pub orch_branch: &'static str,
+    pub msg_orch_saved: &'static str,
+    pub msg_orch_save_failed: &'static str,
+    pub msg_orch_started: &'static str,
+    pub msg_orch_failed: &'static str,
+    pub msg_orch_task_added: &'static str,
+    pub msg_orch_task_incomplete: &'static str,
+
+    // ---- remote hosts ----
+    pub nav_remote: &'static str,
+    pub remote_sub: &'static str,
+    pub remote_pair: &'static str,
+    pub remote_name_ph: &'static str,
+    pub remote_address_ph: &'static str,
+    pub remote_token_ph: &'static str,
+    pub remote_hosts: &'static str,
+    pub remote_empty: &'static str,
+    pub remote_test: &'static str,
+    pub remote_sessions: &'static str,
+    pub remote_load_sessions: &'static str,
+    pub remote_prompt_ph: &'static str,
+    pub remote_reply: &'static str,
+    pub remote_local_title: &'static str,
+    pub remote_local_hint: &'static str,
+    pub remote_start_server: &'static str,
+    pub remote_stop_server: &'static str,
+    pub remote_local_running: &'static str,
+    pub remote_local_stopped: &'static str,
+    pub remote_address: &'static str,
+    pub remote_token_label: &'static str,
+    pub msg_remote_paired: &'static str,
+    pub msg_remote_pair_failed: &'static str,
+    pub msg_remote_healthy: &'static str,
+    pub msg_remote_unhealthy: &'static str,
+    pub msg_remote_reply: &'static str,
+    pub msg_remote_failed: &'static str,
+    pub msg_remote_removed: &'static str,
 }
 
 const ZH: UiTexts = UiTexts {
@@ -954,6 +1018,66 @@ const ZH: UiTexts = UiTexts {
     msg_file_deleted: "文件已被删除",
     lang_zh: "中文",
     lang_en: "English",
+    nav_orchestrate: "编排",
+    page_orchestrate: "多内核编排",
+    orch_sub: "把一个计划拆成多个任务，每个任务可以选不同内核并行执行；勾选“隔离”的任务会在独立的 git worktree 与分支中运行。",
+    orch_plans: "计划",
+    orch_tasks: "任务",
+    orch_new_plan: "新建计划",
+    orch_plan_name: "计划名称",
+    orch_plan_cwd: "项目目录",
+    orch_task_title: "任务标题",
+    orch_task_kernel: "内核",
+    orch_task_prompt: "提示词",
+    orch_task_isolate: "隔离（worktree）",
+    orch_add_task: "添加任务",
+    orch_save_plan: "保存计划",
+    orch_run_plan: "运行",
+    orch_cancel_run: "取消运行",
+    orch_results: "运行结果",
+    orch_empty: "还没有编排计划。",
+    orch_no_tasks: "还没有添加任务。",
+    orch_no_results: "还没有运行结果；保存计划后点击“运行”。",
+    orch_state_pending: "等待中",
+    orch_state_running: "运行中",
+    orch_state_succeeded: "成功",
+    orch_state_failed: "失败",
+    orch_state_aborted: "已取消",
+    orch_branch: "分支",
+    msg_orch_saved: "已保存计划 {e}",
+    msg_orch_save_failed: "保存失败：{e}",
+    msg_orch_started: "已并行启动 {e} 个任务",
+    msg_orch_failed: "编排启动失败：{e}",
+    msg_orch_task_added: "已添加任务 {e}",
+    msg_orch_task_incomplete: "任务的标题、内核与提示词都要填写",
+    nav_remote: "远程",
+    remote_sub: "配对另一台运行本应用（--remote-serve）的机器，在本机查看它的会话并向它的内核发送提示词。",
+    remote_pair: "配对",
+    remote_name_ph: "主机名称，如 构建机",
+    remote_address_ph: "http://host:7788",
+    remote_token_ph: "配对令牌（≥16 位）",
+    remote_hosts: "已配对主机",
+    remote_empty: "还没有配对的远程主机。",
+    remote_test: "测试连接",
+    remote_sessions: "远端会话",
+    remote_load_sessions: "加载会话",
+    remote_prompt_ph: "发送到远程内核的提示词",
+    remote_reply: "远端回复",
+    remote_local_title: "本机作为远程主机",
+    remote_local_hint: "在另一台机器上运行 agent-harness --remote-serve 也可以用同样的方式配对；也可以直接在这里启动本机服务，把地址与令牌告诉另一台机器。",
+    remote_start_server: "启动本机服务",
+    remote_stop_server: "停止",
+    remote_local_running: "本机服务运行中",
+    remote_local_stopped: "本机服务未启动",
+    remote_address: "地址",
+    remote_token_label: "配对令牌",
+    msg_remote_paired: "已配对 {e}",
+    msg_remote_pair_failed: "配对失败：{e}",
+    msg_remote_healthy: "连接正常：{e}",
+    msg_remote_unhealthy: "连接失败：{e}",
+    msg_remote_reply: "远端回复（{e} 字符）",
+    msg_remote_failed: "远程请求失败：{e}",
+    msg_remote_removed: "已删除 {e}",
 };
 
 const EN: UiTexts = UiTexts {
@@ -1430,6 +1554,66 @@ const EN: UiTexts = UiTexts {
     msg_file_deleted: "File was deleted",
     lang_zh: "中文",
     lang_en: "English",
+    nav_orchestrate: "Orchestrate",
+    page_orchestrate: "Multi-kernel orchestration",
+    orch_sub: "Split one plan into tasks, each on its own kernel, running in parallel; tasks marked isolated run in their own git worktree and branch.",
+    orch_plans: "Plans",
+    orch_tasks: "Tasks",
+    orch_new_plan: "New plan",
+    orch_plan_name: "Plan name",
+    orch_plan_cwd: "Project directory",
+    orch_task_title: "Task title",
+    orch_task_kernel: "Kernel",
+    orch_task_prompt: "Prompt",
+    orch_task_isolate: "Isolate (worktree)",
+    orch_add_task: "Add task",
+    orch_save_plan: "Save plan",
+    orch_run_plan: "Run",
+    orch_cancel_run: "Cancel run",
+    orch_results: "Results",
+    orch_empty: "No orchestration plans yet.",
+    orch_no_tasks: "No tasks added yet.",
+    orch_no_results: "No results yet; save the plan and press Run.",
+    orch_state_pending: "Pending",
+    orch_state_running: "Running",
+    orch_state_succeeded: "Succeeded",
+    orch_state_failed: "Failed",
+    orch_state_aborted: "Aborted",
+    orch_branch: "Branch",
+    msg_orch_saved: "Saved plan {e}",
+    msg_orch_save_failed: "Save failed: {e}",
+    msg_orch_started: "Started {e} tasks in parallel",
+    msg_orch_failed: "Could not start the plan: {e}",
+    msg_orch_task_added: "Added task {e}",
+    msg_orch_task_incomplete: "A task needs a title, a kernel and a prompt",
+    nav_remote: "Remote",
+    remote_sub: "Pair another machine running this app (--remote-serve) to browse its sessions and send prompts to its kernels.",
+    remote_pair: "Pair",
+    remote_name_ph: "Host name, e.g. build-box",
+    remote_address_ph: "http://host:7788",
+    remote_token_ph: "Pairing token (16+ chars)",
+    remote_hosts: "Paired hosts",
+    remote_empty: "No paired remote hosts yet.",
+    remote_test: "Test connection",
+    remote_sessions: "Remote sessions",
+    remote_load_sessions: "Load sessions",
+    remote_prompt_ph: "Prompt to send to the remote kernel",
+    remote_reply: "Remote reply",
+    remote_local_title: "This machine as a remote host",
+    remote_local_hint: "Run agent-harness --remote-serve on another machine to pair the same way; or start the local service here and hand the address and token to the other machine.",
+    remote_start_server: "Start local service",
+    remote_stop_server: "Stop",
+    remote_local_running: "Local service running",
+    remote_local_stopped: "Local service stopped",
+    remote_address: "Address",
+    remote_token_label: "Pairing token",
+    msg_remote_paired: "Paired {e}",
+    msg_remote_pair_failed: "Pairing failed: {e}",
+    msg_remote_healthy: "Connection ok: {e}",
+    msg_remote_unhealthy: "Connection failed: {e}",
+    msg_remote_reply: "Remote reply ({e} chars)",
+    msg_remote_failed: "Remote request failed: {e}",
+    msg_remote_removed: "Removed {e}",
 };
 
 #[must_use]
@@ -1488,6 +1672,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_pet(t.nav_pet.into());
     global.set_nav_market(t.nav_market.into());
     apply_market_texts(app, t);
+    apply_orch_remote_texts(app, t);
     global.set_label_app_icon(t.label_app_icon.into());
     global.set_hint_icon_theme(t.hint_icon_theme.into());
     global.set_label_glow_app(t.label_glow_app.into());
@@ -1723,6 +1908,58 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_backup_hint(t.backup_hint.into());
     global.set_config_files_sub(t.config_files_sub.into());
     global.set_config_files_empty(t.config_files_empty.into());
+}
+
+/// Multi-kernel orchestration + remote host strings.
+fn apply_orch_remote_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_nav_orchestrate(t.nav_orchestrate.into());
+    global.set_page_orchestrate(t.page_orchestrate.into());
+    global.set_orch_sub(t.orch_sub.into());
+    global.set_orch_plans(t.orch_plans.into());
+    global.set_orch_tasks(t.orch_tasks.into());
+    global.set_orch_new_plan(t.orch_new_plan.into());
+    global.set_orch_plan_name(t.orch_plan_name.into());
+    global.set_orch_plan_cwd(t.orch_plan_cwd.into());
+    global.set_orch_task_title(t.orch_task_title.into());
+    global.set_orch_task_kernel(t.orch_task_kernel.into());
+    global.set_orch_task_prompt(t.orch_task_prompt.into());
+    global.set_orch_task_isolate(t.orch_task_isolate.into());
+    global.set_orch_add_task(t.orch_add_task.into());
+    global.set_orch_save_plan(t.orch_save_plan.into());
+    global.set_orch_run_plan(t.orch_run_plan.into());
+    global.set_orch_cancel_run(t.orch_cancel_run.into());
+    global.set_orch_results(t.orch_results.into());
+    global.set_orch_empty(t.orch_empty.into());
+    global.set_orch_no_tasks(t.orch_no_tasks.into());
+    global.set_orch_no_results(t.orch_no_results.into());
+    global.set_orch_state_pending(t.orch_state_pending.into());
+    global.set_orch_state_running(t.orch_state_running.into());
+    global.set_orch_state_succeeded(t.orch_state_succeeded.into());
+    global.set_orch_state_failed(t.orch_state_failed.into());
+    global.set_orch_state_aborted(t.orch_state_aborted.into());
+    global.set_orch_branch(t.orch_branch.into());
+    global.set_nav_remote(t.nav_remote.into());
+    global.set_remote_sub(t.remote_sub.into());
+    global.set_remote_pair(t.remote_pair.into());
+    global.set_remote_name_ph(t.remote_name_ph.into());
+    global.set_remote_address_ph(t.remote_address_ph.into());
+    global.set_remote_token_ph(t.remote_token_ph.into());
+    global.set_remote_hosts(t.remote_hosts.into());
+    global.set_remote_empty(t.remote_empty.into());
+    global.set_remote_test(t.remote_test.into());
+    global.set_remote_sessions(t.remote_sessions.into());
+    global.set_remote_load_sessions(t.remote_load_sessions.into());
+    global.set_remote_prompt_ph(t.remote_prompt_ph.into());
+    global.set_remote_reply(t.remote_reply.into());
+    global.set_remote_local_title(t.remote_local_title.into());
+    global.set_remote_local_hint(t.remote_local_hint.into());
+    global.set_remote_start_server(t.remote_start_server.into());
+    global.set_remote_stop_server(t.remote_stop_server.into());
+    global.set_remote_local_running(t.remote_local_running.into());
+    global.set_remote_local_stopped(t.remote_local_stopped.into());
+    global.set_remote_address(t.remote_address.into());
+    global.set_remote_token_label(t.remote_token_label.into());
 }
 
 fn apply_market_texts(app: &crate::AppWindow, t: &UiTexts) {

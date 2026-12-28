@@ -9,9 +9,11 @@ pub mod git;
 pub mod kernel;
 pub mod market;
 pub mod mcp;
+pub mod orchestration;
 pub mod pet;
 pub mod prompt;
 pub mod provider;
+pub mod remote;
 pub mod run;
 pub mod theme;
 
@@ -27,12 +29,20 @@ pub use kernel::{
 };
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};
+pub use orchestration::{
+    OrchestrationPlan, OrchestrationTask, PlanStatus, TaskRun, TaskStatus, is_valid_plan_id,
+    is_valid_task_id, plan_status, slug_id, task_branch, validate_plan,
+};
 pub use pet::{
     PetFrames, PetManifest, PetPack, PetState, PetWindow, is_valid_pet_id, png_size,
     validate_manifest, validate_sheet,
 };
 pub use prompt::PromptTemplate;
 pub use provider::{KernelProviders, ProviderBook, ProviderProfile};
+pub use remote::{
+    RemoteHealth, RemoteHost, RemoteReply, RemoteSession, host_id, is_valid_host_id,
+    normalize_address, validate_token,
+};
 pub use run::{Artifact, RunRecord, RunStatus, ToolSpan};
 pub use theme::{
     ThemeAccent, ThemeColors, ThemeFonts, ThemeMode, ThemeModes, ThemeRadius, ThemeSpec,

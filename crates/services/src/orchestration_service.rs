@@ -1,0 +1,763 @@
+//! Multi-kernel parallel session orchestration (P2-13).
+//!
+//! A plan is a set of independent tasks; each task names its own kernel, so
+//! one plan fans out across several kernels at once (one thread per task).
+//! Tasks that ask for isolation run inside their own `git worktree` on a
+//! dedicated branch, so parallel edits never collide in the shared checkout.
+//!
+//! The service keeps a snapshot of the latest run that the UI polls, exactly
+//! like the console facts: no callback crosses thread boundaries.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ah_domain::{
+    Error, KernelEvent, KernelId, OrchestrationPlan, OrchestrationTask, PlanStatus, Result,
+    TaskRun, TaskStatus, plan_status, task_branch, validate_plan,
+};
+use ah_ports::OrchestrationStore;
+
+use crate::git_service::GitService;
+use crate::kernel_service::KernelService;
+
+/// How long one task may run before it is marked failed.
+const TASK_TIMEOUT: Duration = Duration::from_secs(600);
+/// Poll interval used to notice cancellation while waiting for events.
+const POLL: Duration = Duration::from_millis(200);
+
+/// Immutable snapshot of one run, safe to hand to the UI thread.
+#[derive(Debug, Clone)]
+pub struct OrchestrationSnapshot {
+    pub plan_id: String,
+    pub tasks: Vec<TaskRun>,
+    pub status: PlanStatus,
+    /// True while at least one worker thread is still alive.
+    pub running: bool,
+}
+
+/// Shared, pollable state of one running plan.
+pub struct OrchestrationRun {
+    plan_id: String,
+    started_at: u64,
+    tasks: Mutex<Vec<TaskRun>>,
+    cancelled: AtomicBool,
+    finished: AtomicBool,
+}
+
+impl OrchestrationRun {
+    fn new(plan: &OrchestrationPlan, started_at: u64) -> Self {
+        Self {
+            plan_id: plan.id.clone(),
+            started_at,
+            tasks: Mutex::new(plan.tasks.iter().map(TaskRun::pending).collect()),
+            cancelled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+        }
+    }
+
+    /// Current view of the run.
+    #[must_use]
+    pub fn snapshot(&self) -> OrchestrationSnapshot {
+        let tasks = self
+            .tasks
+            .lock()
+            .map_or_else(|_| Vec::new(), |tasks| tasks.clone());
+        OrchestrationSnapshot {
+            plan_id: self.plan_id.clone(),
+            status: plan_status(&tasks),
+            running: !self.finished.load(Ordering::SeqCst),
+            tasks,
+        }
+    }
+
+    /// Asks every worker to stop at the next poll boundary.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// Millisecond epoch the run started.
+    #[must_use]
+    pub fn started_at(&self) -> u64 {
+        self.started_at
+    }
+
+    fn update(&self, index: usize, f: impl FnOnce(&mut TaskRun)) {
+        if let Ok(mut tasks) = self.tasks.lock()
+            && let Some(task) = tasks.get_mut(index)
+        {
+            f(task);
+        }
+    }
+}
+
+pub struct OrchestrationService {
+    kernel: Arc<KernelService>,
+    git: Arc<GitService>,
+    store: Arc<dyn OrchestrationStore>,
+    /// Where task worktrees are created (under the config root, so the
+    /// project checkout stays clean).
+    worktree_root: PathBuf,
+    latest: Mutex<Option<Arc<OrchestrationRun>>>,
+}
+
+impl OrchestrationService {
+    #[must_use]
+    pub fn new(
+        kernel: Arc<KernelService>,
+        git: Arc<GitService>,
+        store: Arc<dyn OrchestrationStore>,
+        worktree_root: PathBuf,
+    ) -> Self {
+        Self {
+            kernel,
+            git,
+            store,
+            worktree_root,
+            latest: Mutex::new(None),
+        }
+    }
+
+    /// All saved plans.
+    #[must_use]
+    pub fn plans(&self) -> Vec<OrchestrationPlan> {
+        self.store.load().unwrap_or_default()
+    }
+
+    /// Validates and stores a plan, replacing one with the same id.
+    pub fn save_plan(&self, plan: OrchestrationPlan) -> Result<()> {
+        validate_plan(&plan).map_err(Error::InvalidPlan)?;
+        let mut plans = self.plans();
+        plans.retain(|p| p.id != plan.id);
+        plans.push(plan);
+        self.store.save(&plans)
+    }
+
+    /// Removes one plan by id.
+    pub fn remove_plan(&self, id: &str) -> Result<()> {
+        let mut plans = self.plans();
+        plans.retain(|p| p.id != id);
+        self.store.save(&plans)
+    }
+
+    /// Snapshot of the latest run, if any.
+    #[must_use]
+    pub fn latest(&self) -> Option<OrchestrationSnapshot> {
+        self.latest
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|run| run.snapshot()))
+    }
+
+    /// Cancels the latest run (no-op when it already finished).
+    pub fn cancel(&self) {
+        if let Ok(slot) = self.latest.lock()
+            && let Some(run) = slot.as_ref()
+        {
+            run.cancel();
+        }
+    }
+
+    /// Starts every task of `plan` in parallel, one thread per task.
+    ///
+    /// Returns immediately; progress is observable through
+    /// [`Self::latest`]. A task whose kernel is unknown or whose worktree
+    /// cannot be created fails on its own without affecting the others.
+    pub fn run(&self, plan: &OrchestrationPlan) -> Result<Arc<OrchestrationRun>> {
+        validate_plan(plan).map_err(Error::InvalidPlan)?;
+        let run = Arc::new(OrchestrationRun::new(plan, now_millis()));
+        if let Ok(mut slot) = self.latest.lock() {
+            *slot = Some(Arc::clone(&run));
+        }
+        let remaining = Arc::new(std::sync::atomic::AtomicUsize::new(plan.tasks.len()));
+        for (index, task) in plan.tasks.clone().into_iter().enumerate() {
+            let worker_run = Arc::clone(&run);
+            let worker_plan = plan.clone();
+            let worker_kernel = Arc::clone(&self.kernel);
+            let worker_git = Arc::clone(&self.git);
+            let worktree_root = self.worktree_root.clone();
+            let worker_remaining = Arc::clone(&remaining);
+            let spawned = std::thread::Builder::new()
+                .name(format!("ah-orch-{}", task.id))
+                .spawn(move || {
+                    run_task(
+                        &worker_kernel,
+                        &worker_git,
+                        &worktree_root,
+                        &worker_plan,
+                        &task,
+                        &worker_run,
+                        index,
+                    );
+                    if worker_remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
+                        worker_run.finished.store(true, Ordering::SeqCst);
+                    }
+                });
+            if let Err(e) = spawned {
+                run.update(index, |task| {
+                    task.status = Some(TaskStatus::Failed);
+                    task.error = format!("could not start worker: {e}");
+                });
+                if remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    run.finished.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        Ok(run)
+    }
+}
+
+/// Outcome of one task's turn, collected from the kernel event stream.
+struct TurnOutcome {
+    status: TaskStatus,
+    output: String,
+    error: String,
+}
+
+impl TurnOutcome {
+    fn failed(error: impl Into<String>) -> Self {
+        Self {
+            status: TaskStatus::Failed,
+            output: String::new(),
+            error: error.into(),
+        }
+    }
+}
+
+/// Runs one task to completion and writes the outcome into `run`.
+fn run_task(
+    kernel: &KernelService,
+    git: &GitService,
+    worktree_root: &Path,
+    plan: &OrchestrationPlan,
+    task: &OrchestrationTask,
+    run: &OrchestrationRun,
+    index: usize,
+) {
+    if run.is_cancelled() {
+        run.update(index, |state| state.status = Some(TaskStatus::Aborted));
+        return;
+    }
+    run.update(index, |state| state.status = Some(TaskStatus::Running));
+
+    let Some(cwd) = task_cwd(git, worktree_root, plan, task, run, index) else {
+        return;
+    };
+    let outcome = match kernel.start_session_for(&task.kernel, &cwd, None) {
+        Ok((_, session)) => drive_session(session, task, run),
+        Err(e) => TurnOutcome::failed(e.to_string()),
+    };
+    run.update(index, |state| {
+        state.output = outcome.output;
+        state.status = Some(outcome.status);
+        if !outcome.error.is_empty() {
+            state.error = outcome.error;
+        }
+    });
+}
+
+/// Working directory of one task: the plan's cwd, or a fresh worktree on the
+/// task's own branch when the task asks for isolation. `None` means the task
+/// already failed (status + error written into `run`).
+fn task_cwd(
+    git: &GitService,
+    worktree_root: &Path,
+    plan: &OrchestrationPlan,
+    task: &OrchestrationTask,
+    run: &OrchestrationRun,
+    index: usize,
+) -> Option<PathBuf> {
+    if !task.isolate {
+        return Some(plan.cwd.clone());
+    }
+    if !git.is_repo(&plan.cwd) {
+        run.update(index, |state| {
+            state.status = Some(TaskStatus::Failed);
+            state.error = format!(
+                "worktree isolation needs a git repository: {}",
+                plan.cwd.display()
+            );
+        });
+        return None;
+    }
+    let branch = task_branch(&plan.id, &task.id);
+    let path = worktree_root.join(&plan.id).join(&task.id);
+    // A re-run replaces the previous worktree at the same path.
+    let _ = git.worktree_remove(&plan.cwd, &path);
+    if let Err(e) = git.worktree_add(&plan.cwd, &path, &branch) {
+        run.update(index, |state| {
+            state.status = Some(TaskStatus::Failed);
+            state.error = format!("worktree: {e}");
+        });
+        return None;
+    }
+    let worktree = path.to_string_lossy().into_owned();
+    run.update(index, |state| {
+        state.branch.clone_from(&branch);
+        state.worktree = worktree;
+    });
+    Some(path)
+}
+
+/// Sends the task's prompt and waits for its turn to finish (or for the run
+/// to be cancelled / the deadline to pass).
+fn drive_session(
+    mut session: Box<dyn ah_ports::KernelSession>,
+    task: &OrchestrationTask,
+    run: &OrchestrationRun,
+) -> TurnOutcome {
+    let Ok(receiver) = session.subscribe() else {
+        session.shutdown();
+        return TurnOutcome::failed("could not subscribe to the kernel event stream");
+    };
+    if let Err(e) = session.prompt(task.prompt.clone()) {
+        session.shutdown();
+        return TurnOutcome::failed(e.to_string());
+    }
+    let outcome = collect_turn(&*session, &receiver, run);
+    session.shutdown();
+    outcome
+}
+
+/// Reads events until the turn finishes, the run is cancelled or the task
+/// times out.
+fn collect_turn(
+    session: &dyn ah_ports::KernelSession,
+    receiver: &std::sync::mpsc::Receiver<KernelEvent>,
+    run: &OrchestrationRun,
+) -> TurnOutcome {
+    let deadline = Instant::now() + TASK_TIMEOUT;
+    let mut output = String::new();
+    let mut failure: Option<String> = None;
+    let mut finished = false;
+    loop {
+        if run.is_cancelled() {
+            let _ = session.abort();
+            return TurnOutcome {
+                status: TaskStatus::Aborted,
+                output,
+                error: String::new(),
+            };
+        }
+        if Instant::now() >= deadline {
+            let _ = session.abort();
+            failure = Some(format!("timed out after {}s", TASK_TIMEOUT.as_secs()));
+            break;
+        }
+        match receiver.recv_timeout(POLL) {
+            Ok(KernelEvent::TextDelta(text)) => output.push_str(&text),
+            Ok(KernelEvent::TurnFinished) => {
+                finished = true;
+                break;
+            }
+            Ok(KernelEvent::Error { message }) => {
+                if failure.is_none() {
+                    failure = Some(message);
+                }
+            }
+            Ok(KernelEvent::Exited { code, message }) => {
+                if failure.is_none() {
+                    failure = Some(if message.is_empty() {
+                        format!("kernel exited (code {})", code.unwrap_or(-1))
+                    } else {
+                        message
+                    });
+                }
+                break;
+            }
+            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if let Some(message) = failure {
+        return TurnOutcome {
+            status: TaskStatus::Failed,
+            output,
+            error: message,
+        };
+    }
+    if finished {
+        TurnOutcome {
+            status: TaskStatus::Succeeded,
+            output,
+            error: String::new(),
+        }
+    } else {
+        TurnOutcome {
+            status: TaskStatus::Failed,
+            output,
+            error: "kernel stopped without finishing".into(),
+        }
+    }
+}
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(0))
+}
+
+/// Kernel ids a plan may target, for the UI's kernel picker.
+#[must_use]
+pub fn kernel_ids(kernel: &KernelService) -> Vec<KernelId> {
+    kernel
+        .detect_all()
+        .into_iter()
+        .filter(|detection| detection.installed)
+        .map(|detection| detection.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ah_domain::SessionSummary;
+    use ah_ports::{
+        GitRunner, KernelAdapter, KernelSession, SessionError, SessionOptions, SessionResult,
+    };
+    use std::sync::atomic::AtomicUsize;
+
+    /// Kernel that answers every prompt with `echo: <prompt>`.
+    struct EchoKernel {
+        id: KernelId,
+        sessions: AtomicUsize,
+    }
+
+    struct EchoSession {
+        tx: std::sync::Mutex<Vec<std::sync::mpsc::Sender<KernelEvent>>>,
+        cwd: PathBuf,
+    }
+
+    impl KernelSession for EchoSession {
+        fn prompt(&self, message: String) -> SessionResult<()> {
+            let cwd = self.cwd.display().to_string();
+            for tx in self.tx.lock().expect("tx").iter() {
+                let _ = tx.send(KernelEvent::TextDelta(format!("echo: {message}")));
+                let _ = tx.send(KernelEvent::UsageReported {
+                    cost_usd: 0.0,
+                    total_tokens: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                });
+                let _ = tx.send(KernelEvent::TurnFinished);
+            }
+            let _ = cwd;
+            Ok(())
+        }
+        fn abort(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn set_model(&self, _provider: &str, _model_id: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn request_state(&self) -> SessionResult<ah_domain::KernelState> {
+            Ok(ah_domain::KernelState::default())
+        }
+        fn available_models(&self) -> SessionResult<Vec<ah_domain::ModelInfo>> {
+            Ok(Vec::new())
+        }
+        fn set_thinking_level(&self, _level: &str) -> SessionResult<()> {
+            Err(SessionError::CommandRejected("n/a".into()))
+        }
+        fn new_session(&self) -> SessionResult<()> {
+            Ok(())
+        }
+        fn subscribe(&self) -> SessionResult<std::sync::mpsc::Receiver<KernelEvent>> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.tx.lock().expect("tx").push(tx);
+            Ok(rx)
+        }
+        fn shutdown(&mut self) {}
+    }
+
+    impl KernelAdapter for EchoKernel {
+        fn id(&self) -> KernelId {
+            self.id.clone()
+        }
+        fn display_name(&self) -> &'static str {
+            "echo"
+        }
+        fn detect(&self) -> ah_domain::KernelDetection {
+            ah_domain::KernelDetection {
+                id: self.id.clone(),
+                installed: true,
+                version: Some("1.0".into()),
+                executable: Some("echo".into()),
+                fully_supported: true,
+            }
+        }
+        fn config_paths(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn start_session(&self, options: &SessionOptions) -> Result<Box<dyn KernelSession>> {
+            self.sessions.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(EchoSession {
+                tx: std::sync::Mutex::new(Vec::new()),
+                cwd: options.cwd.clone(),
+            }))
+        }
+        fn session_env(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: &str,
+        ) -> Vec<(String, String)> {
+            Vec::new()
+        }
+        fn activate_provider(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: Option<&str>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn read_providers(&self) -> Result<Vec<ah_domain::ProviderProfile>> {
+            Ok(Vec::new())
+        }
+        fn activate_native_provider(&self, _key: &str, _model: &str) -> Result<()> {
+            Ok(())
+        }
+        fn list_sessions(&self, _cwd: &Path) -> Result<Vec<SessionSummary>> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Git runner that records worktree calls instead of touching a repo.
+    #[derive(Default)]
+    struct FakeGit {
+        added: Mutex<Vec<(PathBuf, String)>>,
+        removed: Mutex<Vec<PathBuf>>,
+        repo: bool,
+    }
+
+    impl GitRunner for FakeGit {
+        fn status(&self, _repo: &Path) -> Result<Vec<ah_domain::GitChange>> {
+            Ok(Vec::new())
+        }
+        fn diff(&self, _repo: &Path, _path: Option<&str>) -> Result<String> {
+            Ok(String::new())
+        }
+        fn log(&self, _repo: &Path, _limit: usize) -> Result<Vec<ah_domain::CommitInfo>> {
+            Ok(Vec::new())
+        }
+        fn stage(&self, _repo: &Path, _paths: &[&str]) -> Result<()> {
+            Ok(())
+        }
+        fn commit(&self, _repo: &Path, _message: &str) -> Result<String> {
+            Ok("deadbeef".into())
+        }
+        fn is_repo(&self, _repo: &Path) -> bool {
+            self.repo
+        }
+        fn worktree_add(&self, _repo: &Path, path: &Path, branch: &str) -> Result<()> {
+            self.added
+                .lock()
+                .expect("added")
+                .push((path.to_path_buf(), branch.to_owned()));
+            Ok(())
+        }
+        fn worktree_remove(&self, _repo: &Path, path: &Path) -> Result<()> {
+            self.removed
+                .lock()
+                .expect("removed")
+                .push(path.to_path_buf());
+            Ok(())
+        }
+    }
+
+    fn service(git: Arc<dyn GitRunner>) -> OrchestrationService {
+        let mut registry = crate::kernel_registry::KernelRegistry::new();
+        registry
+            .register(EchoKernel {
+                id: KernelId::new("echo-a"),
+                sessions: AtomicUsize::new(0),
+            })
+            .expect("register a");
+        registry
+            .register(EchoKernel {
+                id: KernelId::new("echo-b"),
+                sessions: AtomicUsize::new(0),
+            })
+            .expect("register b");
+        let secrets: Arc<dyn ah_ports::SecretStore> = Arc::new(NoSecrets);
+        let providers = Arc::new(crate::provider_service::ProviderService::new(
+            Arc::new(NoBook),
+            Arc::clone(&secrets),
+        ));
+        let probe: Arc<dyn ah_ports::ProviderProbe> = Arc::new(NoProbe);
+        let kernel = Arc::new(KernelService::new(registry, providers, secrets, probe));
+        OrchestrationService::new(
+            kernel,
+            Arc::new(GitService::new(git)),
+            Arc::new(MemoryPlans::default()),
+            std::env::temp_dir().join("ah-orch-test"),
+        )
+    }
+
+    #[derive(Default)]
+    struct MemoryPlans {
+        plans: Mutex<Vec<OrchestrationPlan>>,
+    }
+
+    impl OrchestrationStore for MemoryPlans {
+        fn load(&self) -> Result<Vec<OrchestrationPlan>> {
+            Ok(self.plans.lock().expect("plans").clone())
+        }
+        fn save(&self, plans: &[OrchestrationPlan]) -> Result<()> {
+            *self.plans.lock().expect("plans") = plans.to_vec();
+            Ok(())
+        }
+    }
+
+    struct NoSecrets;
+
+    impl ah_ports::SecretStore for NoSecrets {
+        fn get(&self, _key_ref: &str) -> Result<Option<String>> {
+            Ok(None)
+        }
+        fn set(&self, _key_ref: &str, _secret: &str) -> Result<()> {
+            Ok(())
+        }
+        fn delete(&self, _key_ref: &str) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    struct NoBook;
+
+    impl ah_ports::ProviderBookStore for NoBook {
+        fn load_book(&self) -> Result<ah_domain::ProviderBook> {
+            Ok(ah_domain::ProviderBook::default())
+        }
+        fn save_book(&self, _book: &ah_domain::ProviderBook) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    struct NoProbe;
+
+    impl ah_ports::ProviderProbe for NoProbe {
+        fn probe(
+            &self,
+            _profile: &ah_domain::ProviderProfile,
+            _api_key: Option<&str>,
+        ) -> Result<ah_ports::ProbeOutcome> {
+            Err(Error::Storage("probe unsupported in tests".into()))
+        }
+    }
+
+    fn plan(tasks: Vec<OrchestrationTask>) -> OrchestrationPlan {
+        OrchestrationPlan {
+            id: "demo".into(),
+            name: "Demo".into(),
+            cwd: PathBuf::from("/tmp/repo"),
+            tasks,
+            created_at: 0,
+        }
+    }
+
+    fn task(id: &str, kernel: &str, isolate: bool) -> OrchestrationTask {
+        OrchestrationTask {
+            id: id.into(),
+            title: format!("task {id}"),
+            kernel: KernelId::new(kernel),
+            prompt: format!("do {id}"),
+            isolate,
+        }
+    }
+
+    fn wait_for(service: &OrchestrationService) -> OrchestrationSnapshot {
+        for _ in 0..200 {
+            let snapshot = service.latest().expect("snapshot");
+            if !snapshot.running {
+                return snapshot;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("run did not finish");
+    }
+
+    #[test]
+    fn tasks_run_in_parallel_across_kernels() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        let run = service
+            .run(&plan(vec![
+                task("a", "echo-a", false),
+                task("b", "echo-b", false),
+            ]))
+            .expect("run");
+        assert_eq!(run.snapshot().tasks.len(), 2);
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        assert_eq!(snapshot.tasks[0].output, "echo: do a");
+        assert_eq!(snapshot.tasks[1].output, "echo: do b");
+        assert_eq!(snapshot.tasks[1].kernel.0, "echo-b");
+    }
+
+    #[test]
+    fn isolated_task_gets_its_own_worktree_and_branch() {
+        let git = Arc::new(FakeGit {
+            repo: true,
+            ..FakeGit::default()
+        });
+        let recorder = Arc::clone(&git);
+        let service = service(git);
+        service
+            .run(&plan(vec![task("a", "echo-a", true)]))
+            .expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Succeeded);
+        let task = &snapshot.tasks[0];
+        assert_eq!(task.branch, "ah/demo/a");
+        assert!(task.worktree.ends_with("demo/a"));
+        let added = recorder.added.lock().expect("added");
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].1, "ah/demo/a");
+    }
+
+    #[test]
+    fn isolation_outside_a_repo_fails_only_that_task() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        service
+            .run(&plan(vec![
+                task("a", "echo-a", true),
+                task("b", "echo-b", false),
+            ]))
+            .expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.status, PlanStatus::Failed);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+        assert!(snapshot.tasks[0].error.contains("git repository"));
+        assert_eq!(snapshot.tasks[1].status(), TaskStatus::Succeeded);
+    }
+
+    #[test]
+    fn unknown_kernel_fails_its_task_only() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        service
+            .run(&plan(vec![
+                task("a", "nope", false),
+                task("b", "echo-a", false),
+            ]))
+            .expect("run");
+        let snapshot = wait_for(&service);
+        assert_eq!(snapshot.tasks[0].status(), TaskStatus::Failed);
+        assert_eq!(snapshot.tasks[1].status(), TaskStatus::Succeeded);
+    }
+
+    #[test]
+    fn invalid_plans_are_rejected_before_any_work() {
+        let git: Arc<dyn GitRunner> = Arc::new(FakeGit::default());
+        let service = service(git);
+        assert!(service.run(&plan(Vec::new())).is_err());
+        assert!(service.save_plan(plan(Vec::new())).is_err());
+    }
+}

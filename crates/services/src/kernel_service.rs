@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use ah_domain::{KernelDetection, KernelId, KernelProviders, ProviderProfile, Result};
+use ah_domain::{KernelDetection, KernelEvent, KernelId, KernelProviders, ProviderProfile, Result};
 use ah_ports::{KernelAdapter, ProbeOutcome, ProviderProbe, SecretStore};
 use tracing::instrument;
 
@@ -67,12 +67,128 @@ impl KernelService {
         Ok((id, session))
     }
 
+    /// Starts a session on a *specific* kernel (multi-kernel orchestration,
+    /// P2-13). Unlike [`Self::start_session`] this does not require the
+    /// kernel to be the active one, so one plan can fan out across several
+    /// kernels at once.
+    pub fn start_session_for(
+        &self,
+        kernel: &KernelId,
+        cwd: &std::path::Path,
+        tools: Option<String>,
+    ) -> Result<(KernelId, Box<dyn ah_ports::KernelSession>)> {
+        let adapter = self
+            .registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?;
+        let options = ah_ports::SessionOptions {
+            cwd: cwd.to_path_buf(),
+            extra_env: self.session_env(kernel),
+            resume: None,
+            fork: None,
+            tools,
+        };
+        let session = adapter.start_session(&options)?;
+        tracing::info!(kernel = %kernel, cwd = %cwd.display(), "session started");
+        Ok((kernel.clone(), session))
+    }
+
+    /// Runs one prompt to completion on `kernel` in `cwd` and returns
+    /// `(session id, assistant text)`. Shared by the orchestration workers
+    /// (P2-13) and the remote host bridge (设置 → 远程).
+    ///
+    /// **Blocking** for up to `timeout`: callers stay off the UI thread.
+    pub fn run_prompt_once(
+        &self,
+        kernel: &KernelId,
+        cwd: &std::path::Path,
+        prompt: &str,
+        timeout: std::time::Duration,
+    ) -> Result<(Option<String>, String)> {
+        let (_id, mut session) = self.start_session_for(kernel, cwd, None)?;
+        let receiver = session
+            .subscribe()
+            .map_err(|e| ah_domain::Error::Storage(e.to_string()))?;
+        session
+            .prompt(prompt.to_owned())
+            .map_err(|e| ah_domain::Error::Storage(e.to_string()))?;
+        let mut output = String::new();
+        let mut failure: Option<String> = None;
+        let mut finished = false;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match receiver.recv_timeout(remaining) {
+                Ok(KernelEvent::TextDelta(text)) => output.push_str(&text),
+                Ok(KernelEvent::TurnFinished) => {
+                    finished = true;
+                    break;
+                }
+                Ok(KernelEvent::Error { message }) => {
+                    if failure.is_none() {
+                        failure = Some(message);
+                    }
+                }
+                Ok(KernelEvent::Exited { code, message }) => {
+                    if failure.is_none() {
+                        failure = Some(if message.is_empty() {
+                            format!("kernel exited (code {})", code.unwrap_or(-1))
+                        } else {
+                            message
+                        });
+                    }
+                    break;
+                }
+                Ok(_) => {}
+                Err(
+                    std::sync::mpsc::RecvTimeoutError::Timeout
+                    | std::sync::mpsc::RecvTimeoutError::Disconnected,
+                ) => break,
+            }
+        }
+        // The session id is only known after the turn (pi reports it through
+        // `get_state`); kernels without the RPC simply answer `None`.
+        let session_id = session.request_state().ok().and_then(|s| s.session_id);
+        session.shutdown();
+        if let Some(message) = failure {
+            return Err(ah_domain::Error::Storage(message));
+        }
+        if !finished {
+            return Err(ah_domain::Error::Storage(format!(
+                "prompt on `{kernel}` did not finish within {}s",
+                timeout.as_secs()
+            )));
+        }
+        Ok((session_id, output))
+    }
+
     /// Persisted sessions of the active kernel for `cwd`, newest first.
     #[must_use]
     pub fn list_sessions(&self, cwd: &std::path::Path) -> Vec<ah_domain::SessionSummary> {
         self.active().map_or_else(Vec::new, |adapter| {
             adapter.list_sessions(cwd).unwrap_or_default()
         })
+    }
+
+    /// Persisted sessions of a *specific* kernel for `cwd`, newest first;
+    /// `None` when that kernel is not registered.
+    #[must_use]
+    pub fn list_sessions_for(
+        &self,
+        kernel: &KernelId,
+        cwd: &std::path::Path,
+    ) -> Option<Vec<ah_domain::SessionSummary>> {
+        let adapter = self
+            .registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)?;
+        Some(adapter.list_sessions(cwd).unwrap_or_default())
     }
 
     /// Runs reconstructed from the kernel's session logs for `cwd`.

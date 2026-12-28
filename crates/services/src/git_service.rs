@@ -27,6 +27,21 @@ impl GitService {
         self.runner.create_branch(repo, name)
     }
 
+    /// Creates a worktree at `path` on a new branch `branch` (task isolation).
+    pub fn worktree_add(&self, repo: &Path, path: &Path, branch: &str) -> Result<()> {
+        self.runner.worktree_add(repo, path, branch)
+    }
+
+    /// Removes a worktree created by [`Self::worktree_add`].
+    pub fn worktree_remove(&self, repo: &Path, path: &Path) -> Result<()> {
+        self.runner.worktree_remove(repo, path)
+    }
+
+    /// Lists the worktree paths attached to `repo`.
+    pub fn worktree_list(&self, repo: &Path) -> Result<Vec<std::path::PathBuf>> {
+        self.runner.worktree_list(repo)
+    }
+
     #[must_use]
     pub fn is_repo(&self, repo: &Path) -> bool {
         self.runner.is_repo(repo)

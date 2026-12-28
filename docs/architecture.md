@@ -14,6 +14,7 @@ flowchart TD
     SVC --> PORTS["ah-ports（端口层：trait 定义）"]
     KPI["ah-kernel-pi（适配器：Pi 内核）"] --> PORTS
     INFRA["ah-infra（基础设施：文件/keyring/进程/日志）"] --> PORTS
+    REMOTE["ah-remote-server（远程主机服务：std HTTP/1.1）"] --> PORTS
     PORTS --> DOM["ah-domain（领域层：纯类型与规则）"]
     KPI --> DOM
     INFRA --> DOM
@@ -35,6 +36,7 @@ flowchart TD
 | `ah-ports` | `KernelAdapter`、`ConfigStore`、`SecretStore` 等端口 trait | ah-domain |
 | `ah-kernel-pi`（及后续每内核一个 crate） | 内核协议适配：spawn、JSONL 解析、原生配置写入器 | ah-ports, ah-domain, tokio |
 | `ah-infra` | 端口的通用实现：文件配置仓、钥匙串、进程执行、tracing 初始化 | ah-ports, ah-domain, tokio, keyring, reqwest… |
+| `ah-remote-server` | 远程主机服务：`std::net` 手写 HTTP/1.1，只依赖 `RemoteKernelHost` 端口（ADR-0013） | ah-ports, ah-domain, serde_json |
 | `ah-services` | 用例编排：内核注册/切换、供应商切换流程、会话服务 | ah-ports, ah-domain |
 | `ah-app` | Slint UI、视图模型、composition root | ah-services, ah-domain, slint |
 
@@ -94,3 +96,40 @@ macOS 在主线程、`app.run()` 之前创建状态栏项并使用模板图；Wi
 （Slint 的 winit 循环提供），菜单为"显示主窗口 / 退出"，左键唤回窗口。Linux 需要 GTK +
 libappindicator（会引入 C 依赖，破坏 armv7/arm64 交叉编译），因此保持无托盘（窗口仍可从任务栏恢复），
 与"跨架构不背 C 依赖"的总原则一致。
+
+### ADR-0012 多内核并行编排 = 一线程一任务 + 可选 worktree 隔离（P2-13）
+
+需求评估时 P2-13 暂缓的理由是"pi RPC 没有多会话编排接口、worktree 隔离要引 git2 或额外编排层"。
+本次采用最小可行方案：**编排是应用层能力，不依赖内核协议**。
+
+- 一个 **计划**（`OrchestrationPlan`）由若干任务组成，每个任务自带内核与提示词，
+  所以一个计划天然可跨多个内核（`KernelService::start_session_for` 不再限制"当前内核"）；
+- 每个任务一个工作线程，共用同一套 `KernelSession` 事件流；取消标志在轮询边界检查，
+  超时与错误只影响该任务；
+- 隔离用 `git worktree add -b ah/<plan>/<task>`（git CLI，ADR-0004），
+  worktree 落在配置目录的 `worktrees/` 下，不污染项目工作区；
+  同名分支已存在时复用（`rev-parse --verify` 判定），重跑不会因旧分支失败；
+- 计划持久化为 `orchestrations.toml`（ADR-0006）；运行结果不进磁盘，由服务层快照供 UI 轮询。
+
+理由：编排的本质是"把多个会话并行拉起来并收集结果"，这层逻辑本来就在应用层；
+把它做在应用层而不是等内核提供编排协议，既不阻塞也不假装。
+真正的 DAG / 任务依赖 / 自动合并仍留给内核能力到位后再做。
+
+### ADR-0013 远程主机：极小 HTTP/1.1 JSON 协议，服务端随主程序发布
+
+参考实现的"设置 → 远程"需要远程协议与服务端，仓库内两者都没有。
+本 ADR 定义并实现了两者，原则是**不引入新依赖**：
+
+- **协议**（`ah_domain::remote` 模块注释）：`POST /v1/pair`（无鉴权，但请求体必须带配对令牌）、
+  `GET /v1/health`、`GET /v1/sessions?kernel=&cwd=`、`POST /v1/prompt`（Bearer 令牌）；
+- **服务端**（新 crate `ah-remote-server`）：`std::net::TcpListener` + 手写 HTTP/1.1，
+  连接一线程，零 C 依赖、零异步运行时；通过 `ah_ports::RemoteKernelHost` 端口调用内核，
+  因此不反向依赖 `ah-services`；宿主实现 `ah_services::KernelHostBridge` 在应用层。
+  随主程序发布：`agent-harness --remote-serve`（无窗口）或在 设置 → 远程 里一键启动；
+- **客户端**（`ah_infra::HttpRemoteClient`）：`reqwest::blocking` + rustls，与供应商探测同一技术栈；
+- **密钥**：配对令牌进 keyring（`ah/remote/<id>`），`remote.toml` 只存引用；
+  配对失败不会留下主机记录（先确认远端再落盘）。
+
+理由：远程主机是"多机协作"的最小闭环（配对 + 健康 + 会话 + 提示词），
+把协议定得很小才能用标准库实现，从而不破坏 armv7/arm64 交叉编译；
+TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依赖（见 platform-support §3）。

@@ -32,7 +32,8 @@ crates/
   ports/        端口层：KernelAdapter / ConfigStore / SecretStore trait
   adapters/pi/  Pi 内核适配器（后续每内核一个 crate）
   infra/        基础设施：文件配置仓、密钥存取、tracing
-  services/     应用层：内核注册表、供应商切换用例
+  remote-server/ 远程主机服务（纯 std HTTP/1.1，无 C 依赖；ADR-0013）
+  services/     应用层：内核注册表、供应商切换用例、编排与远程用例
   app/          UI 层：Slint 视图 + composition root
 ```
 
@@ -40,6 +41,9 @@ crates/
 
 ## 状态
 
+- **多内核并行会话编排（requirements P2-13，已交付）**：新增「编排」页 + `ah_domain::orchestration` / `ah_ports::OrchestrationStore` / `ah_services::OrchestrationService` / `TomlOrchestrationStore`。一个计划 = 若干独立任务，每个任务自带内核与提示词（`KernelService::start_session_for` 可驱动任意内核，一个计划可跨内核），**一线程一任务**并行执行，可取消；勾选「隔离（worktree）」的任务在独立 `git worktree`（`ah/<plan>/<task>` 分支，位于配置目录 `worktrees/`）中运行，同名分支重跑时复用。计划持久化在 `orchestrations.toml`，结果由服务层快照供界面轮询。纯规则（校验 / 分支命名 / 状态汇总 / slug）带单测；服务层用 echo 内核 + 假 git 验证并行、隔离、失败隔离（ADR-0012）。
+- **远程主机（设置 → 系统 → 远程，已交付）**：协议与服务端均在本仓落地——`ah_domain::remote` 定义极小 HTTP/1.1 JSON 协议（`/v1/pair` `/v1/health` `/v1/sessions` `/v1/prompt`，Bearer 鉴权），新 crate `ah-remote-server` 用 `std::net` 手写服务端（零 C 依赖、零异步运行时），随主程序以 `agent-harness --remote-serve` 发布（或在页面上一键启动本机服务）；客户端 `ah_infra::HttpRemoteClient`（reqwest + rustls）。页面支持配对、健康检查、主机列表、远端会话列表与远端提示词，令牌存 keyring（`ah/remote/<id>`），`remote.toml` 只存引用。带真实客户端↔服务端回环集成测试；真机验证：`--remote-serve` 下 `/v1/health` 返回本机 9 个已装内核、`/v1/sessions` 列出真实 pi 会话、`/v1/prompt` 经 pi RPC 返回 `pong`（ADR-0013）。
+- **设置侧栏可滚动**：导航项总数已超过小窗口高度（系统分组会被裁掉），设置子导航改为 `Flickable`，底部版本页脚始终可见。
 - **修复：HEAD 引用了缺失模块导致整个 workspace 无法编译**——`ah-domain::{theme,pet}`、`ah-ports::{theme,pet}`、`ah-infra::{theme_store,pet_store}`、`ah-services::{theme_service,pet_service}` 与 `ah-kernel-pi::runs` 均已补齐（本轮），`cargo fmt --check` / `cargo clippy --all-targets -D warnings` / `cargo test --workspace` 全绿。
 - **主题包与桌宠包落地**（docs/ui-spec.md §2/§3）：主题包为纯数据 `theme.toml`（双模式 12 个颜色令牌 + 5 色强调色板 + 圆角 + 可选字体），校验 id 防路径逃逸、颜色必须是 hex、圆角 0..=48 且 base ≤ lg ≤ card；内置“藕紫”“墨金”首次启动写入 `<配置目录>/themes/<id>/`，为保留 id（不可删除/覆盖）。设置页主题包列表支持导入文件夹、使用、删除（删除当前项自动回退内置），导入即激活并立即重绘。桌宠包为 `pet.toml` + 精灵表 PNG（校验清单、IHDR 帧尺寸整数倍、行列数覆盖所有动画），支持导入文件夹、切换、删除，删除当前项自动清空选择；`preview.png` 可选。导航栏主题按钮改为真实切换（持久化 `dark_theme` 并重新投影令牌），此前只改内存状态。规范见 [docs/ui-spec.md](docs/ui-spec.md)。
 - **控制台运行历史接入 pi 会话日志**（ADR-0008 落地）：`ah-kernel-pi::runs` 按 runs-from-session 规则从 `~/.pi/agent/sessions/*/*.jsonl` 重建运行——每个 user 消息一个 run、assistant usage/cost 累加、`toolCall` 内容块→工具 span、`toolResult`→耗时与成败、`write`/`edit` 工具→产物，`stopReason` 决定完成/失败/中断，并按文件 mtime 缓存避免重复解析。控制台与运行页因此能看到在本应用之外启动的 pi 会话（附 `--ignored` 真机测试）。
