@@ -281,6 +281,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_manual_paths(app, state);
     wire_export_session(app, state);
     wire_attach_image(app, state);
+    wire_full_history(app, state);
     wire_updates(app, state);
     wire_model_filter(app, state);
     wire_model_editor(app, state);
@@ -4197,6 +4198,60 @@ fn wire_updates(app: &AppWindow, state: &Arc<AppState>) {
             let url = app.get_update_url().to_string();
             if !url.is_empty() {
                 let _ = open_external(&url);
+            }
+        }
+    });
+}
+
+// ------------------------------------------------------- full history
+
+/// 会话侧栏「完整历史」：读取已持久化会话的全部消息（只读对话框）。
+fn wire_full_history(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_open_full_history({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let index = usize::try_from(app.get_history_index()).unwrap_or(usize::MAX);
+            let path = state.session_file_at(index);
+            let title = path
+                .as_ref()
+                .map_or_else(String::new, |p| p.display().to_string());
+            let Some(path) = path else {
+                app.set_history_title("".into());
+                app.set_history_rows(ModelRc::default());
+                app.set_history_open(true);
+                return;
+            };
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let kernel = state.current_kernel();
+                let entries = state
+                    .kernel()
+                    .session_transcript(&kernel, &path)
+                    .unwrap_or_default();
+                let rows: Vec<crate::HistoryRow> = entries
+                    .into_iter()
+                    .map(|entry| crate::HistoryRow {
+                        role: entry.role.into(),
+                        text: entry.text.into(),
+                    })
+                    .collect();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_history_title(title.into());
+                    app.set_history_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    app.set_history_open(true);
+                });
+            });
+        }
+    });
+    app.on_close_full_history({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_history_open(false);
             }
         }
     });

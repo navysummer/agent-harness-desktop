@@ -276,6 +276,13 @@ impl KernelAdapter for PiKernelAdapter {
         models
     }
 
+    fn session_transcript(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<Vec<ah_domain::TranscriptEntry>> {
+        Ok(sessions::transcript(path))
+    }
+
     fn supports_model_editing(&self) -> bool {
         true
     }

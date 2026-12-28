@@ -212,6 +212,11 @@ pub struct UiTexts {
     pub btn_compact: &'static str,
     pub btn_export_session: &'static str,
     pub btn_attach_image: &'static str,
+    pub btn_full_history: &'static str,
+    pub msg_full_history_empty: &'static str,
+    pub history_role_user: &'static str,
+    pub history_role_assistant: &'static str,
+    pub history_role_tool: &'static str,
     pub msg_image_failed: &'static str,
     pub msg_session_exported: &'static str,
     pub msg_session_export_failed: &'static str,
@@ -683,6 +688,11 @@ const ZH: UiTexts = UiTexts {
     btn_compact: "压缩上下文",
     btn_export_session: "导出会话",
     btn_attach_image: "添加图片",
+    btn_full_history: "完整历史",
+    msg_full_history_empty: "该会话没有可显示的消息",
+    history_role_user: "用户",
+    history_role_assistant: "助手",
+    history_role_tool: "工具",
     msg_image_failed: "添加图片失败：{e}",
     msg_session_exported: "已导出到 {e}",
     msg_session_export_failed: "导出失败：{e}",
@@ -1154,6 +1164,11 @@ const EN: UiTexts = UiTexts {
     btn_compact: "Compact context",
     btn_export_session: "Export session",
     btn_attach_image: "Attach image",
+    btn_full_history: "Full history",
+    msg_full_history_empty: "This session has no messages to show",
+    history_role_user: "User",
+    history_role_assistant: "Assistant",
+    history_role_tool: "Tool",
     msg_image_failed: "Could not attach image: {e}",
     msg_session_exported: "Exported to {e}",
     msg_session_export_failed: "Export failed: {e}",
@@ -1690,6 +1705,11 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_compact(t.btn_compact.into());
     global.set_btn_export_session(t.btn_export_session.into());
     global.set_btn_attach_image(t.btn_attach_image.into());
+    global.set_btn_full_history(t.btn_full_history.into());
+    global.set_msg_full_history_empty(t.msg_full_history_empty.into());
+    global.set_history_role_user(t.history_role_user.into());
+    global.set_history_role_assistant(t.history_role_assistant.into());
+    global.set_history_role_tool(t.history_role_tool.into());
     global.set_label_sound(t.label_sound.into());
     global.set_label_branch(t.label_branch.into());
     global.set_ph_branch_name(t.ph_branch_name.into());

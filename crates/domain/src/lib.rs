@@ -23,7 +23,7 @@ pub use fs::FileEntry;
 pub use git::{CommitInfo, GitChange};
 pub use kernel::{
     FileChangeKind, ImageAttachment, KernelDetection, KernelEvent, KernelId, KernelState,
-    ModelInfo, ModelSpec, SessionSummary,
+    ModelInfo, ModelSpec, SessionSummary, TranscriptEntry,
 };
 pub use market::{MarketItem, MarketKind};
 pub use mcp::{McpScope, McpServer, ScannedMcp};

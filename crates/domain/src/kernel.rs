@@ -106,6 +106,14 @@ pub struct ModelInfo {
     pub context_window: Option<u64>,
 }
 
+/// One message of a persisted session, for the read-only "完整历史" view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptEntry {
+    /// `user` / `assistant` / `tool`.
+    pub role: String,
+    pub text: String,
+}
+
 /// One image attached to a prompt (base64 + MIME type, as the kernels'
 /// wire protocols expect).
 #[derive(Debug, Clone, PartialEq, Eq)]

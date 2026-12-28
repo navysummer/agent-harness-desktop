@@ -73,6 +73,11 @@ export global Texts {
     in-out property <string> btn-compact: "压缩上下文";
     in-out property <string> btn-export-session: "导出会话";
     in-out property <string> btn-attach-image: "添加图片";
+    in-out property <string> btn-full-history: "完整历史";
+    in-out property <string> msg-full-history-empty: "该会话没有可显示的消息";
+    in-out property <string> history-role-user: "用户";
+    in-out property <string> history-role-assistant: "助手";
+    in-out property <string> history-role-tool: "工具";
     in-out property <string> label-sound: "完成提示音";
     in-out property <string> label-branch: "当前分支";
     in-out property <string> ph-branch-name: "新分支名，如 feat/xxx";
@@ -463,6 +468,11 @@ export struct ConfigFileRow {
     kind: string,
     size: string,
     path: string,
+}
+
+export struct HistoryRow {
+    role: string,
+    text: string,
 }
 
 export struct PaletteRow {
@@ -1421,6 +1431,12 @@ export component AppWindow inherits Window {
     in-out property <[string]> pending-images;
     callback attach-image();
     callback clear-images();
+    // 完整历史（只读查看已持久化会话的全部消息）
+    in-out property <bool> history-open: false;
+    in-out property <string> history-title: "";
+    in-out property <[HistoryRow]> history-rows;
+    callback open-full-history();
+    callback close-full-history();
     in-out property <string> git-branch: "";
     in-out property <string> git-branch-input: "";
     in-out property <string> git-branch-status: "";
@@ -1648,7 +1664,9 @@ export component AppWindow inherits Window {
                                             font-size: Theme.font-small;
                                             color: Theme.text-dim;
                                             vertical-alignment: center;
+                                            horizontal-stretch: 1;
                                         }
+                                        RowButton { label: Texts.btn-full-history; primary: false; clicked => { root.open-full-history(); } }
                                     }
                                     LineEdit {
                                         text <=> root.session-search;
@@ -5649,6 +5667,53 @@ export component AppWindow inherits Window {
                         color: Theme.text-dim;
                         font-size: Theme.font-small;
                         vertical-alignment: center;
+                    }
+                }
+            }
+
+            // ---- Full history (read-only) ----
+            if root.history-open: Rectangle {
+                background: Theme.scrim;
+                TouchArea { clicked => { root.close-full-history(); } }
+                Rectangle {
+                    width: 640px;
+                    border-radius: 14px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text { text: Texts.btn-full-history; font-family: Theme.title-font; font-size: 16px; font-weight: 700; color: Theme.text; }
+                        Text { text: root.history-title; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
+                        if root.history-rows.length == 0: Text {
+                            text: Texts.msg-full-history-empty;
+                            font-size: Theme.font-small;
+                            color: Theme.text-dim;
+                        }
+                        ListView {
+                            height: min(root.history-rows.length * 72px, 420px);
+                            for row in root.history-rows: Rectangle {
+                                border-radius: 8px;
+                                background: Theme.panel-raised;
+                                HorizontalLayout {
+                                    padding: 8px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: row.role == "user" ? Texts.history-role-user : (row.role == "assistant" ? Texts.history-role-assistant : Texts.history-role-tool);
+                                        font-size: 11px;
+                                        color: row.role == "user" ? Theme.accent : Theme.text-dim;
+                                        width: 56px;
+                                        vertical-alignment: top;
+                                    }
+                                    Text { text: row.text; font-size: Theme.font-small; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; overflow: elide; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            RowButton { label: Texts.btn-close; primary: false; clicked => { root.close-full-history(); } }
+                        }
                     }
                 }
             }

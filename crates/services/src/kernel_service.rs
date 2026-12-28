@@ -506,6 +506,20 @@ impl KernelService {
             .save_agent_def(def)
     }
 
+    /// Messages of one persisted session (完整历史 view).
+    pub fn session_transcript(
+        &self,
+        kernel: &KernelId,
+        path: &std::path::Path,
+    ) -> Result<Vec<ah_domain::TranscriptEntry>> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .session_transcript(path)
+    }
+
     /// Whether the kernel exposes an editable model registry.
     #[must_use]
     pub fn supports_model_editing(&self, kernel: &KernelId) -> bool {

@@ -80,6 +80,15 @@ pub trait KernelAdapter: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Messages of one persisted session, oldest first (完整历史 view).
+    fn session_transcript(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<Vec<ah_domain::TranscriptEntry>> {
+        let _ = path;
+        Ok(Vec::new())
+    }
+
     /// MCP servers configured in this kernel's global config (P1.5).
     fn mcp_servers(&self) -> Result<Vec<McpServer>> {
         Ok(Vec::new())
