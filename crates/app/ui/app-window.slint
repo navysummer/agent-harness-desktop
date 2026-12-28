@@ -202,6 +202,8 @@ export global Texts {
     in-out property <string> btn-replay: "重放";
     in-out property <string> label-project: "项目";
     in-out property <string> label-sessions-group: "会话";
+    in-out property <string> ph-search-sessions: "搜索会话…";
+    in-out property <string> msg-no-matching-sessions: "没有匹配的会话";
     in-out property <string> btn-abort: "中断";
     in-out property <string> btn-retry: "重试";
     in-out property <string> btn-fork: "副本";
@@ -1350,6 +1352,8 @@ export component AppWindow inherits Window {
     callback preset-provider(string, string);
     in-out property <string> provider-filter;
     in-out property <[SessionTreeRow]> session-tree;
+    in-out property <string> session-search: "";
+    callback session-search-changed(string);
     in-out property <[string]> console-tabs;
     in-out property <int> console-tab-index: 0;
     in-out property <string> console-overview;
@@ -1573,8 +1577,23 @@ export component AppWindow inherits Window {
                                             vertical-alignment: center;
                                         }
                                     }
+                                    LineEdit {
+                                        text <=> root.session-search;
+                                        placeholder-text: Texts.ph-search-sessions;
+                                        edited => { root.session-search-changed(self.text); }
+                                    }
 
-                                    if root.session-tree.length <= 1: VerticalLayout {
+                                    if root.session-tree.length <= 1 && root.session-search != "": VerticalLayout {
+                                        padding-top: 12px;
+                                        alignment: center;
+                                        Text {
+                                            text: Texts.msg-no-matching-sessions;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                    if root.session-tree.length <= 1 && root.session-search == "": VerticalLayout {
                                         spacing: 6px;
                                         padding-top: 24px;
                                         alignment: center;

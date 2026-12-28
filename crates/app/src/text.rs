@@ -23,6 +23,8 @@ pub struct UiTexts {
     pub msg_attach_failed: &'static str,
     pub label_project: &'static str,
     pub label_sessions_group: &'static str,
+    pub ph_search_sessions: &'static str,
+    pub msg_no_matching_sessions: &'static str,
     pub msg_session_selected: &'static str,
     pub side_workspace: &'static str,
     pub side_tools: &'static str,
@@ -453,6 +455,8 @@ const ZH: UiTexts = UiTexts {
     msg_attach_failed: "选择文件失败：{e}",
     label_project: "项目",
     label_sessions_group: "会话",
+    ph_search_sessions: "搜索会话…",
+    msg_no_matching_sessions: "没有匹配的会话",
     msg_session_selected: "已选择会话，可继续或分叉",
     side_workspace: "工作区",
     side_tools: "工具",
@@ -883,6 +887,8 @@ const EN: UiTexts = UiTexts {
     msg_attach_failed: "Could not pick file: {e}",
     label_project: "Project",
     label_sessions_group: "Sessions",
+    ph_search_sessions: "Search sessions…",
+    msg_no_matching_sessions: "No matching sessions",
     msg_session_selected: "Session selected; resume or fork it",
     side_workspace: "Workspace",
     side_tools: "Tools",
@@ -1387,6 +1393,8 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_msg_no_run_selected(t.msg_no_run_selected.into());
     global.set_btn_replay(t.btn_replay.into());
     global.set_label_sessions_group(t.label_sessions_group.into());
+    global.set_ph_search_sessions(t.ph_search_sessions.into());
+    global.set_msg_no_matching_sessions(t.msg_no_matching_sessions.into());
     global.set_nav_files(t.nav_files.into());
     global.set_nav_git(t.nav_git.into());
     global.set_nav_runs(t.nav_runs.into());

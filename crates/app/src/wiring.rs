@@ -387,7 +387,19 @@ fn wire_attach_file(app: &AppWindow) {
 }
 
 /// Rebuilds the sidebar project→sessions tree.
+/// Keeps the sessions whose title matches `needle` (case-insensitive), with
+/// their original history index so selecting a filtered row still resumes the
+/// right session.
+fn filter_sessions<T>(rows: Vec<(String, T)>, needle: &str) -> Vec<(usize, (String, T))> {
+    let needle = needle.trim().to_lowercase();
+    rows.into_iter()
+        .enumerate()
+        .filter(|(_, (label, _))| needle.is_empty() || label.to_lowercase().contains(&needle))
+        .collect()
+}
+
 fn refresh_session_tree(app: &AppWindow, state: &AppState) {
+    let needle = app.get_session_search().to_string();
     let project = state.project_dir();
     let project_label = project.file_name().map_or_else(
         || project.display().to_string(),
@@ -398,7 +410,7 @@ fn refresh_session_tree(app: &AppWindow, state: &AppState) {
         is_project: true,
         index: -1,
     }];
-    for (i, (label, _)) in state.history_rows().into_iter().enumerate() {
+    for (i, (label, _)) in filter_sessions(state.history_rows(), &needle) {
         let index = i32::try_from(i).unwrap_or(-1);
         rows.push(crate::SessionTreeRow {
             label: label.into(),
@@ -855,6 +867,15 @@ fn wire_compare(app: &AppWindow, state: &Arc<AppState>) {
 }
 
 fn wire_session_tree(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_session_search_changed({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |text| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_session_search(text);
+            refresh_session_tree(&app, &state);
+        }
+    });
     app.on_select_session({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -5845,6 +5866,26 @@ mod tests {
         assert_eq!(parse_position(""), None);
         assert_eq!(parse_position("120"), None);
         assert_eq!(parse_position("a,b"), None);
+    }
+
+    #[test]
+    fn session_filter_keeps_original_indices() {
+        let rows = vec![
+            ("修复登录 bug".to_owned(), "s1".to_owned()),
+            ("Add dark theme".to_owned(), "s2".to_owned()),
+            ("重构会话列表".to_owned(), "s3".to_owned()),
+        ];
+        let all = filter_sessions(rows.clone(), "");
+        assert_eq!(all.len(), 3);
+        assert_eq!(all.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1, 2]);
+
+        let hits = filter_sessions(rows.clone(), "登录");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, 0, "index points at the original history row");
+
+        let english = filter_sessions(rows, "DARK");
+        assert_eq!(english.len(), 1);
+        assert_eq!(english[0].0, 1);
     }
 
     #[test]
