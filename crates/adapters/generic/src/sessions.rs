@@ -19,6 +19,9 @@ pub enum SessionFormat {
     /// `StepCode` (`Pi`-derived): `<agent>/sessions/--<encoded cwd>--/*.jsonl`
     /// with a `session` header and `message` entries.
     StepCode,
+    /// Gemini CLI: `~/.gemini/tmp/<project id>/chats/session-*.jsonl`, a
+    /// patch-based JSONL log (`id`/`$patch`/`$rewindTo` records).
+    Gemini,
 }
 
 /// Session format of `id`, when the app knows how to read it.
@@ -28,6 +31,7 @@ pub fn session_format(id: &str) -> Option<SessionFormat> {
         "claude-code" => Some(SessionFormat::ClaudeCode),
         "codex" => Some(SessionFormat::Codex),
         "stepcode" => Some(SessionFormat::StepCode),
+        "gemini-cli" => Some(SessionFormat::Gemini),
         _ => None,
     }
 }
@@ -49,6 +53,9 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
+    if format == SessionFormat::Gemini {
+        return gemini_transcript(&text);
+    }
     let mut entries = Vec::new();
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
@@ -58,6 +65,7 @@ pub fn transcript(format: SessionFormat, path: &Path) -> Vec<TranscriptEntry> {
             SessionFormat::ClaudeCode => claude_entries(&value, &mut entries),
             SessionFormat::Codex => codex_entries(&value, &mut entries),
             SessionFormat::StepCode => stepcode_entries(&value, &mut entries),
+            SessionFormat::Gemini => {}
         }
     }
     entries
@@ -150,6 +158,12 @@ fn session_files(format: SessionFormat, home: &Path, cwd: &Path) -> Vec<PathBuf>
             let root = home.join(".codex").join("sessions");
             let mut files = Vec::new();
             collect_jsonl(&root, &mut files);
+            files
+        }
+        SessionFormat::Gemini => {
+            let chats = gemini_chats_dir(home, cwd);
+            let mut files = Vec::new();
+            collect_jsonl(&chats, &mut files);
             files
         }
         SessionFormat::StepCode => {
@@ -264,6 +278,10 @@ fn is_user_message(format: SessionFormat, value: &Value) -> bool {
             value.get("type").and_then(Value::as_str) == Some("message")
                 && value.pointer("/message/role").and_then(Value::as_str) == Some("user")
         }
+        SessionFormat::Gemini => {
+            value.get("type").and_then(Value::as_str) == Some("user")
+                && value.get("id").and_then(Value::as_str).is_some()
+        }
     }
 }
 
@@ -272,6 +290,7 @@ fn message_text(format: SessionFormat, value: &Value) -> String {
     let content = match format {
         SessionFormat::ClaudeCode | SessionFormat::StepCode => value.pointer("/message/content"),
         SessionFormat::Codex => value.pointer("/payload/content"),
+        SessionFormat::Gemini => value.get("content"),
     };
     content.map_or_else(String::new, content_text)
 }
@@ -405,6 +424,119 @@ fn stepcode_entries(value: &Value, entries: &mut Vec<TranscriptEntry>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Directory holding one project's Gemini CLI chats:
+/// `~/.gemini/tmp/<project id>/chats`, where the id comes from
+/// `~/.gemini/projects.json`.
+fn gemini_chats_dir(home: &Path, cwd: &Path) -> PathBuf {
+    let root = home.join(".gemini").join("tmp");
+    let Some(projects) = std::fs::read_to_string(home.join(".gemini").join("projects.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    else {
+        return root;
+    };
+    let wanted = cwd.to_string_lossy();
+    let id = projects
+        .get("projects")
+        .and_then(Value::as_object)
+        .and_then(|projects| {
+            projects
+                .iter()
+                .find(|(path, _)| *path == wanted.as_ref())
+                .and_then(|(_, id)| id.as_str())
+        });
+    match id {
+        Some(id) => root.join(id).join("chats"),
+        None => root,
+    }
+}
+
+/// One Gemini message while the patch log is being replayed.
+struct GeminiMessage {
+    id: String,
+    role: String,
+    content: Value,
+}
+
+/// Replays Gemini's patch-based JSONL log and returns the transcript.
+fn gemini_transcript(text: &str) -> Vec<TranscriptEntry> {
+    let mut messages: Vec<GeminiMessage> = Vec::new();
+    for line in text.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if let Some(rewind) = record.get("$rewindTo").and_then(Value::as_str) {
+            // Drop everything from the rewound message onwards (or all of it
+            // when the id is unknown, matching Gemini's own replay).
+            match messages.iter().position(|message| message.id == rewind) {
+                Some(index) => messages.truncate(index),
+                None => messages.clear(),
+            }
+            continue;
+        }
+        if let Some(patch) = record.get("$patch") {
+            apply_gemini_patch(&mut messages, patch);
+            continue;
+        }
+        if record.get("$set").is_some() {
+            continue; // metadata
+        }
+        let Some(id) = record.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let role = match record.get("type").and_then(Value::as_str) {
+            Some("user") => "user",
+            Some("gemini") => "assistant",
+            _ => continue,
+        };
+        messages.push(GeminiMessage {
+            id: id.to_owned(),
+            role: role.to_owned(),
+            content: record.get("content").cloned().unwrap_or(Value::Null),
+        });
+    }
+    let mut entries = Vec::new();
+    for message in messages {
+        let text = content_text(&message.content);
+        if !text.trim().is_empty() {
+            entries.push(TranscriptEntry {
+                role: message.role,
+                text,
+            });
+        }
+    }
+    entries
+}
+
+/// Applies one `$patch` record (single update, `updates`, `removeIds`).
+fn apply_gemini_patch(messages: &mut Vec<GeminiMessage>, patch: &Value) {
+    if let Some(updates) = patch.get("updates").and_then(Value::as_array) {
+        for update in updates {
+            apply_gemini_update(messages, update);
+        }
+    } else {
+        apply_gemini_update(messages, patch);
+    }
+    if let Some(remove_ids) = patch.get("removeIds").and_then(Value::as_array) {
+        for id in remove_ids.iter().filter_map(Value::as_str) {
+            messages.retain(|message| message.id != id);
+        }
+    }
+}
+
+/// Applies one content update of a Gemini message.
+fn apply_gemini_update(messages: &mut [GeminiMessage], update: &Value) {
+    let Some(id) = update.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    if let Some(message) = messages.iter_mut().find(|message| message.id == id)
+        && let Some(content) = update.get("content")
+        && !content.is_null()
+    {
+        message.content = content.clone();
     }
 }
 
@@ -546,6 +678,55 @@ mod tests {
         assert_eq!(roles, vec!["user", "assistant", "tool"]);
         assert_eq!(entries[2].text, "🔧 edit");
         let runs = runs(SessionFormat::StepCode, "stepcode", &home, cwd);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status, RunStatus::Ok);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn gemini_sessions_replay_the_patch_log() {
+        let home = temp("gemini");
+        let cwd = Path::new("/work/project");
+        std::fs::create_dir_all(home.join(".gemini")).expect("dir");
+        std::fs::write(
+            home.join(".gemini/projects.json"),
+            r#"{"projects":{"/work/project":"proj-id"}}"#,
+        )
+        .expect("seed");
+        let dir = home.join(".gemini/tmp/proj-id/chats");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("session-2026-12-28-abc.jsonl");
+        let lines = [
+            serde_json::json!({"sessionId":"g-1","projectHash":"proj-id"}),
+            serde_json::json!({"id":"m1","type":"user","content":[{"text":"修一下登录"}]}),
+            serde_json::json!({"id":"m2","type":"gemini","content":[{"text":"好的"}]}),
+            serde_json::json!({"$patch":{"id":"m2","content":[{"text":"好的，已修复"}]}}),
+            serde_json::json!({"id":"m3","type":"gemini","content":[{"text":"临时"}]}),
+            serde_json::json!({"$rewindTo":"m3"}),
+        ];
+        std::fs::write(
+            &file,
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("write");
+
+        let sessions = list_sessions(SessionFormat::Gemini, &home, cwd);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "g-1");
+        assert_eq!(sessions[0].title, "修一下登录");
+        let entries = transcript(SessionFormat::Gemini, &file);
+        let roles: Vec<&str> = entries.iter().map(|e| e.role.as_str()).collect();
+        assert_eq!(roles, vec!["user", "assistant"]);
+        assert_eq!(
+            entries[1].text, "好的，已修复",
+            "the patch replaced the content"
+        );
+        assert_eq!(entries.len(), 2, "the rewound message is gone");
+        let runs = runs(SessionFormat::Gemini, "gemini-cli", &home, cwd);
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].status, RunStatus::Ok);
         let _ = std::fs::remove_dir_all(&home);
