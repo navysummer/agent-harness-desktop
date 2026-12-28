@@ -6612,6 +6612,33 @@ fn voice_settings(state: &AppState) -> ah_domain::VoiceSettings {
     }
 }
 
+/// Resolves what a voice session needs to authenticate: the 「服务账号」
+/// (a configured provider) wins over the voice-specific key, mirroring
+/// pi-harness. Returns the settings with the provider's endpoint applied and
+/// the API key to use.
+fn voice_credentials(
+    state: &AppState,
+    settings: &ah_domain::VoiceSettings,
+) -> Result<(ah_domain::VoiceSettings, Option<String>), String> {
+    let mut settings = settings.clone();
+    let account = settings.provider_key.trim();
+    if account.is_empty() {
+        return Ok((settings, state.voice_api_key()));
+    }
+    let Some((endpoint, key)) = state
+        .kernel()
+        .providers()
+        .credentials(account)
+        .map_err(|e| e.to_string())?
+    else {
+        return Err(format!("未知的服务账号：{account}"));
+    };
+    if !endpoint.trim().is_empty() {
+        settings.endpoint = endpoint;
+    }
+    Ok((settings, key))
+}
+
 /// Composer microphone toggle: start a dictation session (microphone →
 /// realtime AI voice service), then stop it and paste the transcript into the
 /// prompt input.
@@ -6628,7 +6655,15 @@ fn wire_voice_input(app: &AppWindow, state: &Arc<AppState>) {
                     app.set_session_status(texts.msg_voice_failed.replace("{e}", &error).into());
                     return;
                 }
-                let key = state.voice_api_key();
+                let (settings, key) = match voice_credentials(&state, &settings) {
+                    Ok(resolved) => resolved,
+                    Err(error) => {
+                        app.set_session_status(
+                            texts.msg_voice_failed.replace("{e}", &error).into(),
+                        );
+                        return;
+                    }
+                };
                 let state = Arc::clone(&state);
                 let weak = weak.clone();
                 std::thread::spawn(move || {

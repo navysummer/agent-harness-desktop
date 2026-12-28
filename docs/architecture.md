@@ -185,5 +185,8 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   （OpenAI 兼容变体：`whisper-1` 转写、16 kHz 输入、`session.close` 结束、URL 不带 model）、
   `gemini-live`（`setup` + `key=` 查询参数）；默认值取 pi-harness
   （`gemini-3.8-live` / `Kore`，豆包 `1.3.0.0` / `zh_female_vv_jupiter_bigtts`）。
+- 凭据：设置 → 实时语音 的「服务账号」填提供商 id 时，语音会话用该提供商的 endpoint（覆盖
+  「API 基础地址」）与钥匙串密钥；留空回退到独立密钥 `ah/voice/api-key`（对齐 pi-harness 的
+  providerKey 解析）。未知账号 id 明确报错。
 - 已知限制：macOS 需要麦克风权限（`.app` 的 Info.plist 声明 `NSMicrophoneUsageDescription`）；
   Linux 需要 PulseAudio 或 pipewire-pulse。

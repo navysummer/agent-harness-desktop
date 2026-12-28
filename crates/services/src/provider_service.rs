@@ -165,6 +165,23 @@ impl ProviderService {
         )
     }
 
+    /// Credentials of one profile for a voice session (设置 → 实时语音 的
+    /// 「服务账号」): `(endpoint, api_key)` when the profile exists, `None`
+    /// when the id is unknown. Mirrors pi-harness, where a voice session may
+    /// borrow a configured provider's endpoint and key.
+    pub fn credentials(&self, profile_id: &str) -> Result<Option<(String, Option<String>)>> {
+        let Some(profile) = self
+            .book()?
+            .profiles
+            .into_iter()
+            .find(|profile| profile.id == profile_id)
+        else {
+            return Ok(None);
+        };
+        let key = self.api_key(&profile).unwrap_or(None);
+        Ok(Some((profile.base_url, key)))
+    }
+
     /// Keyring value of a profile (never logged).
     pub fn api_key(&self, profile: &ProviderProfile) -> Result<Option<String>> {
         if profile.api_key_ref.is_empty() {
@@ -293,6 +310,39 @@ mod tests {
         let service = service();
         service.add(&kernel(), profile("a"), None).expect("add");
         assert!(service.add(&kernel(), profile("a"), None).is_err());
+    }
+
+    #[test]
+    fn voice_credentials_come_from_the_selected_profile() {
+        let book = Arc::new(MemBook::default());
+        let secrets = Arc::new(MemSecrets::default());
+        let service = ProviderService::new(book, secrets);
+        let kernel = KernelId::new("pi");
+        service
+            .add(
+                &kernel,
+                ProviderProfile {
+                    id: "openai-voice".into(),
+                    name: "OpenAI".into(),
+                    base_url: "https://api.openai.com/v1".into(),
+                    api_key_ref: String::new(),
+                    api_key_expr: String::new(),
+                    model: "gpt-realtime".into(),
+                    notes: String::new(),
+                    active: false,
+                    updated_at: None,
+                },
+                Some("sk-voice"),
+            )
+            .expect("add");
+        let (endpoint, key) = service
+            .credentials("openai-voice")
+            .expect("lookup")
+            .expect("profile exists");
+        assert_eq!(endpoint, "https://api.openai.com/v1");
+        assert_eq!(key.as_deref(), Some("sk-voice"));
+        // An unknown account id is not an error, just no credentials.
+        assert!(service.credentials("nope").expect("lookup").is_none());
     }
 
     #[test]
