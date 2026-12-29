@@ -312,6 +312,18 @@ impl GenericCliAdapter {
         &self,
         project_dir: Option<&std::path::Path>,
     ) -> Result<(PathBuf, config::McpConfig)> {
+        // dsh has no global file: its MCP servers live in the active
+        // profile's `cordis.patch.yml` loader list.
+        if self.spec.id == "deepseek-harness" {
+            let home = ah_infra::home_dir()
+                .ok_or_else(|| ah_domain::Error::Storage("找不到用户主目录".into()))?;
+            let path = config::dsh_profile_patch(&home).ok_or_else(|| {
+                ah_domain::Error::Storage(
+                    "未找到 dsh profile（~/.dsh/profiles/），无法管理 MCP 配置".into(),
+                )
+            })?;
+            return Ok((path, config::dsh_mcp_config()));
+        }
         let config = config::mcp_config(self.spec.id).ok_or_else(|| {
             ah_domain::Error::Storage(format!("{} 暂不支持 MCP 配置管理", self.spec.display))
         })?;
@@ -511,6 +523,10 @@ impl KernelAdapter for GenericCliAdapter {
     }
 
     fn supports_mcp(&self) -> bool {
+        if self.spec.id == "deepseek-harness" {
+            return ah_infra::home_dir()
+                .is_some_and(|home| config::dsh_profile_patch(&home).is_some());
+        }
         config::mcp_config(self.spec.id).is_some()
     }
 

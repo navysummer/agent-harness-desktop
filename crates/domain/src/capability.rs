@@ -157,6 +157,11 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
                 | "stepcode"
                 | "minimax-code"
                 | "hermes"
+                | "grok-build"
+                | "antigravity"
+                | "oh-my-pi"
+                | "openclaw"
+                | "deepseek-harness"
         );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read
@@ -249,6 +254,24 @@ mod tests {
             "hermes keeps its MCP servers in config.yaml"
         );
         assert!(!hermes.supports_agents, "hermes has no agent definitions");
+        // Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness
+        // keep their MCP servers in known files (TOML `mcp_servers`,
+        // `serverUrl` JSON, agent-dir JSON, nested `mcp.servers`, and the
+        // active profile's `cordis.patch.yml` loader list respectively).
+        for id in [
+            "grok-build",
+            "antigravity",
+            "oh-my-pi",
+            "openclaw",
+            "deepseek-harness",
+        ] {
+            let caps = capabilities_for(id);
+            assert!(
+                caps.supports_mcp,
+                "{id} keeps its MCP servers in a known file"
+            );
+            assert!(!caps.supports_agents, "{id} has no agent definitions");
+        }
         // Other generic kernels keep the bare core.
         let zcode = capabilities_for("zcode");
         assert!(!zcode.supports_mcp);

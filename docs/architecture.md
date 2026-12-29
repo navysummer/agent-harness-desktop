@@ -213,9 +213,14 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   Kimi Code（`~/.kimi-code/mcp.json` `mcpServers`，项目 `.kimi-code/mcp.json`）、
   OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）、
   MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）、
-  **Hermes**（`~/.hermes/config.yaml` `mcp_servers`，stdio 条目 `{command, args, env}` / HTTP 条目 `{url, headers}`，YAML 解析与写回）；
-  其余无本机样本的内核（Grok Build、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
-  逐个排查结论（2026-12-29）：Grok Build 的 `~/.grok` 只有空 `bin/` 与 `downloads/`，CLI 未安装；DeepSeek Harness（dsh）本机只有 `~/.dsh/.credentials.yaml` 与 marketplace/storages，不是带 MCP 配置的 agent CLI；Antigravity / OpenClaw / ZCode 的 home 目录不存在；Oh My Pi（omp）是 Pi 家族的 Bun 二进制，其 `config.yml` MCP 格式无本机样本可校验（且 pi 家族不走通用适配器的 MCP 写入）。按 ADR-0016，格式未校验就不接。
+  **Hermes**（`~/.hermes/config.yaml` `mcp_servers`，stdio 条目 `{command, args, env}` / HTTP 条目 `{url, headers}`，YAML 解析与写回）、
+  **Grok Build**（`~/.grok/config.toml` `[mcp_servers.<name>]`，TOML；stdio `{command, args, env}` / streamable-http `{url, headers}`，自 xai-org/grok-build 源码 `McpServerTransportConfig` 确认）、
+  **Antigravity**（`~/.gemini/config/mcp_config.json` 的 `mcpServers`，HTTP 条目键为 `serverUrl` 而非 `url`，由隔离 HOME 实跑 `agy mcp add` 验证）、
+  **Oh My Pi**（agent 目录 `~/.omp/agent/mcp.json` 的 `mcpServers`，与 Claude Code 同形；omp 源码 `getAgentDir()` + 项目级 `.mcp.json`/`mcp.json` 回退发现）、
+  **OpenClaw**（`~/.openclaw/openclaw.json`，JSON5/JSONC 宽容解析（注释、裸键、尾逗号），键为嵌套的 `mcp.servers`，写回为纯 JSON）、
+  **DeepSeek Harness**（`dsh`：活动 profile 的 `~/.dsh/profiles/<profile>/cordis.patch.yml`，顶层是 loader 行列表；MCP 服务是 `@deepseek-ai/dsh-mcp-manager/server` 行，`config: {serverName, transport: stdio|streamable-http, command/args 或 url}`，自 `@deepseek-ai/dsh-mcp-manager` 文档确认；profile 取最近修改的目录，文件含 `!!js` 表达式时拒绝重写）；
+  逐个排查结论（2026-12-29 初查，12-30 源码复查后接入）：Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness 均已在源码或实跑中验证格式并接入；仅 **ZCode**（本机无 home 目录且无公开格式可查）仍明确报「暂不支持」。按 ADR-0016，格式未校验就不接。
+  外部 MCP 扫描同步覆盖：Kimi Code / OpenCode / Hermes / StepCode / Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness（profile patch 行）。
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）、Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）与 Gemini CLI
   （`~/.gemini/.env` 的 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`，dotenv

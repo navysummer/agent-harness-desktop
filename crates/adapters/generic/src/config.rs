@@ -24,6 +24,18 @@ pub enum McpFlavor {
     /// `{ "command": ..., "args": [...], "env": {...} }` (stdio) or
     /// `{ "url": ..., "headers": {...} }` (HTTP).
     Yaml,
+    /// JSONC (JSON5-flavoured) document, plain `mcpServers`-style entries;
+    /// used for the `OpenClaw` kernel (`openclaw.json` → `mcp.servers`);
+    /// it parses comments/JSON5 on read and is written back as plain JSON.
+    Jsonc,
+    /// Antigravity (`agy`): `mcp_config.json` → `mcpServers` map, HTTP entries
+    /// keyed by `serverUrl` (plus `headers`) instead of `url`.
+    Antigravity,
+    /// the `DeepSeek` Harness (`dsh`): the active profile's `cordis.patch.yml` — a
+    /// YAML list of loader rows. A managed MCP server is a row
+    /// `{ id: "mcp-server-<name>", name: "@deepseek-ai/dsh-mcp-manager/server",
+    /// config: { serverName, transport: stdio | streamable-http, … } }`.
+    Dsh,
 }
 
 /// Where a kernel keeps its MCP servers.
@@ -91,6 +103,26 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             key: "mcpServers",
             flavor: McpFlavor::Json,
         }),
+        "grok-build" => Some(McpConfig {
+            file: "~/.grok/config.toml",
+            key: "mcp_servers",
+            flavor: McpFlavor::Toml,
+        }),
+        "antigravity" => Some(McpConfig {
+            file: "~/.gemini/config/mcp_config.json",
+            key: "mcpServers",
+            flavor: McpFlavor::Antigravity,
+        }),
+        "oh-my-pi" => Some(McpConfig {
+            file: "~/.omp/agent/mcp.json",
+            key: "mcpServers",
+            flavor: McpFlavor::Json,
+        }),
+        "openclaw" => Some(McpConfig {
+            file: "~/.openclaw/openclaw.json",
+            key: "mcp.servers",
+            flavor: McpFlavor::Jsonc,
+        }),
         _ => None,
     }
 }
@@ -117,6 +149,52 @@ pub fn agents_dir(id: &str) -> Option<&'static str> {
     }
 }
 
+/// MCP config of the `dsh` profile patch (the only kernel whose
+/// MCP target is resolved dynamically; `file`/`key` are unused).
+///
+#[must_use]
+pub fn dsh_mcp_config() -> McpConfig {
+    McpConfig {
+        file: "",
+        key: "",
+        flavor: McpFlavor::Dsh,
+    }
+}
+
+/// The loader-row name dsh declares managed MCP servers with.
+const DSH_MCP_ROW_NAME: &str = "@deepseek-ai/dsh-mcp-manager/server";
+
+/// The active dsh profile's `cordis.patch.yml`, when a profile exists.
+///
+/// dsh has no single global MCP file: each `~/.dsh/profiles/<name>/` keeps a
+/// `cordis.patch.yml` (top-level YAML list of loader rows; `!!js` expressions
+/// allowed) and MCP servers are declared as `dsh-mcp-manager/server` rows
+/// (verified from the `@deepseek-ai/dsh-mcp-manager` docs bundled with the
+/// dsh npm package). The most recently touched profile wins; a patch file
+/// that contains `!!js` expressions is refused by the writer (they cannot be
+/// preserved).
+#[must_use]
+pub fn dsh_profile_patch(home: &Path) -> Option<PathBuf> {
+    let profiles = home.join(".dsh").join("profiles");
+    let entries = std::fs::read_dir(&profiles).ok()?;
+    let mut best: Option<(PathBuf, std::time::SystemTime)> = None;
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let patch = entry.path().join("cordis.patch.yml");
+        let mtime = std::fs::metadata(&patch)
+            .or_else(|_| std::fs::metadata(entry.path()))
+            .ok()?
+            .modified()
+            .ok()?;
+        if best.as_ref().is_none_or(|(_, newest)| mtime > *newest) {
+            best = Some((patch, mtime));
+        }
+    }
+    best.map(|(path, _)| path)
+}
+
 /// Reads the MCP servers of one file.
 pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     let Some(bytes) = ah_infra::read_optional(path).map_err(|e| read_io(&e))? else {
@@ -125,23 +203,28 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     let text = String::from_utf8(bytes)
         .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
     let root: serde_json::Value = match config.flavor {
-        McpFlavor::Json => serde_json::from_str(&text)
+        McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
-        McpFlavor::Opencode => serde_json::from_str(&strip_jsonc(&text))
-            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
+        McpFlavor::Opencode | McpFlavor::Jsonc => parse_jsonc(&text, path)?,
         McpFlavor::Toml => {
             let table: toml::Table = toml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
             serde_json::to_value(table)
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?
         }
-        McpFlavor::Yaml => {
+        McpFlavor::Yaml | McpFlavor::Dsh => {
             let value: serde_yaml::Value = serde_yaml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
             serde_yaml_to_json(value)?
         }
     };
-    let Some(map) = root.get(config.key).and_then(serde_json::Value::as_object) else {
+    if config.flavor == McpFlavor::Dsh && root.is_null() {
+        return Ok(Vec::new());
+    }
+    if config.flavor == McpFlavor::Dsh {
+        return Ok(dsh_read_servers(&root));
+    }
+    let Some(map) = value_at(&root, config.key).and_then(serde_json::Value::as_object) else {
         return Ok(Vec::new());
     };
     Ok(map
@@ -169,7 +252,32 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                         .map(str::to_owned),
                 }
             }
-            McpFlavor::Json | McpFlavor::Toml | McpFlavor::Yaml => McpServer {
+            // Antigravity keys HTTP entries by `serverUrl` (verified from
+            // `agy mcp add` output).
+            McpFlavor::Antigravity => {
+                let url = entry
+                    .get("serverUrl")
+                    .and_then(serde_json::Value::as_str)
+                    .or_else(|| entry.get("url").and_then(serde_json::Value::as_str))
+                    .map(str::to_owned);
+                McpServer {
+                    name: name.clone(),
+                    command: entry
+                        .get("command")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    args: entry
+                        .get("args")
+                        .and_then(serde_json::Value::as_array)
+                        .map_or_else(Vec::new, |args| {
+                            args.iter()
+                                .filter_map(|arg| arg.as_str().map(str::to_owned))
+                                .collect()
+                        }),
+                    url,
+                }
+            }
+            McpFlavor::Json | McpFlavor::Jsonc | McpFlavor::Toml | McpFlavor::Yaml => McpServer {
                 name: name.clone(),
                 command: entry
                     .get("command")
@@ -188,14 +296,102 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
             },
+            // dsh rows are decoded by `dsh_read_servers` above.
+            McpFlavor::Dsh => unreachable!(),
         })
         .collect())
+}
+
+/// Decodes dsh profile-patch rows into MCP servers (rows named
+/// `dsh-mcp-manager/server` carry the server in `config`).
+fn dsh_read_servers(root: &serde_json::Value) -> Vec<McpServer> {
+    let Some(rows) = root.as_array() else {
+        return Vec::new();
+    };
+    let mut servers = Vec::new();
+    for row in rows {
+        if row.get("name").and_then(serde_json::Value::as_str) != Some(DSH_MCP_ROW_NAME) {
+            continue;
+        }
+        let Some(entry) = row.get("config") else {
+            continue;
+        };
+        let id = row
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("mcp-server")
+            .trim_start_matches("mcp-server-")
+            .to_owned();
+        let name = entry
+            .get("serverName")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(&id)
+            .to_owned();
+        let url = entry
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        servers.push(McpServer {
+            name,
+            command: entry
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            args: entry
+                .get("args")
+                .and_then(serde_json::Value::as_array)
+                .map_or_else(Vec::new, |args| {
+                    args.iter()
+                        .filter_map(|arg| arg.as_str().map(str::to_owned))
+                        .collect()
+                }),
+            url,
+        });
+    }
+    servers
+}
+
+/// Follows a dot-separated key (`mcp.servers`) inside a JSON document;
+/// single-segment keys behave as before.
+fn value_at<'a>(root: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    let mut cursor = root;
+    for segment in key.split('.') {
+        cursor = cursor.get(segment)?;
+    }
+    Some(cursor)
+}
+
+/// Mutable variant of [`value_at`]; intermediates must be objects.
+fn value_at_mut<'a>(
+    root: &'a mut serde_json::Value,
+    key: &str,
+) -> Option<&'a mut serde_json::Value> {
+    let segments: Vec<&str> = key.split('.').collect();
+    let mut cursor = root;
+    for segment in &segments[..segments.len() - 1] {
+        let object = cursor.as_object_mut()?;
+        if object.get(*segment).is_none() {
+            object.insert((*segment).to_owned(), serde_json::json!({}));
+        }
+        cursor = object.get_mut(*segment)?;
+    }
+    let object = cursor.as_object_mut()?;
+    let last = segments.last()?;
+    if object.get(*last).is_none() {
+        object.insert((*last).to_owned(), serde_json::json!({}));
+    }
+    object.get_mut(*last)
 }
 
 /// Adds or replaces one server, preserving every other key in the file.
 pub fn write_server(path: &Path, config: &McpConfig, server: &McpServer) -> Result<()> {
     server.validate().map_err(Error::InvalidProfile)?;
     let mut root = read_root(path, config)?;
+    if config.flavor == McpFlavor::Dsh {
+        dsh_upsert_row(&mut root, server)?;
+        write_root(path, config, &root)?;
+        return Ok(());
+    }
     // Omit absent fields: TOML has no `null`, and both formats are happier
     // without empty noise.
     let entry = match config.flavor {
@@ -211,34 +407,75 @@ pub fn write_server(path: &Path, config: &McpConfig, server: &McpServer) -> Resu
                 serde_json::json!({ "type": "local", "command": command })
             }
         }
-        McpFlavor::Json | McpFlavor::Toml | McpFlavor::Yaml => {
-            let mut entry = serde_json::Map::new();
-            if let Some(command) = &server.command {
-                entry.insert("command".into(), serde_json::json!(command));
-            }
-            if !server.args.is_empty() {
-                entry.insert("args".into(), serde_json::json!(server.args));
-            }
-            if let Some(url) = &server.url {
-                entry.insert("url".into(), serde_json::json!(url));
-            }
-            serde_json::Value::Object(entry)
+        McpFlavor::Antigravity => match &server.url {
+            Some(url) => serde_json::json!({ "serverUrl": url }),
+            None => json_entry(server),
+        },
+        McpFlavor::Json | McpFlavor::Jsonc | McpFlavor::Toml | McpFlavor::Yaml => {
+            json_entry(server)
         }
+        // dsh rows are written by `dsh_upsert_row` above.
+        McpFlavor::Dsh => unreachable!(),
     };
-    let map = root
-        .as_object_mut()
-        .ok_or_else(|| Error::InvalidProfile(format!("{}: expected an object", path.display())))?
-        .entry(config.key.to_owned())
-        .or_insert_with(|| serde_json::json!({}));
+    let map = value_at_mut(&mut root, config.key).ok_or_else(|| {
+        Error::InvalidProfile(format!("{} 缺少键 {}", path.display(), config.key))
+    })?;
+    if !map.is_object() {
+        *map = serde_json::json!({});
+    }
     let map = map.as_object_mut().ok_or_else(|| {
-        Error::InvalidProfile(format!(
-            "{}: `{}` is not a table",
-            path.display(),
-            config.key
-        ))
+        Error::InvalidProfile(format!("{}: `{}` 不是对象", path.display(), config.key))
     })?;
     map.insert(server.name.clone(), entry);
     write_root(path, config, &root)
+}
+
+/// Default entry shape: `{ "command", "args" }` / `{ "url" }`.
+fn json_entry(server: &McpServer) -> serde_json::Value {
+    let mut entry = serde_json::Map::new();
+    if let Some(command) = &server.command {
+        entry.insert("command".into(), serde_json::json!(command));
+    }
+    if !server.args.is_empty() {
+        entry.insert("args".into(), serde_json::json!(server.args));
+    }
+    if let Some(url) = &server.url {
+        entry.insert("url".into(), serde_json::json!(url));
+    }
+    serde_json::Value::Object(entry)
+}
+
+/// Replaces (or appends) the dsh loader row that declares `server`.
+fn dsh_upsert_row(root: &mut serde_json::Value, server: &McpServer) -> Result<()> {
+    let rows = root
+        .as_array_mut()
+        .ok_or_else(|| Error::InvalidProfile("cordis.patch.yml 顶层不是列表，无法写入".into()))?;
+    let id = format!("mcp-server-{}", server.name);
+    let mut entry = serde_json::Map::new();
+    entry.insert("serverName".into(), serde_json::json!(server.name));
+    if let Some(url) = &server.url {
+        entry.insert("transport".into(), serde_json::json!("streamable-http"));
+        entry.insert("url".into(), serde_json::json!(url));
+    } else {
+        entry.insert("transport".into(), serde_json::json!("stdio"));
+        entry.insert(
+            "command".into(),
+            serde_json::json!(server.command.as_deref().unwrap_or_default()),
+        );
+        if !server.args.is_empty() {
+            entry.insert("args".into(), serde_json::json!(server.args));
+        }
+    }
+    let row = serde_json::json!({ "id": id, "name": DSH_MCP_ROW_NAME, "config": entry });
+    if let Some(existing) = rows
+        .iter_mut()
+        .find(|r| r.get("id").is_some_and(|v| v == &id))
+    {
+        *existing = row;
+    } else {
+        rows.push(row);
+    }
+    Ok(())
 }
 
 /// Removes one server; unknown names are a no-op.
@@ -247,13 +484,32 @@ pub fn remove_server(path: &Path, config: &McpConfig, name: &str) -> Result<()> 
         return Ok(());
     }
     let mut root = read_root(path, config)?;
-    if let Some(map) = root
-        .get_mut(config.key)
-        .and_then(serde_json::Value::as_object_mut)
+    if config.flavor == McpFlavor::Dsh {
+        if let Some(rows) = root.as_array_mut() {
+            rows.retain(|row| {
+                row.get("name").and_then(serde_json::Value::as_str) != Some(DSH_MCP_ROW_NAME)
+                    || !dsh_row_matches(row, name)
+            });
+        }
+    } else if let Some(map) =
+        value_at_mut(&mut root, config.key).and_then(serde_json::Value::as_object_mut)
     {
         map.remove(name);
     }
     write_root(path, config, &root)
+}
+
+/// Whether a dsh loader row declares the named server (by `config.serverName`
+/// or its `mcp-server-<name>` id).
+fn dsh_row_matches(row: &serde_json::Value, name: &str) -> bool {
+    row.get("config")
+        .and_then(|c| c.get("serverName"))
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|v| v == name)
+        || row
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| id == format!("mcp-server-{name}"))
 }
 
 /// Reads the file as a JSON value (empty object when missing).
@@ -264,12 +520,12 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
     let text = String::from_utf8(bytes)
         .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
     match config.flavor {
-        McpFlavor::Json => serde_json::from_str(&text)
+        McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
         // OpenCode reads JSONC (comments allowed); comments are not preserved
-        // when the app writes the file back.
-        McpFlavor::Opencode => serde_json::from_str(&strip_jsonc(&text))
-            .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
+        // when the app writes the file back. OpenClaw's `openclaw.json` is
+        // parsed the same way (its JSON5 superset reads fine).
+        McpFlavor::Opencode | McpFlavor::Jsonc => parse_jsonc(&text, path),
         McpFlavor::Toml => {
             let table: toml::Table = toml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
@@ -280,6 +536,20 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
             let value: serde_yaml::Value = serde_yaml::from_str(&text)
                 .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
             serde_yaml_to_json(value)
+        }
+        // A missing/empty patch file is an empty row list.
+        McpFlavor::Dsh => {
+            if text.trim().is_empty() {
+                return Ok(serde_json::json!([]));
+            }
+            let value: serde_yaml::Value = serde_yaml::from_str(&text)
+                .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+            let json = serde_yaml_to_json(value)?;
+            Ok(if json.is_null() {
+                serde_json::json!([])
+            } else {
+                json
+            })
         }
     }
 }
@@ -400,11 +670,120 @@ fn strip_jsonc(text: &str) -> String {
     out
 }
 
+/// Parses a JSONC document (JSON with comments, as `OpenCode` reads it).
+/// Falls back to quoting bare JSON5-style keys so lenient files still load.
+fn parse_jsonc(text: &str, path: &Path) -> Result<serde_json::Value> {
+    let cleaned = strip_trailing_commas(&strip_jsonc(text));
+    if let Ok(value) = serde_json::from_str(&cleaned) {
+        return Ok(value);
+    }
+    let quoted = quote_bare_keys(&cleaned);
+    serde_json::from_str(&quoted)
+        .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))
+}
+
+/// Drops commas that directly precede a closing `}` / `]` (JSON5
+/// convenience that strict JSON rejects), leaving string literals intact.
+fn strip_trailing_commas(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_string = true;
+                out.push(ch);
+            }
+            '}' | ']' => {
+                let mut k = out.len();
+                while k > 0 {
+                    // `out` holds only `chars()`-iterated text; pop one char at a time.
+                    let c = out.pop().unwrap();
+                    if c == ',' {
+                        break;
+                    }
+                    if !c.is_whitespace() {
+                        out.push(c);
+                        break;
+                    }
+                    k -= 1;
+                }
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Quotes unquoted object keys (`{ mcp: { servers: … } }` →
+/// `{ "mcp": { "servers": … } }`) so JSON5-style files parse as JSON.
+/// Bare value literals (`true`, `null`, …) are left untouched.
+fn quote_bare_keys(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        let is_ident = ch.is_ascii_alphabetic() || matches!(ch, '_' | '$');
+        if !is_ident {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '_' | '$'))
+        {
+            i += 1;
+        }
+        let word: String = chars[start..i].iter().collect();
+        let mut j = i;
+        while j < chars.len() && (chars[j] == ' ' || chars[j] == '\t' || chars[j] == '\n') {
+            j += 1;
+        }
+        if j < chars.len() && chars[j] == ':' {
+            out.push('"');
+            out.push_str(&word);
+            out.push('"');
+        } else {
+            out.push_str(&word);
+        }
+    }
+    out
+}
+
 /// Writes the root back in the file's own format (atomic + backup).
 fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Result<()> {
     let text = match config.flavor {
-        McpFlavor::Json | McpFlavor::Opencode => serde_json::to_string_pretty(root)
-            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?,
+        McpFlavor::Json | McpFlavor::Opencode | McpFlavor::Jsonc | McpFlavor::Antigravity => {
+            serde_json::to_string_pretty(root)
+                .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+        }
         McpFlavor::Toml => {
             let table: toml::Table = serde_json::from_value(root.clone())
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?;
@@ -412,6 +791,26 @@ fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Resu
                 .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
         }
         McpFlavor::Yaml => {
+            let value = json_to_serde_yaml(root);
+            serde_yaml::to_string(&value)
+                .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+        }
+        // Refuse to rewrite a patch that carries `!!js` expressions: the tag
+        // cannot round-trip through serde_yaml and would be lost silently.
+        McpFlavor::Dsh => {
+            if let Ok(original) = std::fs::read_to_string(path)
+                && original.contains("!!js")
+            {
+                return Err(Error::Storage(format!(
+                    "{} 包含 !!js 表达式，重写会丢失它们；请手工编辑该文件",
+                    path.display()
+                )));
+            }
+            if !root.is_array() {
+                return Err(Error::InvalidProfile(
+                    "cordis.patch.yml 顶层不是列表".into(),
+                ));
+            }
             let value = json_to_serde_yaml(root);
             serde_yaml::to_string(&value)
                 .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
@@ -691,8 +1090,39 @@ pub fn scan_external_mcp_from(home: &Path) -> Vec<ScannedMcp> {
     let app_support = home.join("Library").join("Application Support");
     #[cfg(not(target_os = "macos"))]
     let app_support = home.join(".config");
+    let mut found: Vec<ScannedMcp> = Vec::new();
+    let mut report = |label: String, server: McpServer| {
+        if !found.iter().any(|s| s.server.name == server.name) {
+            found.push(ScannedMcp {
+                source: label,
+                server,
+            });
+        }
+    };
+    for (label, path, key, flavor) in external_mcp_candidates(&app_support, home) {
+        let config = McpConfig {
+            file: "",
+            key,
+            flavor,
+        };
+        for server in read_servers(&path, &config).unwrap_or_default() {
+            report(label.clone(), server);
+        }
+    }
+    for server in scan_dsh_mcp_from(home) {
+        report("DeepSeek Harness".to_owned(), server);
+    }
+    found
+}
+
+/// The known external MCP files, in report order (first tool wins on
+/// duplicate names).
+fn external_mcp_candidates(
+    app_support: &Path,
+    home: &Path,
+) -> Vec<(String, PathBuf, &'static str, McpFlavor)> {
     let json = |label: &str, path: PathBuf| (label.to_owned(), path, "mcpServers", McpFlavor::Json);
-    let candidates: Vec<(String, PathBuf, &'static str, McpFlavor)> = vec![
+    vec![
         json(
             "Claude Desktop",
             app_support
@@ -741,25 +1171,48 @@ pub fn scan_external_mcp_from(home: &Path) -> Vec<ScannedMcp> {
             "mcp_servers",
             McpFlavor::Toml,
         ),
-    ];
-    let mut found: Vec<ScannedMcp> = Vec::new();
-    for (label, path, key, flavor) in candidates {
+        (
+            "Grok Build".to_owned(),
+            home.join(".grok").join("config.toml"),
+            "mcp_servers",
+            McpFlavor::Toml,
+        ),
+        (
+            "Antigravity".to_owned(),
+            home.join(".gemini").join("config").join("mcp_config.json"),
+            "mcpServers",
+            McpFlavor::Antigravity,
+        ),
+        json("Oh My Pi", home.join(".omp").join("agent").join("mcp.json")),
+        (
+            "OpenClaw".to_owned(),
+            home.join(".openclaw").join("openclaw.json"),
+            "mcp.servers",
+            McpFlavor::Jsonc,
+        ),
+    ]
+}
+
+/// Servers declared in the `cordis.patch.yml` loader rows of every `dsh`
+/// profile under `~/.dsh/profiles`.
+fn scan_dsh_mcp_from(home: &Path) -> Vec<McpServer> {
+    let Ok(profiles) = std::fs::read_dir(home.join(".dsh").join("profiles")) else {
+        return Vec::new();
+    };
+    let mut servers = Vec::new();
+    for entry in profiles.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let patch = entry.path().join("cordis.patch.yml");
         let config = McpConfig {
             file: "",
-            key,
-            flavor,
+            key: "",
+            flavor: McpFlavor::Dsh,
         };
-        for server in read_servers(&path, &config).unwrap_or_default() {
-            if found.iter().any(|s| s.server.name == server.name) {
-                continue;
-            }
-            found.push(ScannedMcp {
-                source: label.clone(),
-                server,
-            });
-        }
+        servers.extend(read_servers(&patch, &config).unwrap_or_default());
     }
-    found
+    servers
 }
 
 /// Reads a kernel's primary config file as a JSON value (TOML files are
@@ -1113,6 +1566,170 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_uses_server_url_and_preserves_other_keys() {
+        let dir = temp("antigravity");
+        let path = dir.join("mcp_config.json");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"fs":{"command":"npx","args":["fs"],"disabled":false}},"other":true}"#,
+        )
+        .expect("seed");
+        let config = mcp_config("antigravity").expect("config");
+        let servers = read_servers(&path, &config).expect("read");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "fs");
+        assert_eq!(servers[0].command.as_deref(), Some("npx"));
+        write_server(
+            &path,
+            &config,
+            &McpServer {
+                name: "web".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://web.test/mcp".into()),
+            },
+        )
+        .expect("write");
+        let back = read_servers(&path, &config).expect("read");
+        let web = back.iter().find(|s| s.name == "web").expect("web");
+        assert_eq!(web.url.as_deref(), Some("https://web.test/mcp"));
+        // Unrelated keys survive; the written entry uses `serverUrl`.
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        assert_eq!(raw.get("other"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            raw["mcpServers"]["web"]["serverUrl"],
+            "https://web.test/mcp"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn openclaw_reads_nested_jsonc_and_writes_plain_json() {
+        let dir = temp("openclaw");
+        let path = dir.join("openclaw.json");
+        std::fs::write(
+            &path,
+            "{\n  // channel settings\n  gateway: { port: 18789 },\n  mcp: { servers: { claw: { command: \"claw-mcp\" } } },\n}",
+        )
+        .expect("seed");
+        let config = mcp_config("openclaw").expect("config");
+        assert_eq!(config.key, "mcp.servers");
+        let servers = read_servers(&path, &config).expect("read");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "claw");
+        assert_eq!(servers[0].command.as_deref(), Some("claw-mcp"));
+        write_server(
+            &path,
+            &config,
+            &McpServer {
+                name: "remote".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://remote.test/mcp".into()),
+            },
+        )
+        .expect("write");
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        // The unrelated top-level key survives the comment-stripping rewrite.
+        assert_eq!(raw["gateway"]["port"], 18789);
+        assert_eq!(
+            raw["mcp"]["servers"]["remote"]["url"],
+            "https://remote.test/mcp"
+        );
+        remove_server(&path, &config, "claw").expect("remove");
+        let back = read_servers(&path, &config).expect("read");
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].name, "remote");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_profile_patch_rows_round_trip() {
+        let dir = temp("dsh");
+        let patch = dir.join("cordis.patch.yml");
+        std::fs::write(
+            &patch,
+            "- id: keep\n  name: '@deepseek-ai/dsh-keep'\n  config: {foo: 1}\n",
+        )
+        .expect("seed");
+        let config = dsh_mcp_config();
+        assert_eq!(
+            read_servers(&patch, &config).expect("read"),
+            Vec::<McpServer>::new()
+        );
+        write_server(
+            &patch,
+            &config,
+            &McpServer {
+                name: "github".into(),
+                command: Some("npx".into()),
+                args: vec!["-y".into(), "@modelcontextprotocol/server-github".into()],
+                url: None,
+            },
+        )
+        .expect("write");
+        let servers = read_servers(&patch, &config).expect("read");
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "github");
+        assert_eq!(servers[0].command.as_deref(), Some("npx"));
+        // The unrelated row survives the YAML rewrite.
+        let raw = std::fs::read_to_string(&patch).expect("read");
+        assert!(raw.contains("dsh-keep"), "other rows survive: {raw}");
+        // An HTTP row round-trips through `url`.
+        write_server(
+            &patch,
+            &config,
+            &McpServer {
+                name: "web".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://web.test/mcp".into()),
+            },
+        )
+        .expect("write");
+        let servers = read_servers(&patch, &config).expect("read");
+        let web = servers.iter().find(|s| s.name == "web").expect("web");
+        assert_eq!(web.url.as_deref(), Some("https://web.test/mcp"));
+        remove_server(&patch, &config, "github").expect("remove");
+        let back = read_servers(&patch, &config).expect("read");
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].name, "web");
+
+        // Profiles are resolved by directory mtime under `~/.dsh/profiles`.
+        let home = temp("dsh-home");
+        let profile = home.join(".dsh/profiles");
+        std::fs::create_dir_all(profile.join("work")).expect("dir");
+        assert_eq!(
+            dsh_profile_patch(&home).as_deref(),
+            Some(profile.join("work").join("cordis.patch.yml").as_path())
+        );
+        // A patch carrying `!!js` expressions is refused (they would be lost).
+        let js_patch = home.join(".dsh/profiles/work/cordis.patch.yml");
+        std::fs::write(
+            &js_patch,
+            "- id: js\n  name: 'x'\n  config: {value: '!!js 1'}\n",
+        )
+        .expect("seed");
+        assert!(
+            write_server(
+                &js_patch,
+                &config,
+                &McpServer {
+                    name: "nope".into(),
+                    command: Some("x".into()),
+                    args: Vec::new(),
+                    url: None,
+                },
+            )
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn kimi_code_and_opencode_servers_round_trip() {
         let dir = temp("more");
         // Kimi Code: `mcp.json` with an `mcpServers` map.
@@ -1261,6 +1878,65 @@ mod tests {
         let step = by_name("step_server");
         assert_eq!(step.source, "StepCode");
         assert_eq!(step.server.command.as_deref(), Some("step-mcp"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn external_mcp_scan_reads_newer_kernels() {
+        let home = temp("scan-new");
+        std::fs::create_dir_all(home.join(".grok")).expect("dir");
+        std::fs::write(
+            home.join(".grok/config.toml"),
+            "[mcp_servers.grok_server]\ncommand = \"grok-mcp\"\n",
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".gemini/config")).expect("dir");
+        std::fs::write(
+            home.join(".gemini/config/mcp_config.json"),
+            r#"{"mcpServers":{"ag_web":{"serverUrl":"https://ag.test/mcp"}}}"#,
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".omp/agent")).expect("dir");
+        std::fs::write(
+            home.join(".omp/agent/mcp.json"),
+            r#"{"mcpServers":{"omp_server":{"command":"omp-mcp"}}}"#,
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".openclaw")).expect("dir");
+        std::fs::write(
+            home.join(".openclaw/openclaw.json"),
+            "{\n  // OpenClaw accepts JSON5\n  mcp: { servers: { claw_server: { command: \"claw-mcp\" } } },\n}",
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".dsh/profiles/work")).expect("dir");
+        std::fs::write(
+            home.join(".dsh/profiles/work/cordis.patch.yml"),
+            "- id: mcp-server-dsh_server\n  name: '@deepseek-ai/dsh-mcp-manager/server'\n  config: {serverName: dsh_server, transport: stdio, command: dsh-mcp}\n",
+        )
+        .expect("seed");
+
+        let found = scan_external_mcp_from(&home);
+        let by_name = |name: &str| {
+            found
+                .iter()
+                .find(|s| s.server.name == name)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let grok = by_name("grok_server");
+        assert_eq!(grok.source, "Grok Build");
+        assert_eq!(grok.server.command.as_deref(), Some("grok-mcp"));
+        let ag = by_name("ag_web");
+        assert_eq!(ag.source, "Antigravity");
+        assert_eq!(ag.server.url.as_deref(), Some("https://ag.test/mcp"));
+        let omp = by_name("omp_server");
+        assert_eq!(omp.source, "Oh My Pi");
+        assert_eq!(omp.server.command.as_deref(), Some("omp-mcp"));
+        let claw = by_name("claw_server");
+        assert_eq!(claw.source, "OpenClaw");
+        assert_eq!(claw.server.command.as_deref(), Some("claw-mcp"));
+        let dsh_server = by_name("dsh_server");
+        assert_eq!(dsh_server.source, "DeepSeek Harness");
+        assert_eq!(dsh_server.server.command.as_deref(), Some("dsh-mcp"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
