@@ -125,6 +125,36 @@ pub struct UiTexts {
     pub harness_status: &'static str,
     pub harness_context: &'static str,
     pub msg_coming_soon: &'static str,
+    pub btn_ok: &'static str,
+    pub btn_save_changes: &'static str,
+    pub hint_compaction: &'static str,
+    pub hint_moved_to_settings: &'static str,
+    pub hint_profile_name: &'static str,
+    pub label_assistant_name: &'static str,
+    pub label_compaction: &'static str,
+    pub label_keep_tokens: &'static str,
+    pub label_language: &'static str,
+    pub label_max_retries: &'static str,
+    pub label_my_name: &'static str,
+    pub label_reserve_tokens: &'static str,
+    pub label_retry: &'static str,
+    pub label_theme: &'static str,
+    pub label_thinking_level: &'static str,
+    pub opt_all_tools: &'static str,
+    pub page_git: &'static str,
+    pub page_settings_agents: &'static str,
+    pub page_settings_prompts: &'static str,
+    pub page_settings_workspace: &'static str,
+    pub section_diff: &'static str,
+    pub section_project: &'static str,
+    pub settings_agents: &'static str,
+    pub settings_prefs: &'static str,
+    pub settings_workspace: &'static str,
+    pub shortcuts_custom_hint: &'static str,
+    pub theme_dark: &'static str,
+    pub theme_light: &'static str,
+    pub toggle_off: &'static str,
+    pub toggle_on: &'static str,
     pub shortcut_palette: &'static str,
     pub shortcut_open_settings: &'static str,
     pub shortcut_new_session: &'static str,
@@ -383,6 +413,9 @@ pub struct UiTexts {
     pub ph_mcp_search: &'static str,
     pub btn_mcp_add: &'static str,
     pub btn_mcp_reload: &'static str,
+    pub btn_reload: &'static str,
+    pub page_settings_ai: &'static str,
+    pub page_settings_general: &'static str,
     pub mcp_empty: &'static str,
     pub mcp_footer: &'static str,
     pub mcp_scan_hint: &'static str,
@@ -745,6 +778,36 @@ const ZH: UiTexts = UiTexts {
     harness_status: "状态",
     harness_context: "上下文",
     msg_coming_soon: "该功能即将上线，敬请期待",
+    btn_ok: "确定",
+    btn_save_changes: "保存更改",
+    hint_compaction: "上下文接近上限时自动总结较早的消息",
+    hint_moved_to_settings: "该功能已移入设置的对应分区；主界面入口保留在导航中。",
+    hint_profile_name: "名称保存在应用设置中",
+    label_assistant_name: "助手名称",
+    label_compaction: "自动压缩上下文",
+    label_keep_tokens: "保留最近令牌数",
+    label_language: "语言",
+    label_max_retries: "最大重试次数",
+    label_my_name: "我的名称",
+    label_reserve_tokens: "预留令牌数",
+    label_retry: "自动重试临时错误",
+    label_theme: "主题",
+    label_thinking_level: "默认思考级别",
+    opt_all_tools: "全部",
+    page_git: "Git",
+    page_settings_agents: "子智能体",
+    page_settings_prompts: "指令",
+    page_settings_workspace: "工作区",
+    section_diff: "Diff",
+    section_project: "项目",
+    settings_agents: "智能体",
+    settings_prefs: "偏好",
+    settings_workspace: "工作区",
+    shortcuts_custom_hint: "点击右侧键帽后按下新组合键；Esc 取消，退格清除。",
+    theme_dark: "深色",
+    theme_light: "浅色",
+    toggle_off: "关",
+    toggle_on: "开",
     shortcut_palette: "打开命令面板",
     shortcut_open_settings: "打开设置",
     shortcut_new_session: "新建会话",
@@ -1003,6 +1066,9 @@ const ZH: UiTexts = UiTexts {
     ph_mcp_search: "搜索...",
     btn_mcp_add: "添加 MCP 服务器",
     btn_mcp_reload: "重新加载",
+    btn_reload: "重新加载",
+    page_settings_ai: "AI",
+    page_settings_general: "通用",
     mcp_empty: "此作用范围内还没有 MCP 服务器。",
     mcp_footer: "更改对新会话生效。请新建会话以使用更新后的工具和指令。",
     mcp_scan_hint: "扫描常用工具的配置文件，逐项预览并导入。",
@@ -1361,6 +1427,36 @@ const EN: UiTexts = UiTexts {
     harness_status: "Status",
     harness_context: "Context",
     msg_coming_soon: "Coming soon",
+    btn_ok: "OK",
+    btn_save_changes: "Save changes",
+    hint_compaction: "Summarise older messages automatically when context nears the limit",
+    hint_moved_to_settings: "This lives in the matching Settings section; the main entry stays in the rail.",
+    hint_profile_name: "Names are stored in the app settings",
+    label_assistant_name: "Assistant name",
+    label_compaction: "Auto-compact context",
+    label_keep_tokens: "Keep recent tokens",
+    label_language: "Language",
+    label_max_retries: "Max retries",
+    label_my_name: "My name",
+    label_reserve_tokens: "Reserve tokens",
+    label_retry: "Auto-retry transient errors",
+    label_theme: "Theme",
+    label_thinking_level: "Default thinking level",
+    opt_all_tools: "All",
+    page_git: "Git",
+    page_settings_agents: "Subagents",
+    page_settings_prompts: "Instructions",
+    page_settings_workspace: "Workspace",
+    section_diff: "Diff",
+    section_project: "Project",
+    settings_agents: "Agents",
+    settings_prefs: "Preferences",
+    settings_workspace: "Workspace",
+    shortcuts_custom_hint: "Click a key cap, then press the new combo; Esc cancels, Backspace clears.",
+    theme_dark: "Dark",
+    theme_light: "Light",
+    toggle_off: "Off",
+    toggle_on: "On",
     shortcut_palette: "Open command palette",
     shortcut_open_settings: "Open settings",
     shortcut_new_session: "New session",
@@ -1619,6 +1715,9 @@ const EN: UiTexts = UiTexts {
     ph_mcp_search: "Search...",
     btn_mcp_add: "Add MCP server",
     btn_mcp_reload: "Reload",
+    btn_reload: "Reload",
+    page_settings_ai: "AI",
+    page_settings_general: "General",
     mcp_empty: "No MCP servers in this scope yet.",
     mcp_footer: "Changes apply to new sessions. Start a new session to pick them up.",
     mcp_scan_hint: "Scans config files of common tools; preview and import each entry.",
@@ -2072,6 +2171,10 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_mcp_search(t.ph_mcp_search.into());
     global.set_btn_mcp_add(t.btn_mcp_add.into());
     global.set_btn_mcp_reload(t.btn_mcp_reload.into());
+    global.set_btn_reload(t.btn_reload.into());
+    global.set_page_settings_ai(t.page_settings_ai.into());
+    global.set_page_settings_general(t.page_settings_general.into());
+    global.set_voice_enable(t.voice_enable.into());
     global.set_mcp_empty(t.mcp_empty.into());
     global.set_mcp_footer(t.mcp_footer.into());
     global.set_mcp_scan_hint(t.mcp_scan_hint.into());
@@ -2099,6 +2202,70 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_agent_description(t.ph_agent_description.into());
     global.set_agents_hint(t.agents_hint.into());
     apply_git_settings_texts(app, t);
+    apply_missing_texts(app, t);
+}
+
+/// Remaining static chrome strings (kept out of `apply_texts_rest` to stay
+/// under the line limit).
+fn apply_missing_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_btn_reset_defaults(t.btn_reset_defaults.into());
+    global.set_btn_test(t.btn_test.into());
+    global.set_instructions_global_tab(t.instructions_global_tab.into());
+    global.set_instructions_hint(t.instructions_hint.into());
+    global.set_instructions_new_session_hint(t.instructions_new_session_hint.into());
+    global.set_instructions_project_tab(t.instructions_project_tab.into());
+    global.set_market_loading(t.market_loading.into());
+    global.set_market_search_ph(t.market_search_ph.into());
+    global.set_market_sub(t.market_sub.into());
+    global.set_market_tab_installed(t.market_tab_installed.into());
+    global.set_market_tab_themes(t.market_tab_themes.into());
+    global.set_msg_coming_soon(t.msg_coming_soon.into());
+    global.set_pet_banner(t.pet_banner.into());
+    global.set_pet_import_folder(t.pet_import_folder.into());
+    global.set_pet_import_zip(t.pet_import_zip.into());
+    global.set_pet_packs(t.pet_packs.into());
+    global.set_pet_sub(t.pet_sub.into());
+    global.set_prompts_sub(t.prompts_sub.into());
+    global.set_shortcut_close_tab(t.shortcut_close_tab.into());
+    global.set_shortcut_new_session(t.shortcut_new_session.into());
+    global.set_shortcut_open_settings(t.shortcut_open_settings.into());
+    global.set_shortcut_palette(t.shortcut_palette.into());
+    global.set_shortcuts_recording_badge(t.shortcuts_recording_badge.into());
+    global.set_shortcuts_recording_hint(t.shortcuts_recording_hint.into());
+    global.set_voice_account_ph(t.voice_account_ph.into());
+    global.set_voice_key_ph(t.voice_key_ph.into());
+    global.set_voice_sub(t.voice_sub.into());
+    global.set_btn_ok(t.btn_ok.into());
+    global.set_btn_save_changes(t.btn_save_changes.into());
+    global.set_hint_compaction(t.hint_compaction.into());
+    global.set_hint_moved_to_settings(t.hint_moved_to_settings.into());
+    global.set_hint_profile_name(t.hint_profile_name.into());
+    global.set_label_assistant_name(t.label_assistant_name.into());
+    global.set_label_compaction(t.label_compaction.into());
+    global.set_label_keep_tokens(t.label_keep_tokens.into());
+    global.set_label_language(t.label_language.into());
+    global.set_label_max_retries(t.label_max_retries.into());
+    global.set_label_my_name(t.label_my_name.into());
+    global.set_label_reserve_tokens(t.label_reserve_tokens.into());
+    global.set_label_retry(t.label_retry.into());
+    global.set_label_theme(t.label_theme.into());
+    global.set_label_thinking_level(t.label_thinking_level.into());
+    global.set_opt_all_tools(t.opt_all_tools.into());
+    global.set_page_git(t.page_git.into());
+    global.set_page_settings_agents(t.page_settings_agents.into());
+    global.set_page_settings_prompts(t.page_settings_prompts.into());
+    global.set_page_settings_workspace(t.page_settings_workspace.into());
+    global.set_section_diff(t.section_diff.into());
+    global.set_section_project(t.section_project.into());
+    global.set_settings_agents(t.settings_agents.into());
+    global.set_settings_prefs(t.settings_prefs.into());
+    global.set_settings_workspace(t.settings_workspace.into());
+    global.set_shortcuts_custom_hint(t.shortcuts_custom_hint.into());
+    global.set_theme_dark(t.theme_dark.into());
+    global.set_theme_light(t.theme_light.into());
+    global.set_toggle_off(t.toggle_off.into());
+    global.set_toggle_on(t.toggle_on.into());
 }
 
 /// Applies the settings-overview strings.
