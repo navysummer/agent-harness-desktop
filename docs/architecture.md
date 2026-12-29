@@ -214,15 +214,19 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）、
   MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）；
   其余无本机样本的内核（Grok Build、Hermes、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
-- 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）与 Codex
-  （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）——`activate_provider` /
-  `read_providers` / `activate_native_provider` 都走这两个文件；其余内核继续用环境变量注入；
+- 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）、Codex
+  （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）与 Gemini CLI
+  （`~/.gemini/.env` 的 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`，dotenv
+  格式——该 CLI 通过 dotenv 加载凭据而非 JSON/TOML）——`activate_provider` /
+  `read_providers` / `activate_native_provider` 都走 `provider_path(flavor, home)`，把供应商文件
+  从 `primary_config()` 解耦；其余内核继续用环境变量注入；
 - 原生设置（`native_settings` / `write_native_setting`）、模型目录与编辑（读/写内核自己的 `model`）、
   MCP 扫描（Claude Desktop / Cursor / Windsurf / VS Code + 各家 CLI）与会话历史
   （Claude Code / Codex 的 JSONL）对所有内核开放；
 - `capabilities_for` 同步（`supports_mcp` / `supports_agents` / `supports_model_catalog` /
   `supports_native_config`），其余能力仍为 Pi 专属：
   模型目录与模型编辑需要内核自己的注册表，原生设置写入需要各家的 `settings.json` 键位。
+  `supports_native_config` 现为 Pi / Claude Code / Codex / Gemini CLI。
 - 未接的内核继续走 trait 默认值，界面按能力表隐藏对应分区，不会静默写错文件。
 
 ### ADR-0017 编排运行历史：JSONL 日志，与内核运行日志同构

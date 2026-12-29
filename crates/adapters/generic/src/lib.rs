@@ -418,20 +418,25 @@ impl KernelAdapter for GenericCliAdapter {
         let Some(flavor) = config::provider_flavor(self.spec.id) else {
             return Ok(());
         };
-        let Some(path) = self.primary_config() else {
+        let Some(home) = ah_infra::home_dir() else {
             return Ok(());
         };
-        config::write_provider(flavor, &path, profile, api_key)
+        config::write_provider(
+            flavor,
+            &config::provider_path(flavor, &home),
+            profile,
+            api_key,
+        )
     }
 
     fn read_providers(&self) -> Result<Vec<ProviderProfile>> {
         let Some(flavor) = config::provider_flavor(self.spec.id) else {
             return Ok(Vec::new());
         };
-        let Some(path) = self.primary_config() else {
+        let Some(home) = ah_infra::home_dir() else {
             return Ok(Vec::new());
         };
-        config::read_providers(flavor, &path)
+        config::read_providers(flavor, &config::provider_path(flavor, &home))
     }
 
     fn activate_native_provider(&self, provider_key: &str, model: &str) -> Result<()> {
@@ -441,13 +446,18 @@ impl KernelAdapter for GenericCliAdapter {
                 self.spec.display
             )));
         };
-        let Some(path) = self.primary_config() else {
+        let Some(home) = ah_infra::home_dir() else {
             return Err(ah_domain::Error::Storage(format!(
                 "{} 没有已知的配置文件",
                 self.spec.display
             )));
         };
-        config::activate_native_provider(flavor, &path, provider_key, model)
+        config::activate_native_provider(
+            flavor,
+            &config::provider_path(flavor, &home),
+            provider_key,
+            model,
+        )
     }
 
     fn list_sessions(&self, cwd: &Path) -> Result<Vec<SessionSummary>> {

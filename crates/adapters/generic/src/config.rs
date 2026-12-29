@@ -5,6 +5,7 @@
 //! `agents_dir`); the others keep the trait defaults, which report the
 //! feature as unsupported instead of pretending to write a config.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ah_domain::{AgentDef, Error, McpServer, Result, ScannedMcp, parse_agent_markdown};
@@ -334,6 +335,9 @@ pub enum ProviderFlavor {
     ClaudeCode,
     /// Codex: `config.toml` → `model_provider` + `[model_providers.<id>]`.
     Codex,
+    /// Gemini CLI: `~/.gemini/.env` → `GEMINI_API_KEY` /
+    /// `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`.
+    Gemini,
 }
 
 /// Provider layout of `id`, when the app knows how to write it.
@@ -342,7 +346,20 @@ pub fn provider_flavor(id: &str) -> Option<ProviderFlavor> {
     match id {
         "claude-code" => Some(ProviderFlavor::ClaudeCode),
         "codex" => Some(ProviderFlavor::Codex),
+        "gemini-cli" => Some(ProviderFlavor::Gemini),
         _ => None,
+    }
+}
+
+/// The file `flavor` reads/writes its provider settings from (per kernel the
+/// layout is fixed; `ClaudeCode`/`Codex` are their primary config, Gemini's
+/// credentials live in a dotenv file).
+#[must_use]
+pub fn provider_path(flavor: ProviderFlavor, home: &Path) -> PathBuf {
+    match flavor {
+        ProviderFlavor::ClaudeCode => home.join(".claude").join("settings.json"),
+        ProviderFlavor::Codex => home.join(".codex").join("config.toml"),
+        ProviderFlavor::Gemini => home.join(".gemini").join(".env"),
     }
 }
 
@@ -399,6 +416,18 @@ pub fn write_provider(
                 &serde_json::Value::Object(entry),
             )
         }
+        ProviderFlavor::Gemini => {
+            if !profile.base_url.trim().is_empty() {
+                write_dotenv_line(path, "GOOGLE_GEMINI_BASE_URL", profile.base_url.trim())?;
+            }
+            if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+                write_dotenv_line(path, "GEMINI_API_KEY", key.trim())?;
+            }
+            if !profile.model.trim().is_empty() {
+                write_dotenv_line(path, "GEMINI_MODEL", profile.model.trim())?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -408,6 +437,9 @@ pub fn read_providers(
     flavor: ProviderFlavor,
     path: &Path,
 ) -> Result<Vec<ah_domain::ProviderProfile>> {
+    if flavor == ProviderFlavor::Gemini {
+        return read_gemini_providers(path);
+    }
     let settings = read_settings(path)?;
     match flavor {
         ProviderFlavor::ClaudeCode => {
@@ -484,7 +516,34 @@ pub fn read_providers(
                 })
                 .collect())
         }
+        ProviderFlavor::Gemini => unreachable!("handled above"),
     }
+}
+
+/// Reads the Gemini CLI `.env` file into a single native provider profile when
+/// any of its keys are present.
+fn read_gemini_providers(path: &Path) -> Result<Vec<ah_domain::ProviderProfile>> {
+    let values = read_dotenv(path)?;
+    let base_url = values
+        .get("GOOGLE_GEMINI_BASE_URL")
+        .cloned()
+        .unwrap_or_default();
+    let has_key = values.get("GEMINI_API_KEY").is_some_and(|v| !v.is_empty());
+    if base_url.is_empty() && !has_key {
+        return Ok(Vec::new());
+    }
+    let model = values.get("GEMINI_MODEL").cloned().unwrap_or_default();
+    Ok(vec![ah_domain::ProviderProfile {
+        id: "native:gemini-env".into(),
+        name: "Gemini CLI 环境变量".into(),
+        base_url,
+        api_key_ref: String::new(),
+        api_key_expr: "$GEMINI_API_KEY".into(),
+        model,
+        notes: "读取自 ~/.gemini/.env".into(),
+        active: true,
+        updated_at: None,
+    }])
 }
 
 /// Switches the kernel's default to one of its existing native providers.
@@ -509,6 +568,12 @@ pub fn activate_native_provider(
             write_setting(path, "model_provider", &serde_json::json!(provider_key))?;
             if !model.trim().is_empty() {
                 write_setting(path, "model", &serde_json::json!(model.trim()))?;
+            }
+            Ok(())
+        }
+        ProviderFlavor::Gemini => {
+            if !model.trim().is_empty() {
+                write_dotenv_line(path, "GEMINI_MODEL", model.trim())?;
             }
             Ok(())
         }
@@ -702,6 +767,93 @@ pub fn remove_setting(path: &Path, key: &str) -> Result<()> {
 /// Whether a config file is TOML (by extension).
 fn is_toml(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "toml")
+}
+
+/// The characters that may appear unquoted in a dotenv value.
+const DOTENV_SAFE: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:@-";
+
+/// One `KEY=value` (or `export KEY=value`) line, values unquoted.
+fn dotenv_line(line: &str) -> Option<(String, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return None;
+    }
+    let rest = match t.strip_prefix("export ") {
+        Some(stripped) => stripped.trim_start(),
+        None => t,
+    };
+    let eq = rest.find('=')?;
+    let key = rest[..eq].trim().to_string();
+    if key.is_empty() {
+        return None;
+    }
+    let mut value = rest[eq + 1..].trim().to_string();
+    if value.len() >= 2
+        && ((value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\'')))
+    {
+        let inner = &value[1..value.len() - 1];
+        value = if value.starts_with('"') {
+            inner.replace("\\\"", "\"").replace("\\\\", "\\")
+        } else {
+            inner.to_string()
+        };
+    }
+    Some((key, value))
+}
+
+/// Quotes a dotenv value only when it holds characters that need it.
+fn dotenv_quote(value: &str) -> String {
+    let needs = !value.is_empty()
+        && value
+            .bytes()
+            .any(|b| !DOTENV_SAFE.contains(b as char) || b < 32 || b == 127);
+    if needs {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+/// Reads a dotenv file into a `key` → `value` map (a missing file reads empty).
+pub fn read_dotenv(path: &Path) -> Result<BTreeMap<String, String>> {
+    let Some(bytes) = ah_infra::read_optional(path).map_err(|e| read_io(&e))? else {
+        return Ok(BTreeMap::new());
+    };
+    let text = String::from_utf8(bytes)
+        .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
+    let mut map = BTreeMap::new();
+    for line in text.lines() {
+        if let Some((key, value)) = dotenv_line(line) {
+            map.insert(key, value);
+        }
+    }
+    Ok(map)
+}
+
+/// Adds or replaces one `KEY=value` line in a dotenv file, preserving every
+/// other line (atomic + backup).
+pub fn write_dotenv_line(path: &Path, key: &str, value: &str) -> Result<()> {
+    if key.trim().is_empty() {
+        return Err(Error::InvalidProfile("dotenv key is required".into()));
+    }
+    let existing = ah_infra::read_optional(path).map_err(|e| read_io(&e))?;
+    let lines: Vec<String> = match existing {
+        Some(bytes) => String::from_utf8(bytes)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut out: Vec<String> = lines
+        .into_iter()
+        .filter(|line| dotenv_line(line).is_none_or(|(line_key, _)| line_key != key))
+        .collect();
+    out.push(format!("{key}={}", dotenv_quote(value)));
+    let text = format!("{}\n", out.join("\n"));
+    ah_infra::atomic_write_with_backup(path, text.as_bytes()).map_err(|e| read_io(&e))
 }
 
 /// Subagent definitions of one agent directory (`*.md` with frontmatter).
@@ -1012,6 +1164,80 @@ mod tests {
         activate_native_provider(flavor, &path, "relay", "gpt-5").expect("activate");
         let providers = read_providers(flavor, &path).expect("read providers");
         assert_eq!(providers[0].model, "gpt-5");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gemini_cli_provider_writes_dotenv_and_reads_it_back() {
+        let dir = temp("provider-gemini");
+        let path = dir.join(".env");
+        std::fs::write(&path, "# existing\nOTHER_FLAG=1\n").expect("seed");
+        let flavor = provider_flavor("gemini-cli").expect("flavor");
+        write_provider(
+            flavor,
+            &path,
+            &ah_domain::ProviderProfile {
+                id: "relay".into(),
+                name: "Relay".into(),
+                base_url: "https://relay.test/v1".into(),
+                api_key_ref: String::new(),
+                api_key_expr: String::new(),
+                model: "gemini-2.5-pro".into(),
+                notes: String::new(),
+                active: true,
+                updated_at: None,
+            },
+            Some("gm-key"),
+        )
+        .expect("write");
+        let raw = std::fs::read_to_string(&path).expect("read");
+        assert!(raw.contains("OTHER_FLAG=1"), "other lines survive: {raw}");
+        let values = read_dotenv(&path).expect("dotenv");
+        assert_eq!(values.get("GEMINI_API_KEY"), Some(&"gm-key".to_owned()));
+        assert_eq!(
+            values.get("GOOGLE_GEMINI_BASE_URL"),
+            Some(&"https://relay.test/v1".to_owned())
+        );
+        assert_eq!(
+            values.get("GEMINI_MODEL"),
+            Some(&"gemini-2.5-pro".to_owned())
+        );
+
+        let providers = read_providers(flavor, &path).expect("read providers");
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].id, "native:gemini-env");
+        assert_eq!(providers[0].base_url, "https://relay.test/v1");
+        assert_eq!(providers[0].model, "gemini-2.5-pro");
+        assert!(providers[0].active);
+
+        // Re-writing replaces the existing key rather than duplicating it.
+        activate_native_provider(flavor, &path, "gemini", "gemini-2.5-flash").expect("activate");
+        let providers = read_providers(flavor, &path).expect("read providers");
+        assert_eq!(providers[0].model, "gemini-2.5-flash");
+        assert_eq!(
+            read_dotenv(&path).expect("dotenv").get("GEMINI_API_KEY"),
+            Some(&"gm-key".to_owned()),
+            "the key line is preserved"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dotenv_quotes_only_when_needed_and_round_trips() {
+        let dir = temp("dotenv");
+        let path = dir.join(".env");
+        write_dotenv_line(&path, "PLAIN", "abc_123./:@-").expect("plain");
+        write_dotenv_line(&path, "WITH SPACE", "a b c").expect("space");
+        write_dotenv_line(&path, "WITH QUOTE", "say \"hi\"").expect("quote");
+        let raw = std::fs::read_to_string(&path).expect("read");
+        assert!(raw.contains("PLAIN=abc_123./:@-"), "unquoted: {raw}");
+        let values = read_dotenv(&path).expect("dotenv");
+        assert_eq!(values.get("PLAIN"), Some(&"abc_123./:@-".to_owned()));
+        assert_eq!(values.get("WITH SPACE"), Some(&"a b c".to_owned()));
+        assert_eq!(values.get("WITH QUOTE"), Some(&"say \"hi\"".to_owned()));
+        // A missing file reads as empty and a write creates it.
+        let missing = dir.join("nope.env");
+        assert!(read_dotenv(&missing).expect("missing").is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

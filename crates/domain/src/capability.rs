@@ -163,7 +163,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
     let supports_model_catalog = true;
     // Provider switching writes the kernel's own config for the kernels whose
     // provider file the app knows (the others receive credentials via env).
-    let supports_native_config = is_pi || matches!(id, "claude-code" | "codex");
+    let supports_native_config = is_pi || matches!(id, "claude-code" | "codex" | "gemini-cli");
     KernelCapabilities {
         id: id.to_owned(),
         display: display.to_owned(),
@@ -215,20 +215,31 @@ mod tests {
             "provider writes ~/.claude/settings.json"
         );
 
-        // Codex / Gemini CLI / Kimi Code / OpenCode / MiniMax Code: MCP only.
-        for id in [
-            "codex",
-            "gemini-cli",
-            "kimi-code",
-            "opencode",
-            "minimax-code",
-        ] {
+        // Codex / Gemini CLI: MCP plus a native provider file the app writes.
+        for id in ["codex", "gemini-cli"] {
+            let caps = capabilities_for(id);
+            assert!(
+                caps.supports_mcp,
+                "{id} keeps its MCP servers in a known file"
+            );
+            assert!(
+                caps.supports_native_config,
+                "{id} keeps a native provider file the app writes"
+            );
+            assert!(!caps.supports_agents, "{id} has no agent definitions");
+        }
+        // Kimi Code / OpenCode / MiniMax Code: MCP only, credentials via env.
+        for id in ["kimi-code", "opencode", "minimax-code"] {
             let caps = capabilities_for(id);
             assert!(
                 caps.supports_mcp,
                 "{id} keeps its MCP servers in a known file"
             );
             assert!(!caps.supports_agents, "{id} has no agent definitions");
+            assert!(
+                !caps.supports_native_config,
+                "{id} receives credentials via env, not a native file"
+            );
         }
         // Other generic kernels keep the bare core.
         let zcode = capabilities_for("zcode");
