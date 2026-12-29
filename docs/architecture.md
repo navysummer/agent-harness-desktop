@@ -212,8 +212,9 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   Codex（`~/.codex/config.toml` `mcp_servers`）、Gemini CLI（`~/.gemini/settings.json` `mcpServers`）、
   Kimi Code（`~/.kimi-code/mcp.json` `mcpServers`，项目 `.kimi-code/mcp.json`）、
   OpenCode（`~/.config/opencode/opencode.json` `mcp`，JSONC 解析，写回为纯 JSON）、
-  MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）；
-  其余无本机样本的内核（Grok Build、Hermes、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
+  MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）、
+  **Hermes**（`~/.hermes/config.yaml` `mcp_servers`，stdio 条目 `{command, args, env}` / HTTP 条目 `{url, headers}`，YAML 解析与写回）；
+  其余无本机样本的内核（Grok Build、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）、Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）与 Gemini CLI
   （`~/.gemini/.env` 的 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`，dotenv

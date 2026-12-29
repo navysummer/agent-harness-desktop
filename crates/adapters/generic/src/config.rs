@@ -20,6 +20,10 @@ pub enum McpFlavor {
     /// `OpenCode`: `opencode.json` → `mcp` map, entries
     /// `{ "type": "local", "command": [...] }` / `{ "type": "remote", "url": ... }`.
     Opencode,
+    /// Hermes: `config.yaml` → `mcp_servers` map, entries
+    /// `{ "command": ..., "args": [...], "env": {...} }` (stdio) or
+    /// `{ "url": ..., "headers": {...} }` (HTTP).
+    Yaml,
 }
 
 /// Where a kernel keeps its MCP servers.
@@ -71,6 +75,11 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             file: "~/.config/opencode/opencode.json",
             key: "mcp",
             flavor: McpFlavor::Opencode,
+        }),
+        "hermes" => Some(McpConfig {
+            file: "~/.hermes/config.yaml",
+            key: "mcp_servers",
+            flavor: McpFlavor::Yaml,
         }),
         "stepcode" => Some(McpConfig {
             file: "~/.stepcode/config.toml",
@@ -126,6 +135,11 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
             serde_json::to_value(table)
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?
         }
+        McpFlavor::Yaml => {
+            let value: serde_yaml::Value = serde_yaml::from_str(&text)
+                .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+            serde_yaml_to_json(value)?
+        }
     };
     let Some(map) = root.get(config.key).and_then(serde_json::Value::as_object) else {
         return Ok(Vec::new());
@@ -155,7 +169,7 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                         .map(str::to_owned),
                 }
             }
-            McpFlavor::Json | McpFlavor::Toml => McpServer {
+            McpFlavor::Json | McpFlavor::Toml | McpFlavor::Yaml => McpServer {
                 name: name.clone(),
                 command: entry
                     .get("command")
@@ -197,7 +211,7 @@ pub fn write_server(path: &Path, config: &McpConfig, server: &McpServer) -> Resu
                 serde_json::json!({ "type": "local", "command": command })
             }
         }
-        McpFlavor::Json | McpFlavor::Toml => {
+        McpFlavor::Json | McpFlavor::Toml | McpFlavor::Yaml => {
             let mut entry = serde_json::Map::new();
             if let Some(command) = &server.command {
                 entry.insert("command".into(), serde_json::json!(command));
@@ -262,6 +276,79 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
             serde_json::to_value(table)
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))
         }
+        McpFlavor::Yaml => {
+            let value: serde_yaml::Value = serde_yaml::from_str(&text)
+                .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?;
+            serde_yaml_to_json(value)
+        }
+    }
+}
+
+/// Converts a `serde_yaml::Value` into a `serde_json::Value` (the generic
+/// MCP code only ever deals in JSON).
+fn serde_yaml_to_json(value: serde_yaml::Value) -> Result<serde_json::Value> {
+    Ok(match value {
+        serde_yaml::Value::Null => serde_json::Value::Null,
+        serde_yaml::Value::Bool(b) => serde_json::Value::Bool(b),
+        serde_yaml::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                serde_json::Value::Number(i.into())
+            } else if let Some(u) = n.as_u64() {
+                serde_json::Value::Number(u.into())
+            } else if let Some(f) = n.as_f64() {
+                serde_json::Number::from_f64(f)
+                    .map(serde_json::Value::Number)
+                    .ok_or_else(|| Error::Storage("non-finite YAML number".into()))?
+            } else {
+                return Err(Error::Storage("unrepresentable YAML number".into()));
+            }
+        }
+        serde_yaml::Value::String(s) => serde_json::Value::String(s),
+        serde_yaml::Value::Sequence(seq) => serde_json::Value::Array(
+            seq.into_iter()
+                .map(serde_yaml_to_json)
+                .collect::<Result<Vec<_>>>()?,
+        ),
+        serde_yaml::Value::Mapping(map) => serde_json::Value::Object(
+            map.into_iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        serde_yaml::Value::String(s) => s,
+                        other => serde_yaml_to_json(other)?.to_string(),
+                    };
+                    Ok((key, serde_yaml_to_json(v)?))
+                })
+                .collect::<Result<serde_json::Map<String, serde_json::Value>>>()?,
+        ),
+        serde_yaml::Value::Tagged(tagged) => serde_yaml_to_json(tagged.value)?,
+    })
+}
+
+/// Converts a `serde_json::Value` into a `serde_yaml::Value` for YAML output.
+fn json_to_serde_yaml(value: &serde_json::Value) -> serde_yaml::Value {
+    match value {
+        serde_json::Value::Null => serde_yaml::Value::Null,
+        serde_json::Value::Bool(b) => serde_yaml::Value::Bool(*b),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                serde_yaml::Value::Number(i.into())
+            } else if let Some(u) = n.as_u64() {
+                serde_yaml::Value::Number(u.into())
+            } else if let Some(f) = n.as_f64() {
+                serde_yaml::Value::Number(f.into())
+            } else {
+                serde_yaml::Value::Number(0_u64.into())
+            }
+        }
+        serde_json::Value::String(s) => serde_yaml::Value::String(s.clone()),
+        serde_json::Value::Array(a) => {
+            serde_yaml::Value::Sequence(a.iter().map(json_to_serde_yaml).collect())
+        }
+        serde_json::Value::Object(o) => serde_yaml::Value::Mapping(
+            o.iter()
+                .map(|(k, v)| (serde_yaml::Value::String(k.clone()), json_to_serde_yaml(v)))
+                .collect(),
+        ),
     }
 }
 
@@ -322,6 +409,11 @@ fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Resu
             let table: toml::Table = serde_json::from_value(root.clone())
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?;
             toml::to_string_pretty(&table)
+                .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
+        }
+        McpFlavor::Yaml => {
+            let value = json_to_serde_yaml(root);
+            serde_yaml::to_string(&value)
                 .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
         }
     };
@@ -981,6 +1073,52 @@ mod tests {
         assert!(raw.contains("gpt-5"), "{raw}");
         remove_server(&path, &config, "web").expect("remove");
         assert_eq!(read_servers(&path, &config).expect("read").len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hermes_mcp_servers_round_trip_in_yaml() {
+        let dir = temp("hermes-yaml");
+        let path = dir.join("config.yaml");
+        std::fs::write(&path, "database:\n  journal_mode: wal\n").expect("seed");
+        let config = mcp_config("hermes").expect("config");
+        write_server(
+            &path,
+            &config,
+            &McpServer {
+                name: "time".into(),
+                command: Some("uvx".into()),
+                args: vec!["mcp-server-time".into()],
+                url: None,
+            },
+        )
+        .expect("write");
+        write_server(
+            &path,
+            &config,
+            &McpServer {
+                name: "notion".into(),
+                command: None,
+                args: Vec::new(),
+                url: Some("https://mcp.notion.com/mcp".into()),
+            },
+        )
+        .expect("write");
+        let servers = read_servers(&path, &config).expect("read");
+        assert_eq!(servers.len(), 2);
+        let time = servers.iter().find(|s| s.name == "time").expect("time");
+        assert_eq!(time.command.as_deref(), Some("uvx"));
+        assert_eq!(time.args, vec!["mcp-server-time"]);
+        let notion = servers.iter().find(|s| s.name == "notion").expect("notion");
+        assert_eq!(notion.url.as_deref(), Some("https://mcp.notion.com/mcp"));
+        // Unrelated YAML keys survive.
+        let raw = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            raw.contains("journal_mode: wal"),
+            "other keys survive: {raw}"
+        );
+        remove_server(&path, &config, "time").expect("remove");
+        assert_eq!(read_servers(&path, &config).expect("read").len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

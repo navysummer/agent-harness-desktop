@@ -156,6 +156,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
                 | "opencode"
                 | "stepcode"
                 | "minimax-code"
+                | "hermes"
         );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read
@@ -241,6 +242,13 @@ mod tests {
                 "{id} receives credentials via env, not a native file"
             );
         }
+        // Hermes keeps its MCP servers in YAML (`config.yaml` `mcp_servers`).
+        let hermes = capabilities_for("hermes");
+        assert!(
+            hermes.supports_mcp,
+            "hermes keeps its MCP servers in config.yaml"
+        );
+        assert!(!hermes.supports_agents, "hermes has no agent definitions");
         // Other generic kernels keep the bare core.
         let zcode = capabilities_for("zcode");
         assert!(!zcode.supports_mcp);
