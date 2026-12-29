@@ -68,6 +68,19 @@ pub fn highlight(extension: &str, text: &str) -> Vec<Vec<(&'static str, String)>
         {
             line_tokens.push((classify(&stack), slice.to_owned()));
         }
+        // The trailing newline is not content: rendering it as its own token
+        // makes the preview row explode horizontally (a Text holding "\n"
+        // reserves a whole extra column), so drop it.
+        if let Some(last) = line_tokens.last_mut()
+            && last.1.ends_with('\n')
+        {
+            while last.1.ends_with('\n') {
+                last.1.pop();
+            }
+            if last.1.is_empty() {
+                line_tokens.pop();
+            }
+        }
         out.push(line_tokens);
     }
     if text.split_inclusive('\n').count() > MAX_PREVIEW_LINES {

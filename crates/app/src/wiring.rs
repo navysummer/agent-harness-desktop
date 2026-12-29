@@ -28,6 +28,11 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     if let Some(section) = std::env::var_os("AH_START_SETTINGS_SECTION") {
         app.set_settings_section(section.to_string_lossy().into_owned().into());
     }
+    // And for opening a file in the editor (AH_START_FILE=/path/to/file).
+    if let Some(file) = std::env::var_os("AH_START_FILE") {
+        app.set_current_page("files".into());
+        open_text_file(app, state, &file.to_string_lossy());
+    }
     sync_settings_combos(app, state);
     {
         let t = state.text();
@@ -2195,9 +2200,13 @@ fn file_row(entry: &ah_domain::FileEntry) -> FileRow {
 fn wire_files(app: &AppWindow, state: Arc<AppState>) {
     app.set_current_dir(state.project_dir().display().to_string().into());
     app.set_files_status("".into());
+    // Initial listing so the browser is never empty on first paint.
+    refresh_files_view(app, &state, state.project_dir().display().to_string());
     wire_open_entry(app, &state);
+    wire_refresh_files(app, &state);
     wire_go_up(app, &state);
     wire_preview_toggle(app);
+    wire_editor_find(app);
     wire_save_file(app, Arc::clone(&state));
     start_open_file_watcher(app, state);
 }
@@ -2257,28 +2266,92 @@ fn open_text_file(app: &AppWindow, state: &Arc<AppState>, path: &str) {
             if let Ok((lines, text)) = read {
                 state.note_open_file(std::path::Path::new(&path));
                 app.set_editor_path(path.into());
+                let rows = code_line_rows(&text, &lines);
                 app.set_editor_text(text.into());
                 app.set_editor_dirty(false);
-                let rows: Vec<crate::CodeLine> = lines
-                    .into_iter()
-                    .map(|tokens| crate::CodeLine {
-                        tokens: ModelRc::from(Rc::new(VecModel::from(
-                            tokens
-                                .into_iter()
-                                .map(|(kind, text)| crate::CodeToken {
-                                    kind: kind.into(),
-                                    text: text.into(),
-                                })
-                                .collect::<Vec<_>>(),
-                        ))),
-                    })
-                    .collect();
+                // Open in the read-only preview so the file is syntax
+                // highlighted (and numbered) straight away; editing is one
+                // click away via the 编辑 button.
+                app.set_editor_preview(true);
                 app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
                 app.set_files_status("".into());
             } else {
                 app.set_files_status(state.text().msg_file_unreadable.into());
             }
         });
+    });
+}
+
+/// Builds the preview rows for the file editor: one row per line, carrying
+/// its 1-based line number, the plain text (for search) and the highlight
+/// tokens.
+fn code_line_rows(text: &str, lines: &[Vec<(&'static str, String)>]) -> Vec<crate::CodeLine> {
+    let plain: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, tokens)| crate::CodeLine {
+            no: i32::try_from(i).map_or(i32::MAX, |n| n + 1),
+            text: plain.get(i).copied().unwrap_or_default().into(),
+            tokens: ModelRc::from(Rc::new(VecModel::from(
+                tokens
+                    .iter()
+                    .map(|(kind, text)| crate::CodeToken {
+                        kind: (*kind).into(),
+                        text: text.clone().into(),
+                    })
+                    .collect::<Vec<_>>(),
+            ))),
+        })
+        .collect()
+}
+
+/// Lists `dir` into the file browser on a background thread.
+fn refresh_files_view(app: &AppWindow, state: &Arc<AppState>, dir: String) {
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let listed = state.files().list_dir(&dir).map(|entries| {
+            (
+                entries.iter().map(file_row).collect::<Vec<_>>(),
+                dir.clone(),
+            )
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            match listed {
+                Ok((rows, dir)) => {
+                    app.set_file_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    app.set_current_dir(dir.into());
+                    app.set_files_status("".into());
+                }
+                Err(e) => app.set_files_status(
+                    state
+                        .text()
+                        .msg_dir_unreadable
+                        .replace("{e}", &e.to_string())
+                        .into(),
+                ),
+            }
+        });
+    });
+}
+
+/// Re-lists the currently browsed directory.
+fn wire_refresh_files(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_refresh_files({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let dir = app.get_current_dir().to_string();
+            let dir = if dir.is_empty() {
+                state.project_dir().display().to_string()
+            } else {
+                dir
+            };
+            refresh_files_view(&app, &state, dir);
+        }
     });
 }
 
@@ -2315,6 +2388,50 @@ fn wire_go_up(app: &AppWindow, state: &Arc<AppState>) {
             }
         }
     });
+}
+
+/// Re-filters the preview rows against the find box. An empty needle restores
+/// the whole file; otherwise only matching lines are shown (with their
+/// original line numbers) and the hit count is displayed.
+fn wire_editor_find(app: &AppWindow) {
+    app.on_editor_find_changed({
+        let weak = app.as_weak();
+        move |needle| {
+            let Some(app) = weak.upgrade() else { return };
+            let text = app.get_editor_text().to_string();
+            let path = app.get_editor_path().to_string();
+            let extension = std::path::Path::new(&path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let lines = crate::highlight::highlight(&extension, &text);
+            let rows = code_line_rows(&text, &lines);
+            let all = rows.len();
+            let hits = filter_code_lines(rows, &needle);
+            let needle = needle.trim();
+            let count = hits.len();
+            app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(hits))));
+            app.set_editor_find_count(if needle.is_empty() {
+                "".into()
+            } else {
+                format!("{count}/{all}").into()
+            });
+        }
+    });
+}
+
+/// Filters preview rows by `needle` (case-insensitive substring). An empty
+/// needle returns the rows unchanged.
+#[must_use]
+pub(crate) fn filter_code_lines(rows: Vec<crate::CodeLine>, needle: &str) -> Vec<crate::CodeLine> {
+    let needle = needle.trim().to_lowercase();
+    if needle.is_empty() {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|row| row.text.to_lowercase().contains(&needle))
+        .collect()
 }
 
 fn wire_preview_toggle(app: &AppWindow) {
@@ -2378,21 +2495,8 @@ fn start_open_file_watcher(app: &AppWindow, state: Arc<AppState>) {
                 }
                 match read {
                     Ok((lines, text)) if !app.get_editor_dirty() => {
+                        let rows = code_line_rows(&text, &lines);
                         app.set_editor_text(text.into());
-                        let rows: Vec<crate::CodeLine> = lines
-                            .into_iter()
-                            .map(|tokens| crate::CodeLine {
-                                tokens: ModelRc::from(Rc::new(VecModel::from(
-                                    tokens
-                                        .into_iter()
-                                        .map(|(kind, text)| crate::CodeToken {
-                                            kind: kind.into(),
-                                            text: text.into(),
-                                        })
-                                        .collect::<Vec<_>>(),
-                                ))),
-                            })
-                            .collect();
                         app.set_code_lines(ModelRc::from(Rc::new(VecModel::from(rows))));
                         app.set_files_status(state.text().msg_reloaded.into());
                     }
@@ -8150,6 +8254,33 @@ fn wire_remote_local_service(app: &AppWindow, state: &Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(no: i32, text: &str) -> crate::CodeLine {
+        crate::CodeLine {
+            no,
+            text: text.into(),
+            tokens: ModelRc::default(),
+        }
+    }
+
+    #[test]
+    fn editor_find_filters_by_case_insensitive_substring() {
+        let rows = vec![
+            row(1, "fn main() {"),
+            row(2, "    let value = 42;"),
+            row(3, "    println!(VALUE);"),
+        ];
+        let hits = filter_code_lines(rows, "value");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].no, 2);
+        assert_eq!(hits[1].no, 3);
+    }
+
+    #[test]
+    fn editor_find_empty_needle_returns_all_rows() {
+        let rows = vec![row(1, "a"), row(2, "b")];
+        assert_eq!(filter_code_lines(rows, "  ").len(), 2);
+    }
 
     /// Guards against dead or unwired UI callbacks: every `callback` declared
     /// on the root component must have an `on_<name>` handler in this file.

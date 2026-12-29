@@ -288,6 +288,7 @@ export global Texts {
     in-out property <string> status-running: "运行中…";
     in-out property <string> status-idle: "空闲";
     in-out property <string> editor-unopened: "未打开文件";
+    in-out property <string> ph-editor-find: "在文件中查找…";
     in-out property <string> btn-preview: "预览";
     in-out property <string> btn-switch: "切换";
     in-out property <string> ph-project: "项目目录路径";
@@ -519,6 +520,8 @@ export struct CodeToken {
 }
 
 export struct CodeLine {
+    no: int,
+    text: string,
     tokens: [CodeToken],
 }
 
@@ -1482,12 +1485,16 @@ export component AppWindow inherits Window {
     in-out property <string> current-dir: "";
     in-out property <string> editor-path;
     in-out property <string> editor-text;
+    in-out property <string> editor-find: "";
+    in-out property <string> editor-find-count: "";
+    callback editor-find-changed(string);
     in-out property <bool> editor-dirty;
     in-out property <bool> editor-preview: false;
     in-out property <[CodeLine]> code-lines;
     callback toggle-preview();
     in-out property <string> files-status;
     callback open-entry(string);
+    callback refresh-files();
     callback go-up();
     callback save-file();
 
@@ -3301,6 +3308,7 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         vertical-alignment: center;
                                     }
+                                    RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-files(); } }
                                     RowButton { label: Texts.btn-up; primary: false; clicked => { root.go-up(); } }
                                 }
                                 ListView {
@@ -3351,12 +3359,29 @@ export component AppWindow inherits Window {
 
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Text {
-                                        text: root.editor-path == "" ? Texts.editor-unopened : root.editor-path + (root.editor-dirty ? " *" : "");
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        clip: true;
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: root.editor-path == "" ? Texts.editor-unopened : root.editor-path + (root.editor-dirty ? " *" : "");
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-dim;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    LineEdit {
+                                        text <=> root.editor-find;
+                                        placeholder-text: Texts.ph-editor-find;
+                                        width: 180px;
+                                        edited => { root.editor-find-changed(self.text); }
+                                    }
+                                    if root.editor-find-count != "": Text {
+                                        text: root.editor-find-count;
                                         font-size: Theme.font-small;
                                         color: Theme.text-dim;
-                                        horizontal-stretch: 1;
-                                        overflow: elide;
                                         vertical-alignment: center;
                                     }
                                     RowButton {
@@ -3390,10 +3415,22 @@ export component AppWindow inherits Window {
                                         for code-line in root.code-lines: HorizontalLayout {
                                             height: 18px;
                                             spacing: 0;
+                                            Text {
+                                                text: code-line.no;
+                                                width: 54px;
+                                                font-family: "Menlo";
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-dim;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                                wrap: no-wrap;
+                                            }
+                                            Rectangle { width: 14px; }
                                             for token in code-line.tokens: Text {
                                                 text: token.text;
                                                 font-family: "Menlo";
                                                 font-size: Theme.font-body;
+                                                horizontal-stretch: 0;
                                                 color: token.kind == "kw" ? Theme.accent
                                                     : token.kind == "str" ? Theme.success
                                                     : token.kind == "num" ? Theme.warning
@@ -3402,6 +3439,11 @@ export component AppWindow inherits Window {
                                                     : Theme.text;
                                                 wrap: no-wrap;
                                             }
+                                            // Slint's layout solver spreads leftover width
+                                            // across every growable child when no child
+                                            // stretches; this sink takes all of it so the
+                                            // tokens keep their natural width.
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
                                     }
                                 }

@@ -414,6 +414,7 @@ pub struct UiTexts {
     pub btn_mcp_add: &'static str,
     pub btn_mcp_reload: &'static str,
     pub btn_reload: &'static str,
+    pub ph_editor_find: &'static str,
     pub page_settings_ai: &'static str,
     pub page_settings_general: &'static str,
     pub mcp_empty: &'static str,
@@ -1067,6 +1068,7 @@ const ZH: UiTexts = UiTexts {
     btn_mcp_add: "添加 MCP 服务器",
     btn_mcp_reload: "重新加载",
     btn_reload: "重新加载",
+    ph_editor_find: "在文件中查找…",
     page_settings_ai: "AI",
     page_settings_general: "通用",
     mcp_empty: "此作用范围内还没有 MCP 服务器。",
@@ -1716,6 +1718,7 @@ const EN: UiTexts = UiTexts {
     btn_mcp_add: "Add MCP server",
     btn_mcp_reload: "Reload",
     btn_reload: "Reload",
+    ph_editor_find: "Find in file…",
     page_settings_ai: "AI",
     page_settings_general: "General",
     mcp_empty: "No MCP servers in this scope yet.",
@@ -2172,6 +2175,7 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_mcp_add(t.btn_mcp_add.into());
     global.set_btn_mcp_reload(t.btn_mcp_reload.into());
     global.set_btn_reload(t.btn_reload.into());
+    global.set_ph_editor_find(t.ph_editor_find.into());
     global.set_page_settings_ai(t.page_settings_ai.into());
     global.set_page_settings_general(t.page_settings_general.into());
     global.set_voice_enable(t.voice_enable.into());
