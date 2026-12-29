@@ -432,6 +432,8 @@ pub struct UiTexts {
     pub ph_name: &'static str,
     pub ph_url: &'static str,
     pub ph_model: &'static str,
+    pub label_model: &'static str,
+    pub label_thinking: &'static str,
     pub ph_key: &'static str,
     pub ph_prompt_idle: &'static str,
     pub ph_prompt_running: &'static str,
@@ -1017,6 +1019,8 @@ const ZH: UiTexts = UiTexts {
     ph_name: "名称",
     ph_url: "API 基础地址（https://…）",
     ph_model: "模型",
+    label_model: "模型",
+    label_thinking: "思考",
     ph_key: "API Key（存入钥匙串）",
     ph_prompt_idle: "输入消息，回车发送",
     ph_prompt_running: "运行中…（点击中断停止）",
@@ -1598,6 +1602,8 @@ const EN: UiTexts = UiTexts {
     ph_name: "Name",
     ph_url: "API base URL (https://…)",
     ph_model: "Model",
+    label_model: "Model",
+    label_thinking: "Thinking",
     ph_key: "API Key (stored in keychain)",
     ph_prompt_idle: "Type a message, Enter to send",
     ph_prompt_running: "Running… (click Abort to stop)",
@@ -1953,6 +1959,8 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_name(t.ph_name.into());
     global.set_ph_url(t.ph_url.into());
     global.set_ph_model(t.ph_model.into());
+    global.set_label_model(t.label_model.into());
+    global.set_label_thinking(t.label_thinking.into());
     global.set_ph_key(t.ph_key.into());
     global.set_ph_prompt_idle(t.ph_prompt_idle.into());
     global.set_ph_prompt_running(t.ph_prompt_running.into());

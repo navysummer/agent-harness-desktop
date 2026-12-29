@@ -245,6 +245,8 @@ export global Texts {
     in-out property <string> ph-name: "名称";
     in-out property <string> ph-url: "API 基础地址（https://…）";
     in-out property <string> ph-model: "模型";
+    in-out property <string> label-model: "模型";
+    in-out property <string> label-thinking: "思考";
     in-out property <string> ph-key: "API Key（存入钥匙串）";
     in-out property <string> msg-provider-editing: "正在编辑该提供商，保存将覆盖原有配置";
     in-out property <string> ph-prompt-idle: "输入消息，回车发送";
@@ -691,24 +693,24 @@ component NavIcon inherits Rectangle {
     in property <length> size: 22px;
     /// Colour of the glyph; callers pass a theme token (never a literal).
     in property <color> tint: Theme.icon;
+    /// Tooltip label; empty = no tooltip.
+    in property <string> label;
     callback clicked;
     width: root.size;
     height: root.size;
     background: transparent;
 
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            Path {
-                width: root.size;
-                height: root.size;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                stroke: root.tint;
-                stroke-width: 1.7px;
-                fill: transparent;
-                commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
+    Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tint;
+        stroke-width: 1.7px;
+        fill: transparent;
+        commands: root.icon == "chat" ? "M4 5 h16 a1 1 0 0 1 1 1 v9 a1 1 0 0 1 -1 1 h-9 l-4 4 v-4 h-3 a1 1 0 0 1 -1 -1 v-9 a1 1 0 0 1 1 -1 z"
                     : root.icon == "files" ? "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z"
                     : root.icon == "git" ? "M7 4 v9 M7 19 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M7 16.5 v-3.5 M17 9.5 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M17 12 v1 a5 5 0 0 1 -5 5 h-2"
                     : root.icon == "run" ? "M8 5.5 l10 6.5 -10 6.5 z"
@@ -746,13 +748,16 @@ component NavIcon inherits Rectangle {
                     : root.icon == "compact" ? "M9 4 v4 h-4 M15 4 v4 h4 M9 20 v-4 h-4 M15 20 v-4 h4 M12 8 v8 M9 11 l3 -3 3 3 M9 13 l3 3 3 -3"
                     : root.icon == "orchestrate" ? "M12 4 v4 M12 8 h-7 v3 M12 8 h7 v3 M5 14 h4 M15 14 h4 M5 11 v3 M15 11 v3 M5 17 h4 M15 17 h4"
                     : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
+                    : root.icon == "plus" ? "M12 5 v14 M5 12 h14"
+                    : root.icon == "chevron-down" ? "M6 9 l6 6 6 -6"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
-            }
-        }
     }
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    if root.label != "": Tooltip {
+        text: @markdown("\{root.label}");
     }
 }
 
@@ -826,6 +831,7 @@ component RailItem inherits Rectangle {
         alignment: center;
         HorizontalLayout {
             alignment: center;
+            cross-axis-alignment: center;
             NavIcon {
                 icon: root.icon;
                 size: 20px;
@@ -839,7 +845,7 @@ component RailItem inherits Rectangle {
         clicked => { root.clicked(); }
     }
     Tooltip {
-        text: @markdown("\{" + root.label + "}");
+        text: @markdown("\{root.label}");
     }
 }
 
@@ -1114,6 +1120,7 @@ component McpScopeBlock inherits Rectangle {
                 spacing: 8px;
                 HorizontalLayout {
                     alignment: center;
+                    cross-axis-alignment: center;
                     NavIcon { icon: "monitor"; size: 24px; }
                 }
                 Text {
@@ -1161,6 +1168,85 @@ component RowButton inherits Rectangle {
     TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+    }
+}
+
+// Compact select trigger used inside the composer (pi-harness: transparent
+// 32px trigger, 12px text, chevron on the right, popup list on click).
+component ComposerSelect inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current-index: 0;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback selected();
+
+    height: 32px;
+    min-width: 88px;
+    border-radius: 8px;
+    background: transparent;
+    opacity: root.enabled ? 1 : 0.5;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 4px;
+        cross-axis-alignment: center;
+        Text {
+            text: root.options.length > 0 && root.current-index >= 0 && root.current-index < root.options.length
+                ? root.options[root.current-index] : root.label;
+            font-size: 12px;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        NavIcon { icon: "chevron-down"; size: 12px; tint: Theme.text-dim; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 160px);
+        height: min(root.options.length * 32px + 12px, 240px);
+
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: Theme.shadow;
+
+            ListView {
+                for opt[index] in root.options: Rectangle {
+                    height: 32px;
+                    background: index == root.current-index ? Theme.nav-active : transparent;
+                    Text {
+                        text: opt;
+                        font-size: 12px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        padding-left: 10px;
+                        overflow: elide;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.current-index = index;
+                            popup.close();
+                            root.selected();
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1759,32 +1845,39 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         vertical-stretch: 1;
 
-                        // ---- Session sidebar (cockpit style) ----
+                        // ---- Session sidebar (pi-harness: 260px, flush, grouped) ----
                         Rectangle {
-                            width: 280px;
+                            width: 260px;
                             vertical-stretch: 1;
+                            background: Theme.background;
 
                             VerticalLayout {
                                 spacing: 0;
 
-                                // Header: new session + quick actions
+                                // Header: new session + quick actions (pi-harness: min-h 48, px 12 py 12)
                                 HorizontalLayout {
-                                    padding: 8px;
-                                    padding-left: 2px;
-                                    spacing: 6px;
+                                    min-height: 48px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 12px;
+                                    padding-bottom: 12px;
+                                    spacing: 8px;
+
                                     Rectangle {
-                                        height: 36px;
-                                        border-radius: 12px;
-                                        background: Theme.panel-raised;
                                         horizontal-stretch: 1;
+                                        height: 36px;
+                                        border-radius: 10px;
+                                        background: transparent;
+
                                         HorizontalLayout {
-                                            padding-left: 12px;
-                                            padding-right: 12px;
-                                            spacing: 6px;
-                                            NavIcon { icon: "pencil"; size: 14px; tint: Theme.text; }
+                                            padding-left: 4px;
+                                            padding-right: 4px;
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+                                            NavIcon { icon: "pencil"; size: 16px; tint: Theme.text; }
                                             Text {
                                                 text: Texts.btn-new-session;
-                                                font-size: Theme.font-small;
+                                                font-size: 13px;
                                                 color: Theme.text;
                                                 vertical-alignment: center;
                                                 horizontal-stretch: 1;
@@ -1795,45 +1888,42 @@ export component AppWindow inherits Window {
                                             clicked => { root.start-session(); }
                                         }
                                     }
-                                    Rectangle { horizontal-stretch: 1; }
                                     NavIcon {
                                         icon: "refresh";
-                                        size: 16px;
+                                        size: 14px;
                                         tint: Theme.text-dim;
-                                        TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => { root.resume-session(); }
-                                        }
+                                        label: Texts.btn-resume;
+                                        clicked => { root.resume-session(); }
                                     }
                                     NavIcon {
                                         icon: "archive";
-                                        size: 16px;
+                                        size: 14px;
                                         tint: Theme.text-dim;
-                                        TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => { root.fork-session(); }
-                                        }
+                                        label: Texts.btn-fork;
+                                        clicked => { root.fork-session(); }
                                     }
                                 }
 
-                                // Side tabs: workspace / tools
+                                // Section tabs: workspace / tools (pi-harness: 2-col grid, border-b, pb 8)
                                 HorizontalLayout {
-                                    padding-left: 2px;
+                                    padding-left: 8px;
                                     padding-right: 8px;
-                                    padding-bottom: 6px;
-                                    spacing: 6px;
+                                    padding-bottom: 8px;
+                                    spacing: 4px;
+
                                     Rectangle {
+                                        horizontal-stretch: 1;
                                         height: 30px;
-                                        border-radius: 9px;
+                                        border-radius: 8px;
                                         background: root.session-side == "workspace" ? Theme.panel : transparent;
+
                                         HorizontalLayout {
-                                            padding-left: 12px;
-                                            padding-right: 12px;
+                                            cross-axis-alignment: center;
                                             spacing: 6px;
-                                            NavIcon { icon: "files"; size: 14px; }
+                                            NavIcon { icon: "files"; size: 14px; tint: root.session-side == "workspace" ? Theme.text : Theme.icon; }
                                             Text {
                                                 text: Texts.side-workspace;
-                                                font-size: Theme.font-small;
+                                                font-size: 12px;
                                                 color: root.session-side == "workspace" ? Theme.text : Theme.text-dim;
                                                 vertical-alignment: center;
                                             }
@@ -1844,17 +1934,18 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     Rectangle {
+                                        horizontal-stretch: 1;
                                         height: 30px;
-                                        border-radius: 9px;
+                                        border-radius: 8px;
                                         background: root.session-side == "tools" ? Theme.panel : transparent;
+
                                         HorizontalLayout {
-                                            padding-left: 12px;
-                                            padding-right: 12px;
+                                            cross-axis-alignment: center;
                                             spacing: 6px;
-                                            NavIcon { icon: "shield"; size: 14px; }
+                                            NavIcon { icon: "shield"; size: 14px; tint: root.session-side == "tools" ? Theme.text : Theme.icon; }
                                             Text {
                                                 text: Texts.side-tools;
-                                                font-size: Theme.font-small;
+                                                font-size: 12px;
                                                 color: root.session-side == "tools" ? Theme.text : Theme.text-dim;
                                                 vertical-alignment: center;
                                             }
@@ -1865,18 +1956,23 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                                Rectangle { height: 1px; background: Theme.border; }
 
                                 // Side content
                                 if root.session-side == "workspace": VerticalLayout {
                                     spacing: 0;
 
+                                    // 会话 heading (pi-harness: 11px medium, mb-2, px-2)
                                     HorizontalLayout {
-                                        padding-left: 4px;
-                                        padding-top: 4px;
+                                        padding-left: 16px;
+                                        padding-right: 12px;
+                                        padding-top: 12px;
                                         padding-bottom: 4px;
+                                        spacing: 8px;
                                         Text {
                                             text: Texts.nav-sessions;
-                                            font-size: Theme.font-small;
+                                            font-size: 11px;
+                                            font-weight: 600;
                                             color: Theme.text-dim;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
@@ -1905,6 +2001,7 @@ export component AppWindow inherits Window {
                                         alignment: center;
                                         HorizontalLayout {
                                             alignment: center;
+                                            cross-axis-alignment: center;
                                             NavIcon { icon: "chat"; size: 26px; }
                                         }
                                         Text {
@@ -1927,15 +2024,22 @@ export component AppWindow inherits Window {
                                     ListView {
                                         vertical-stretch: 1;
                                         for entry in root.session-tree: Rectangle {
-                                            height: 30px;
-                                            border-radius: 8px;
+                                            height: 32px;
+                                            border-radius: 10px;
                                             background: !entry.is-project && entry.index == root.history-index ? Theme.nav-active : transparent;
                                             HorizontalLayout {
-                                                padding-left: entry.is-project ? 2px : 18px;
+                                                padding-left: entry.is-project ? 8px : 30px;
                                                 padding-right: 8px;
+                                                spacing: 6px;
+                                                cross-axis-alignment: center;
+                                                NavIcon {
+                                                    icon: entry.is-project ? "files" : "chat";
+                                                    size: 13px;
+                                                    tint: entry.is-project ? Theme.text : Theme.icon;
+                                                }
                                                 Text {
-                                                    text: (entry.is-project ? "▸ " : "") + entry.label;
-                                                    font-size: Theme.font-small;
+                                                    text: entry.label;
+                                                    font-size: entry.is-project ? 13px : 13px;
                                                     font-weight: entry.is-project ? 600 : 400;
                                                     color: entry.is-project ? Theme.text : Theme.text-dim;
                                                     vertical-alignment: center;
@@ -1953,12 +2057,16 @@ export component AppWindow inherits Window {
                                     }
 
                                     HorizontalLayout {
-                                        padding-left: 4px;
+                                        padding-left: 16px;
+                                        padding-right: 12px;
                                         padding-top: 6px;
-                                        padding-bottom: 4px;
+                                        padding-bottom: 8px;
+                                        spacing: 6px;
+                                        cross-axis-alignment: center;
+                                        NavIcon { icon: "files"; size: 13px; }
                                         Text {
                                             text: Texts.label-project + " · " + root.project-dir;
-                                            font-size: Theme.font-small;
+                                            font-size: 11px;
                                             color: Theme.text-dim;
                                             overflow: elide;
                                             horizontal-stretch: 1;
@@ -1969,13 +2077,13 @@ export component AppWindow inherits Window {
                                 if root.session-side == "tools": Flickable {
                                     vertical-stretch: 1;
                                     VerticalLayout {
-                                        padding-left: 8px;
-                                        padding-right: 2px;
-                                        padding-top: 8px;
-                                        padding-bottom: 8px;
+                                        padding-left: 16px;
+                                        padding-right: 12px;
+                                        padding-top: 12px;
+                                        padding-bottom: 12px;
                                         Text {
                                             text: root.tools-allowlist == "" ? Texts.msg-console-todo : root.tools-allowlist;
-                                            font-size: Theme.font-small;
+                                            font-size: 12px;
                                             color: Theme.text-dim;
                                             wrap: word-wrap;
                                             horizontal-stretch: 1;
@@ -2054,7 +2162,7 @@ export component AppWindow inherits Window {
                                         spacing: 8px;
                                         alignment: center;
                                         HorizontalLayout {
-                                            alignment: center;
+                                            cross-axis-alignment: center;
                                             Path {
                                                 width: 40px;
                                                 height: 22px;
@@ -2678,17 +2786,19 @@ export component AppWindow inherits Window {
                                     }
                                 }
 
-                                // Composer card (floating, cockpit style).
-                                // `alignment: end` keeps the card and its hint
-                                // glued to the bottom of the transcript area.
+                                // Composer band (pi-harness: max 760px centred,
+                                // padding 16px horizontal / 12px vertical).
                                 VerticalLayout {
-                                    padding: 10px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
                                     padding-top: 4px;
-                                    spacing: 4px;
+                                    padding-bottom: 12px;
+                                    spacing: 0;
                                     alignment: end;
 
                                     if root.pending-images.length > 0: HorizontalLayout {
                                         spacing: 6px;
+                                        padding-bottom: 8px;
                                         for name in root.pending-images: Rectangle {
                                             border-radius: 8px;
                                             background: Theme.accent-soft;
@@ -2702,163 +2812,186 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
-                                        NavIcon { icon: "trash"; size: 13px; tint: Theme.text-dim; clicked => { root.clear-images(); } }
+                                        NavIcon { icon: "trash"; size: 13px; tint: Theme.text-dim; label: Texts.btn-clear; clicked => { root.clear-images(); } }
                                     }
-                                    Rectangle {
-                                        border-radius: 28px;
-                                        background: Theme.panel;
-                                        border-width: root.glow-input ? 2px : 1px;
-                                        border-color: root.glow-input ? Theme.accent : Theme.border;
-                                        drop-shadow-blur: 14px;
-                                        drop-shadow-color: Theme.shadow;
-                                        height: 118px;
+                                    HorizontalLayout {
+                                        cross-axis-alignment: center;
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Rectangle {
+                                            max-width: 760px;
+                                            horizontal-stretch: 200;
+                                            border-radius: 28px;
+                                            background: Theme.panel;
+                                            border-width: root.glow-input ? 2px : 1px;
+                                            border-color: root.glow-input ? Theme.accent : Theme.border;
+                                            drop-shadow-blur: 14px;
+                                            drop-shadow-color: Theme.shadow;
 
-                                        VerticalLayout {
-                                            padding-left: 14px;
-                                            padding-right: 14px;
-                                            padding-top: 10px;
-                                            padding-bottom: 10px;
-                                            spacing: 8px;
+                                            VerticalLayout {
+                                                spacing: 0;
 
-                                            composer := TextEdit {
-                                                text <=> root.prompt-input;
-                                                placeholder-text: root.chat-running ? Texts.ph-prompt-running : Texts.ph-prompt-idle;
-                                                wrap: word-wrap;
-                                                horizontal-stretch: 1;
-                                                min-height: 46px;
-                                                key-pressed(e) => {
-                                                    if (e.text == "\n") {
-                                                        if (e.modifiers.control || e.modifiers.meta) {
-                                                            // Queues when a turn is running.
-                                                            root.send-prompt();
-                                                            return EventResult.accept;
+                                                VerticalLayout {
+                                                    padding-left: 18px;
+                                                    padding-right: 18px;
+                                                    padding-top: 18px;
+                                                    padding-bottom: 8px;
+                                                    spacing: 0;
+
+                                                    composer := TextEdit {
+                                                        text <=> root.prompt-input;
+                                                        placeholder-text: root.chat-running ? Texts.ph-prompt-running : Texts.ph-prompt-idle;
+                                                        wrap: word-wrap;
+                                                        horizontal-stretch: 1;
+                                                        min-height: 76px;
+                                                        font-size: 14px;
+                                                        key-pressed(e) => {
+                                                            if (e.text == "\n") {
+                                                                if (e.modifiers.control || e.modifiers.meta) {
+                                                                    // Queues when a turn is running.
+                                                                    root.send-prompt();
+                                                                    return EventResult.accept;
+                                                                }
+                                                                if (!e.modifiers.shift) {
+                                                                    root.send-prompt();
+                                                                    return EventResult.accept;
+                                                                }
+                                                            }
+                                                            return EventResult.reject;
                                                         }
-                                                        if (!e.modifiers.shift) {
-                                                            root.send-prompt();
-                                                            return EventResult.accept;
+                                                    }
+                                                }
+
+                                                // Controls (pi-harness: padding 0 10px 10px, gap 8px)
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 10px;
+                                                    padding-bottom: 10px;
+                                                    spacing: 8px;
+                                                    cross-axis-alignment: center;
+
+                                                    // Left tools group (gap 2px)
+                                                    HorizontalLayout {
+                                                        spacing: 2px;
+                                                        cross-axis-alignment: center;
+                                                        NavIcon {
+                                                            icon: "plus";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.btn-attach;
+                                                            clicked => { root.attach-file(); }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "compact";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.btn-compact;
+                                                            clicked => { root.compact-context(); }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "image";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.btn-attach-image;
+                                                            clicked => { root.attach-image(); }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "export";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.btn-export-session;
+                                                            clicked => { root.export-session(); }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "voice";
+                                                            size: 16px;
+                                                            tint: root.voice-input-active ? Theme.accent : Theme.text-dim;
+                                                            label: Texts.nav-voice;
+                                                            clicked => { root.toggle-voice-input(); }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "clipboard";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.nav-prompts;
+                                                            clicked => { root.current-page = "prompts"; }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "shield";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.side-tools;
+                                                            clicked => { root.session-side = "tools"; }
+                                                        }
+                                                        NavIcon {
+                                                            icon: "archive";
+                                                            size: 16px;
+                                                            tint: Theme.text-dim;
+                                                            label: Texts.checkpoints-title;
+                                                            clicked => { root.show-checkpoints = !root.show-checkpoints; }
+                                                        }
+                                                        BudgetRing { percent: root.budget-percent; }
+                                                        Text {
+                                                            text: root.budget-usage;
+                                                            font-size: Theme.font-small;
+                                                            color: Theme.text-dim;
+                                                            vertical-alignment: center;
                                                         }
                                                     }
-                                                    return EventResult.reject;
-                                                }
-                                            }
 
-                                            HorizontalLayout {
-                                                spacing: 12px;
-                                                alignment: center;
+                                                    Rectangle { horizontal-stretch: 1; }
 
-                                                Text {
-                                                    text: "➕";
-                                                    font-size: 16px;
-                                                    color: Theme.text-dim;
-                                                    vertical-alignment: center;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.attach-file(); }
-                                                    }
-                                                }
-                                                NavIcon {
-                                                    icon: "compact";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    clicked => { root.compact-context(); }
-                                                }
-                                                NavIcon {
-                                                    icon: "image";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    clicked => { root.attach-image(); }
-                                                }
-                                                NavIcon {
-                                                    icon: "export";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    clicked => { root.export-session(); }
-                                                }
-                                                NavIcon {
-                                                    icon: "voice";
-                                                    size: 15px;
-                                                    tint: root.voice-input-active ? Theme.accent : Theme.text-dim;
-                                                    clicked => { root.toggle-voice-input(); }
-                                                }
-                                                NavIcon {
-                                                    icon: "clipboard";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    clicked => { root.current-page = "prompts"; }
-                                                }
-                                                NavIcon {
-                                                    icon: "shield";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    clicked => { root.session-side = "tools"; }
-                                                }
-                                                Text {
-                                                    text: "⏱️";
-                                                    font-size: 15px;
-                                                    color: Theme.text-dim;
-                                                    vertical-alignment: center;
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.show-checkpoints = !root.show-checkpoints; }
-                                                    }
-                                                }
-                                                BudgetRing { percent: root.budget-percent; }
-                                                Text {
-                                                    text: root.budget-usage;
-                                                    font-size: Theme.font-small;
-                                                    color: Theme.text-dim;
-                                                    vertical-alignment: center;
-                                                }
-                                                Rectangle { horizontal-stretch: 1; }
-                                                ComboBox {
-                                                    min-width: 150px;
-                                                    model: root.model-options;
-                                                    current-index <=> root.model-index;
-                                                    enabled: root.model-options.length > 0;
-                                                    selected => { root.model-selected(); }
-                                                }
-                                                ComboBox {
-                                                    min-width: 76px;
-                                                    model: root.thinking-options;
-                                                    current-index <=> root.thinking-index;
-                                                    enabled: root.chat-running;
-                                                    selected => { root.thinking-selected(); }
-                                                }
-                                                NavIcon {
-                                                    icon: "voice";
-                                                    size: 15px;
-                                                    tint: Theme.text-dim;
-                                                    opacity: 0.4;
-                                                }
-                                                Rectangle {
-                                                    width: 38px;
-                                                    height: 38px;
-                                                    border-radius: 19px;
-                                                    background: Theme.accent;
-                                                    Text {
-                                                        text: "↑";
-                                                        color: white;
-                                                        font-size: 17px;
-                                                        font-weight: 700;
-                                                        horizontal-alignment: center;
-                                                        vertical-alignment: center;
-                                                    }
-                                                    TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.send-prompt(); }
+                                                    // Right strip (gap 4px)
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        cross-axis-alignment: center;
+                                                        ComposerSelect {
+                                                            options: root.model-options;
+                                                            current-index <=> root.model-index;
+                                                            label: Texts.label-model;
+                                                            enabled: root.model-options.length > 0;
+                                                            selected => { root.model-selected(); }
+                                                        }
+                                                        ComposerSelect {
+                                                            options: root.thinking-options;
+                                                            current-index <=> root.thinking-index;
+                                                            label: Texts.label-thinking;
+                                                            enabled: root.chat-running;
+                                                            selected => { root.thinking-selected(); }
+                                                        }
+                                                        Rectangle {
+                                                            width: 42px;
+                                                            height: 42px;
+                                                            border-radius: 21px;
+                                                            background: Theme.accent;
+                                                            Text {
+                                                                text: "↑";
+                                                                color: white;
+                                                                font-size: 18px;
+                                                                font-weight: 700;
+                                                                horizontal-alignment: center;
+                                                                vertical-alignment: center;
+                                                            }
+                                                            TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => { root.send-prompt(); }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
 
-                                    // Hint on the left, session tokens on the right
-                                    // (docs/ui-spec.md §1.1, aligned with pi-harness).
+                                    // Hint below the card (pi-harness: mt 8, px 8, 10.5px)
                                     HorizontalLayout {
-                                        spacing: 8px;
+                                        padding-top: 8px;
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
                                         Text {
                                             text: Texts.hint-keys;
-                                            font-size: Theme.font-small;
+                                            font-size: 11px;
                                             color: Theme.text-dim;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
@@ -2866,13 +2999,13 @@ export component AppWindow inherits Window {
                                         }
                                         Text {
                                             text: root.tokens-in;
-                                            font-size: Theme.font-small;
+                                            font-size: 11px;
                                             color: Theme.text-dim;
                                             vertical-alignment: center;
                                         }
                                         Text {
                                             text: root.tokens-out;
-                                            font-size: Theme.font-small;
+                                            font-size: 11px;
                                             color: Theme.text-dim;
                                             vertical-alignment: center;
                                         }
@@ -3500,7 +3633,7 @@ export component AppWindow inherits Window {
                                                     // 操作
                                                     HorizontalLayout {
                                                         horizontal-stretch: 1;
-                                                        alignment: center;
+                                                        cross-axis-alignment: center;
                                                         spacing: 10px;
                                                         Text { text: Texts.btn-test; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
                                                         Text { text: Texts.btn-edit; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.edit-provider(provider.id); } } }
@@ -3624,8 +3757,8 @@ export component AppWindow inherits Window {
                                                         }
                                                     }
                                                     Text { text: model.updated == "" ? "—" : model.updated; font-size: Theme.font-small; color: Theme.text-dim; width: 90px; overflow: elide; vertical-alignment: center; }
-                                                    if root.model-editable: NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.model-edit(model.provider, model.model-id); } }
-                                                    if root.model-editable: NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.model-delete(model.provider, model.model-id); } }
+                                                    if root.model-editable: NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; label: Texts.btn-edit; clicked => { root.model-edit(model.provider, model.model-id); } }
+                                                    if root.model-editable: NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; label: Texts.btn-delete; clicked => { root.model-delete(model.provider, model.model-id); } }
                                                 }
                                             }
                                         }
@@ -4010,7 +4143,7 @@ export component AppWindow inherits Window {
                                             Text { text: task.kernel; font-family: Theme.mono-font; font-size: 11px; color: Theme.text-dim; vertical-alignment: center; }
                                             Text { text: task.role; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
                                             Text { text: task.isolate ? "worktree" : ""; font-size: 10px; color: Theme.accent; vertical-alignment: center; }
-                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.orch-remove-task(task.index); } }
+                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; label: Texts.btn-delete; clicked => { root.orch-remove-task(task.index); } }
                                         }
                                     }
                                 }
@@ -4652,7 +4785,7 @@ export component AppWindow inherits Window {
                                                 Text { text: Texts.ov-default-model-hint; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 HorizontalLayout {
                                                     spacing: 8px;
-                                                    alignment: center;
+                                                    cross-axis-alignment: center;
                                                     Text { text: root.ov-model; font-family: Theme.mono-font; font-size: 18px; font-weight: 700; color: Theme.text; }
                                                     Text { text: Texts.ov-from + " " + root.ov-model-from; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
                                                 }
@@ -4708,7 +4841,7 @@ export component AppWindow inherits Window {
                                         Rectangle {
                                             background: Theme.panel-raised; border-radius: 12px; border-width: 1px; border-color: Theme.border;
                                             horizontal-stretch: 1;
-                                            HorizontalLayout { padding: 14px; spacing: 10px; alignment: center;
+                                            HorizontalLayout { padding: 14px; spacing: 10px; cross-axis-alignment: center;
                                                 Text { text: Texts.ov-providers-label; font-size: Theme.font-small; color: Theme.text-dim; }
                                                 Text { text: root.ov-providers; font-size: 17px; font-weight: 700; color: Theme.text; }
                                             }
@@ -4716,7 +4849,7 @@ export component AppWindow inherits Window {
                                         Rectangle {
                                             background: Theme.panel-raised; border-radius: 12px; border-width: 1px; border-color: Theme.border;
                                             horizontal-stretch: 1;
-                                            HorizontalLayout { padding: 14px; spacing: 10px; alignment: center;
+                                            HorizontalLayout { padding: 14px; spacing: 10px; cross-axis-alignment: center;
                                                 Text { text: Texts.ov-models-label; font-size: Theme.font-small; color: Theme.text-dim; }
                                                 Text { text: root.ov-models-count; font-size: 17px; font-weight: 700; color: Theme.text; }
                                             }
@@ -5243,7 +5376,8 @@ export component AppWindow inherits Window {
                                                 VerticalLayout {
                                                     padding: 12px;
                                                     spacing: 6px;
-                                                    HorizontalLayout { alignment: center; NavIcon { icon: "palette"; size: 24px; } }
+                                                    alignment: center;
+                                                    HorizontalLayout { alignment: center; cross-axis-alignment: center; NavIcon { icon: "palette"; size: 24px; } }
                                                     Text { text: Texts.theme-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
                                             }
@@ -5509,7 +5643,8 @@ export component AppWindow inherits Window {
                                                 VerticalLayout {
                                                     padding: 12px;
                                                     spacing: 6px;
-                                                    HorizontalLayout { alignment: center; NavIcon { icon: "paw"; size: 24px; } }
+                                                    alignment: center;
+                                                    HorizontalLayout { alignment: center; cross-axis-alignment: center; NavIcon { icon: "paw"; size: 24px; } }
                                                     Text { text: Texts.pet-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
                                             }
@@ -5689,7 +5824,8 @@ export component AppWindow inherits Window {
                                                 VerticalLayout {
                                                     padding: 12px;
                                                     spacing: 6px;
-                                                    HorizontalLayout { alignment: center; NavIcon { icon: "bag"; size: 24px; } }
+                                                    alignment: center;
+                                                    HorizontalLayout { alignment: center; cross-axis-alignment: center; NavIcon { icon: "bag"; size: 24px; } }
                                                     Text { text: Texts.market-empty; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                                 }
                                             }
@@ -5712,7 +5848,7 @@ export component AppWindow inherits Window {
                                                         border-width: 1px;
                                                         border-color: Theme.border;
                                                         HorizontalLayout {
-                                                            alignment: center;
+                                                            cross-axis-alignment: center;
                                                             VerticalLayout {
                                                                 alignment: center;
                                                                 NavIcon { icon: entry.kind == "theme" ? "palette" : "paw"; size: 18px; }
@@ -5741,7 +5877,7 @@ export component AppWindow inherits Window {
                                                         Text { text: entry.description; font-size: Theme.font-small; color: Theme.text-dim; overflow: elide; }
                                                     }
                                                     HorizontalLayout {
-                                                        alignment: center;
+                                                        cross-axis-alignment: center;
                                                         if root.market-tab == "installed": RowButton { label: Texts.market-uninstall; primary: false; clicked => { root.uninstall-market(entry.kind, entry.id); } }
                                                         if root.market-tab != "installed" && entry.installed: Text { text: Texts.market-installed; font-size: Theme.font-small; color: Theme.accent; vertical-alignment: center; }
                                                         if root.market-tab != "installed" && !entry.installed: RowButton { label: Texts.market-install; primary: true; clicked => { root.install-market(entry.kind, entry.id); } }
@@ -6008,10 +6144,10 @@ export component AppWindow inherits Window {
                                                 enabled: !provider.native;
                                                 toggled => { root.activate-provider(provider.id); }
                                             }
-                                            NavIcon { icon: "ai"; size: 14px; tint: Theme.text-dim; clicked => { root.probe-provider(provider.id); } }
-                                            if !provider.native: NavIcon { icon: "key"; size: 14px; tint: Theme.text-dim; clicked => { root.authorize-provider(provider.id); } }
-                                            NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; clicked => { root.edit-provider(provider.id); } }
-                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; clicked => { root.remove-provider(provider.id); } }
+                                            NavIcon { icon: "ai"; size: 14px; tint: Theme.text-dim; label: Texts.btn-test; clicked => { root.probe-provider(provider.id); } }
+                                            if !provider.native: NavIcon { icon: "key"; size: 14px; tint: Theme.text-dim; label: Texts.auth-title; clicked => { root.authorize-provider(provider.id); } }
+                                            NavIcon { icon: "pencil"; size: 14px; tint: Theme.text-dim; label: Texts.btn-edit; clicked => { root.edit-provider(provider.id); } }
+                                            NavIcon { icon: "trash"; size: 14px; tint: Theme.text-dim; label: Texts.btn-delete; clicked => { root.remove-provider(provider.id); } }
                                         }
                                     }
                                 }
@@ -6045,7 +6181,8 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 16px;
                                         spacing: 6px;
-                                        HorizontalLayout { alignment: center; NavIcon { icon: "mcp"; size: 24px; } }
+                                        alignment: center;
+                                        HorizontalLayout { alignment: center; cross-axis-alignment: center; NavIcon { icon: "mcp"; size: 24px; } }
                                         Text { text: Texts.msg_mcp_unsupported; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
                                     }
                                 }
