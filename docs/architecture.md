@@ -218,9 +218,10 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   **Antigravity**（`~/.gemini/config/mcp_config.json` 的 `mcpServers`，HTTP 条目键为 `serverUrl` 而非 `url`，由隔离 HOME 实跑 `agy mcp add` 验证）、
   **Oh My Pi**（agent 目录 `~/.omp/agent/mcp.json` 的 `mcpServers`，与 Claude Code 同形；omp 源码 `getAgentDir()` + 项目级 `.mcp.json`/`mcp.json` 回退发现）、
   **OpenClaw**（`~/.openclaw/openclaw.json`，JSON5/JSONC 宽容解析（注释、裸键、尾逗号），键为嵌套的 `mcp.servers`，写回为纯 JSON）、
-  **DeepSeek Harness**（`dsh`：活动 profile 的 `~/.dsh/profiles/<profile>/cordis.patch.yml`，顶层是 loader 行列表；MCP 服务是 `@deepseek-ai/dsh-mcp-manager/server` 行，`config: {serverName, transport: stdio|streamable-http, command/args 或 url}`，自 `@deepseek-ai/dsh-mcp-manager` 文档确认；profile 取最近修改的目录，文件含 `!!js` 表达式时拒绝重写）；
-  逐个排查结论（2026-12-29 初查，12-30 源码复查后接入）：Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness 均已在源码或实跑中验证格式并接入；仅 **ZCode**（本机无 home 目录且无公开格式可查）仍明确报「暂不支持」。按 ADR-0016，格式未校验就不接。
-  外部 MCP 扫描同步覆盖：Kimi Code / OpenCode / Hermes / StepCode / Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness（profile patch 行）。
+  **DeepSeek Harness**（`dsh`：活动 profile 的 `~/.dsh/profiles/<profile>/cordis.patch.yml`，顶层是 loader 行列表；MCP 服务是 `@deepseek-ai/dsh-mcp-manager/server` 行，`config: {serverName, transport: stdio|streamable-http, command/args 或 url}`，自 `@deepseek-ai/dsh-mcp-manager` 文档确认；profile 取最近修改的目录，文件含 `!!js` 表达式时拒绝重写）、
+  **ZCode**（`~/.zcode/cli/config.json` 的 `mcp.servers`，条目带显式 `type`：`{type: "stdio", command, args}` / `{type: "http"|"sse", url, headers}`；项目级 `<workspace>/.zcode/config.json` 同键，自 ZCode 源码 `adapters/src/config/schema.ts` 的 zod schema 确认，并用该 schema 验证过写回形状）；
+  逐个排查结论（2026-12-29 初查，12-30 源码复查后接入）：Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness / ZCode 均已在源码或实跑中验证格式并接入（ZCode 源码位于 `/Users/navysummer/Desktop/other/ZCode`）；至此 Pi 之外的全部 14 个通用 CLI 内核的 MCP 配置均已接通（加上 Pi 即 15 个可切换内核全覆盖）。按 ADR-0016，格式未校验就不接。
+  外部 MCP 扫描同步覆盖：Kimi Code / OpenCode / Hermes / StepCode / Grok Build / Antigravity / Oh My Pi / OpenClaw / DeepSeek Harness（profile patch 行）/ ZCode。
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）、Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）与 Gemini CLI
   （`~/.gemini/.env` 的 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`，dotenv

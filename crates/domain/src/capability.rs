@@ -162,6 +162,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
                 | "oh-my-pi"
                 | "openclaw"
                 | "deepseek-harness"
+                | "zcode"
         );
     let supports_agents = is_pi || id == "claude-code";
     // Every kernel exposes a model catalogue now: the generic adapters read
@@ -272,9 +273,13 @@ mod tests {
             );
             assert!(!caps.supports_agents, "{id} has no agent definitions");
         }
-        // Other generic kernels keep the bare core.
+        // ZCode keeps MCP servers in `~/.zcode/cli/config.json` under
+        // `mcp.servers` (entries carry an explicit `type`).
         let zcode = capabilities_for("zcode");
-        assert!(!zcode.supports_mcp);
+        assert!(
+            zcode.supports_mcp,
+            "zcode keeps its MCP servers in `mcp.servers`"
+        );
         assert!(!zcode.supports_agents);
         assert!(
             zcode.supports_model_catalog,

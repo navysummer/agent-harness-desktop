@@ -36,6 +36,10 @@ pub enum McpFlavor {
     /// `{ id: "mcp-server-<name>", name: "@deepseek-ai/dsh-mcp-manager/server",
     /// config: { serverName, transport: stdio | streamable-http, … } }`.
     Dsh,
+    /// `ZCode`: `config.json` → `mcp.servers` map, entries carry an explicit
+    /// `type`: `{ "type": "stdio", "command": …, "args": […] }` or
+    /// `{ "type": "http" | "sse", "url": …, "headers": {…} }`.
+    Zcode,
 }
 
 /// Where a kernel keeps its MCP servers.
@@ -123,6 +127,14 @@ pub fn mcp_config(id: &str) -> Option<McpConfig> {
             key: "mcp.servers",
             flavor: McpFlavor::Jsonc,
         }),
+        // ZCode keeps MCP servers in its runtime config under `mcp.servers`;
+        // `~/.zcode/cli/config.json` is the user-level file (the CLI also
+        // accepts a workspace `<workspace>/.zcode/config.json`).
+        "zcode" => Some(McpConfig {
+            file: "~/.zcode/cli/config.json",
+            key: "mcp.servers",
+            flavor: McpFlavor::Zcode,
+        }),
         _ => None,
     }
 }
@@ -138,6 +150,9 @@ pub fn project_mcp_file(id: &str) -> Option<&'static str> {
         // in the project root (`discovery/mcp-json.ts`).
         "claude-code" | "minimax-code" | "oh-my-pi" => Some(".mcp.json"),
         "kimi-code" => Some(".kimi-code/mcp.json"),
+        // ZCode's workspace config lives in `<workspace>/.zcode/config.json`
+        // with the same `mcp.servers` key as the user-level file.
+        "zcode" => Some(".zcode/config.json"),
         _ => None,
     }
 }
@@ -209,7 +224,7 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
         return Ok(Vec::new());
     }
     let root = match config.flavor {
-        McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
+        McpFlavor::Json | McpFlavor::Antigravity | McpFlavor::Zcode => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
         McpFlavor::Opencode | McpFlavor::Jsonc => parse_jsonc(&text, path)?,
         McpFlavor::Toml => {
@@ -427,6 +442,19 @@ pub fn write_server(path: &Path, config: &McpConfig, server: &McpServer) -> Resu
         McpFlavor::Json | McpFlavor::Jsonc | McpFlavor::Toml | McpFlavor::Yaml => {
             json_entry(server)
         }
+        // ZCode entries carry an explicit transport: `type: "stdio"` with
+        // `command`/`args`, or `type: "http"` with `url`.
+        McpFlavor::Zcode => {
+            if let Some(url) = &server.url {
+                serde_json::json!({ "type": "http", "url": url })
+            } else {
+                let mut entry = json_entry(server);
+                if let Some(object) = entry.as_object_mut() {
+                    object.insert("type".into(), serde_json::json!("stdio"));
+                }
+                entry
+            }
+        }
         // dsh rows are written by `dsh_upsert_row` above.
         McpFlavor::Dsh => unreachable!(),
     };
@@ -540,7 +568,7 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
         });
     }
     match config.flavor {
-        McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
+        McpFlavor::Json | McpFlavor::Antigravity | McpFlavor::Zcode => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
         // OpenCode reads JSONC (comments allowed); comments are not preserved
         // when the app writes the file back. OpenClaw's `openclaw.json` is
@@ -800,10 +828,12 @@ fn quote_bare_keys(text: &str) -> String {
 /// Writes the root back in the file's own format (atomic + backup).
 fn write_root(path: &Path, config: &McpConfig, root: &serde_json::Value) -> Result<()> {
     let text = match config.flavor {
-        McpFlavor::Json | McpFlavor::Opencode | McpFlavor::Jsonc | McpFlavor::Antigravity => {
-            serde_json::to_string_pretty(root)
-                .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?
-        }
+        McpFlavor::Json
+        | McpFlavor::Opencode
+        | McpFlavor::Jsonc
+        | McpFlavor::Antigravity
+        | McpFlavor::Zcode => serde_json::to_string_pretty(root)
+            .map_err(|e| Error::Storage(format!("serialising {}: {e}", path.display())))?,
         McpFlavor::Toml => {
             let table: toml::Table = serde_json::from_value(root.clone())
                 .map_err(|e| Error::Storage(format!("converting {}: {e}", path.display())))?;
@@ -1210,6 +1240,12 @@ fn external_mcp_candidates(
             "mcp.servers",
             McpFlavor::Jsonc,
         ),
+        (
+            "ZCode".to_owned(),
+            home.join(".zcode").join("cli").join("config.json"),
+            "mcp.servers",
+            McpFlavor::Zcode,
+        ),
     ]
 }
 
@@ -1493,6 +1529,11 @@ mod tests {
             read_servers(&grok, &mcp_config("grok-build").expect("config"))
                 .expect("grok config.toml parses");
         }
+        let zcode = home.join(".zcode").join("cli").join("config.json");
+        if zcode.exists() {
+            read_servers(&zcode, &mcp_config("zcode").expect("config"))
+                .expect("zcode config.json parses");
+        }
         // The whole scan must not panic on a real home.
         let _ = scan_external_mcp_from(&home);
     }
@@ -1724,6 +1765,59 @@ mod tests {
         let back = read_servers(&path, &config).expect("read");
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].name, "remote");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `ZCode`: `~/.zcode/cli/config.json` → `mcp.servers`, entries carry an
+    /// explicit `type` (`stdio` / `http`). Legacy `environment`/`enable` keys are
+    /// normalised by the CLI itself, so only the canonical fields are read here.
+    #[test]
+    fn zcode_round_trips_typed_servers() {
+        let dir = temp("zcode");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{
+  "ui": { "locale": "zh-CN" },
+  "mcp": { "servers": {
+    "fs": { "type": "stdio", "command": "npx", "args": ["-y", "fs-server"] },
+    "web": { "type": "http", "url": "https://zcode.test/mcp" }
+  } }
+}"#,
+        )
+        .expect("seed");
+        let config = mcp_config("zcode").expect("config");
+        assert_eq!(config.key, "mcp.servers");
+        assert_eq!(project_mcp_file("zcode"), Some(".zcode/config.json"));
+        let servers = read_servers(&path, &config).expect("read");
+        assert_eq!(servers.len(), 2);
+        let fs = servers.iter().find(|s| s.name == "fs").expect("fs");
+        assert_eq!(fs.command.as_deref(), Some("npx"));
+        assert_eq!(fs.args, vec!["-y", "fs-server"]);
+        let web = servers.iter().find(|s| s.name == "web").expect("web");
+        assert_eq!(web.url.as_deref(), Some("https://zcode.test/mcp"));
+        // Writing a stdio server must include the `type` field the CLI expects.
+        write_server(
+            &path,
+            &config,
+            &McpServer {
+                name: "git".into(),
+                command: Some("uvx".into()),
+                args: vec!["mcp-server-git".into()],
+                url: None,
+            },
+        )
+        .expect("write");
+        let raw: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        assert_eq!(raw["mcp"]["servers"]["git"]["type"], "stdio");
+        assert_eq!(raw["mcp"]["servers"]["git"]["command"], "uvx");
+        // Unrelated config survives.
+        assert_eq!(raw["ui"]["locale"], "zh-CN");
+        remove_server(&path, &config, "fs").expect("remove");
+        let back = read_servers(&path, &config).expect("read");
+        assert_eq!(back.len(), 2);
+        assert!(back.iter().all(|s| s.name != "fs"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
