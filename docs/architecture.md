@@ -215,6 +215,7 @@ TLS 交给部署层（反向代理 / VPN），应用层不背 TLS 服务端依�
   MiniMax Code（项目级 `.mcp.json` `mcpServers`，由 CLI 的 `--project`/`approve`/`list` 确认；用户级 `~/.minimax-code/mcp.json` 为 best effort）、
   **Hermes**（`~/.hermes/config.yaml` `mcp_servers`，stdio 条目 `{command, args, env}` / HTTP 条目 `{url, headers}`，YAML 解析与写回）；
   其余无本机样本的内核（Grok Build、DeepSeek Harness、Antigravity、Oh My Pi、OpenClaw、ZCode）仍明确报「暂不支持」；
+  逐个排查结论（2026-12-29）：Grok Build 的 `~/.grok` 只有空 `bin/` 与 `downloads/`，CLI 未安装；DeepSeek Harness（dsh）本机只有 `~/.dsh/.credentials.yaml` 与 marketplace/storages，不是带 MCP 配置的 agent CLI；Antigravity / OpenClaw / ZCode 的 home 目录不存在；Oh My Pi（omp）是 Pi 家族的 Bun 二进制，其 `config.yml` MCP 格式无本机样本可校验（且 pi 家族不走通用适配器的 MCP 写入）。按 ADR-0016，格式未校验就不接。
 - 原生供应商写入：Claude Code（`settings.json` 的 `env.ANTHROPIC_*`）、Codex
   （`config.toml` 的 `model_provider` + `[model_providers.<id>]`）与 Gemini CLI
   （`~/.gemini/.env` 的 `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_MODEL`，dotenv
