@@ -164,7 +164,7 @@ pub fn capabilities_for(id: &str) -> KernelCapabilities {
                 | "deepseek-harness"
                 | "zcode"
         );
-    let supports_agents = is_pi || id == "claude-code";
+    let supports_agents = is_pi || matches!(id, "claude-code" | "zcode");
     // Every kernel exposes a model catalogue now: the generic adapters read
     // the kernel's own `model` setting instead of a separate registry.
     let supports_model_catalog = true;
@@ -274,13 +274,14 @@ mod tests {
             assert!(!caps.supports_agents, "{id} has no agent definitions");
         }
         // ZCode keeps MCP servers in `~/.zcode/cli/config.json` under
-        // `mcp.servers` (entries carry an explicit `type`).
+        // `mcp.servers` (entries carry an explicit `type`) and subagent
+        // definitions in `~/.zcode/agents/*.md`.
         let zcode = capabilities_for("zcode");
         assert!(
             zcode.supports_mcp,
             "zcode keeps its MCP servers in `mcp.servers`"
         );
-        assert!(!zcode.supports_agents);
+        assert!(zcode.supports_agents, "zcode reads `~/.zcode/agents/*.md`");
         assert!(
             zcode.supports_model_catalog,
             "the model setting is read generically"

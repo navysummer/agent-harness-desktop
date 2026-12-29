@@ -162,6 +162,9 @@ pub fn project_mcp_file(id: &str) -> Option<&'static str> {
 pub fn agents_dir(id: &str) -> Option<&'static str> {
     match id {
         "claude-code" => Some("~/.claude/agents"),
+        // ZCode reads `join(storageRoot, "agents")` where the default
+        // `storage.dir` is `~/.zcode` (`bootstrap/src/subagents.ts`).
+        "zcode" => Some("~/.zcode/agents"),
         _ => None,
     }
 }
@@ -1578,6 +1581,7 @@ mod tests {
         assert_eq!(project_mcp_file("oh-my-pi"), Some(".mcp.json"));
         assert_eq!(project_mcp_file("codex"), None);
         assert_eq!(agents_dir("claude-code"), Some("~/.claude/agents"));
+        assert_eq!(agents_dir("zcode"), Some("~/.zcode/agents"));
         assert_eq!(agents_dir("codex"), None);
     }
 
