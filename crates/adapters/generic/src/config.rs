@@ -691,65 +691,55 @@ pub fn scan_external_mcp_from(home: &Path) -> Vec<ScannedMcp> {
     let app_support = home.join("Library").join("Application Support");
     #[cfg(not(target_os = "macos"))]
     let app_support = home.join(".config");
-    let json = McpFlavor::Json;
+    let json = |label: &str, path: PathBuf| (label.to_owned(), path, "mcpServers", McpFlavor::Json);
     let candidates: Vec<(String, PathBuf, &'static str, McpFlavor)> = vec![
-        (
-            "Claude Desktop".to_owned(),
+        json(
+            "Claude Desktop",
             app_support
                 .join("Claude")
                 .join("claude_desktop_config.json"),
-            "mcpServers",
-            json,
         ),
-        (
-            "Cursor".to_owned(),
-            home.join(".cursor").join("mcp.json"),
-            "mcpServers",
-            json,
-        ),
-        (
-            "Windsurf".to_owned(),
+        json("Cursor", home.join(".cursor").join("mcp.json")),
+        json(
+            "Windsurf",
             home.join(".codeium")
                 .join("windsurf")
                 .join("mcp_config.json"),
-            "mcpServers",
-            json,
         ),
         (
             "VS Code".to_owned(),
             app_support.join("Code").join("User").join("mcp.json"),
             "servers",
-            json,
+            McpFlavor::Json,
         ),
-        (
-            "Pi".to_owned(),
-            home.join(".pi").join("agent").join("mcp.json"),
-            "mcpServers",
-            json,
-        ),
-        (
-            "Claude Code".to_owned(),
-            home.join(".claude.json"),
-            "mcpServers",
-            json,
-        ),
+        json("Pi", home.join(".pi").join("agent").join("mcp.json")),
+        json("Claude Code", home.join(".claude.json")),
         (
             "Codex".to_owned(),
             home.join(".codex").join("config.toml"),
             "mcp_servers",
             McpFlavor::Toml,
         ),
+        json("Gemini CLI", home.join(".gemini").join("settings.json")),
+        json("MiniMax Code", home.join(".minimax-code").join("mcp.json")),
+        json("Kimi Code", home.join(".kimi-code").join("mcp.json")),
         (
-            "Gemini CLI".to_owned(),
-            home.join(".gemini").join("settings.json"),
-            "mcpServers",
-            json,
+            "OpenCode".to_owned(),
+            home.join(".config").join("opencode").join("opencode.json"),
+            "mcp",
+            McpFlavor::Opencode,
         ),
         (
-            "MiniMax Code".to_owned(),
-            home.join(".minimax-code").join("mcp.json"),
-            "mcpServers",
-            json,
+            "Hermes".to_owned(),
+            home.join(".hermes").join("config.yaml"),
+            "mcp_servers",
+            McpFlavor::Yaml,
+        ),
+        (
+            "StepCode".to_owned(),
+            home.join(".stepcode").join("config.toml"),
+            "mcp_servers",
+            McpFlavor::Toml,
         ),
     ];
     let mut found: Vec<ScannedMcp> = Vec::new();
@@ -1209,6 +1199,31 @@ mod tests {
             "[mcp_servers.toml_server]\ncommand = \"codex-mcp\"\n",
         )
         .expect("seed");
+        // The newer CLI formats are scanned too (JSON, JSONC, YAML, TOML).
+        std::fs::create_dir_all(home.join(".kimi-code")).expect("dir");
+        std::fs::write(
+            home.join(".kimi-code/mcp.json"),
+            r#"{"mcpServers":{"kimi_server":{"command":"kimi-mcp"}}}"#,
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".config/opencode")).expect("dir");
+        std::fs::write(
+            home.join(".config/opencode/opencode.json"),
+            "{\n  // comment\n  \"mcp\": {\"oc_local\": {\"type\": \"local\", \"command\": [\"oc-mcp\", \"-y\"]}}\n}\n",
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".hermes")).expect("dir");
+        std::fs::write(
+            home.join(".hermes/config.yaml"),
+            "mcp_servers:\n  hermes_remote:\n    url: https://hermes.test/mcp\n",
+        )
+        .expect("seed");
+        std::fs::create_dir_all(home.join(".stepcode")).expect("dir");
+        std::fs::write(
+            home.join(".stepcode/config.toml"),
+            "[mcp_servers.step_server]\ncommand = \"step-mcp\"\n",
+        )
+        .expect("seed");
 
         let found = scan_external_mcp_from(&home);
         let names: Vec<&str> = found.iter().map(|s| s.server.name.as_str()).collect();
@@ -1224,6 +1239,28 @@ mod tests {
             .expect("toml server");
         assert_eq!(toml_server.source, "Codex");
         assert_eq!(toml_server.server.command.as_deref(), Some("codex-mcp"));
+        let by_name = |name: &str| {
+            found
+                .iter()
+                .find(|s| s.server.name == name)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let kimi = by_name("kimi_server");
+        assert_eq!(kimi.source, "Kimi Code");
+        assert_eq!(kimi.server.command.as_deref(), Some("kimi-mcp"));
+        let oc = by_name("oc_local");
+        assert_eq!(oc.source, "OpenCode");
+        assert_eq!(oc.server.command.as_deref(), Some("oc-mcp"));
+        assert_eq!(oc.server.args, vec!["-y".to_owned()]);
+        let hermes = by_name("hermes_remote");
+        assert_eq!(hermes.source, "Hermes");
+        assert_eq!(
+            hermes.server.url.as_deref(),
+            Some("https://hermes.test/mcp")
+        );
+        let step = by_name("step_server");
+        assert_eq!(step.source, "StepCode");
+        assert_eq!(step.server.command.as_deref(), Some("step-mcp"));
         let _ = std::fs::remove_dir_all(&home);
     }
 
