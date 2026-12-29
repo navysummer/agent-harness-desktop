@@ -244,6 +244,8 @@ export global Texts {
     in-out property <string> page-runs: "运行";
     in-out property <string> page-settings: "设置";
     in-out property <string> btn-new-session: "新建会话";
+    in-out property <string> btn-new-prompt: "新建指令";
+    in-out property <string> btn-new-agent: "新建子智能体";
     in-out property <string> btn-attach: "附件";
     in-out property <string> btn-replay: "重放";
     in-out property <string> label-project: "项目";
@@ -4101,7 +4103,7 @@ export component AppWindow inherits Window {
                                     }
                                     RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-prompts(); } }
                                     RowButton {
-                                        label: Texts.btn-new-session;
+                                        label: Texts.btn-new-prompt;
                                         primary: false;
                                         clicked => {
                                             root.prompt-edit-index = -1;
@@ -4221,7 +4223,7 @@ export component AppWindow inherits Window {
                                     }
                                     RowButton { label: Texts.btn-refresh; primary: false; clicked => { root.refresh-agents(); } }
                                     RowButton {
-                                        label: Texts.btn-new-session;
+                                        label: Texts.btn-new-agent;
                                         primary: false;
                                         clicked => {
                                             root.agent-name = "";

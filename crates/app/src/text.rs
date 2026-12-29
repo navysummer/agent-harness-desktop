@@ -16,6 +16,8 @@ pub struct UiTexts {
     pub page_runs: &'static str,
     pub page_settings: &'static str,
     pub btn_new_session: &'static str,
+    pub btn_new_prompt: &'static str,
+    pub btn_new_agent: &'static str,
     pub btn_attach: &'static str,
     pub btn_replay: &'static str,
     pub msg_replay_started: &'static str,
@@ -670,6 +672,8 @@ const ZH: UiTexts = UiTexts {
     page_runs: "运行",
     page_settings: "设置",
     btn_new_session: "新建会话",
+    btn_new_prompt: "新建指令",
+    btn_new_agent: "新建子智能体",
     btn_attach: "附件",
     btn_replay: "重放",
     msg_replay_started: "已重放该运行的提示词（新会话）",
@@ -1320,6 +1324,8 @@ const EN: UiTexts = UiTexts {
     page_runs: "Runs",
     page_settings: "Settings",
     btn_new_session: "New session",
+    btn_new_prompt: "New instruction",
+    btn_new_agent: "New subagent",
     btn_attach: "Attach",
     btn_replay: "Replay",
     msg_replay_started: "Replayed this run's prompt in a new session",
@@ -2064,6 +2070,8 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_page_runs(t.page_runs.into());
     global.set_page_settings(t.page_settings.into());
     global.set_btn_new_session(t.btn_new_session.into());
+    global.set_btn_new_prompt(t.btn_new_prompt.into());
+    global.set_btn_new_agent(t.btn_new_agent.into());
     global.set_btn_abort(t.btn_abort.into());
     apply_texts_rest(app, t);
 }

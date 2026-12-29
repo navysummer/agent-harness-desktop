@@ -2595,6 +2595,8 @@ fn wire_create_branch(app: &AppWindow, state: &Arc<AppState>) {
 
 fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
     app.set_commit_message("".into());
+    // Initial load so the page is never empty on first paint.
+    refresh_git_view(app, state);
     wire_git_refresh(app, state);
     wire_show_diff(app, state);
     app.on_stage_file({
