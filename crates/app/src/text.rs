@@ -233,6 +233,31 @@ pub struct UiTexts {
     pub msg_compact_failed: &'static str,
     pub msg_kernel_path_saved: &'static str,
     pub developer_sub: &'static str,
+    pub kernel_col_name: &'static str,
+    pub kernel_col_status: &'static str,
+    pub kernel_col_version: &'static str,
+    pub kernel_col_actions: &'static str,
+    pub kernel_use: &'static str,
+    pub kernel_in_use: &'static str,
+    pub kernel_install: &'static str,
+    pub kernel_uninstall: &'static str,
+    pub kernel_commands: &'static str,
+    pub kernel_installed: &'static str,
+    pub kernel_not_installed: &'static str,
+    pub kernel_cmd_title: &'static str,
+    pub kernel_cmd_install: &'static str,
+    pub kernel_cmd_uninstall: &'static str,
+    pub kernel_cmd_copy: &'static str,
+    pub kernel_cmd_copied: &'static str,
+    pub kernel_cmd_close: &'static str,
+    pub kernel_action_status: &'static str,
+    pub kernel_installing: &'static str,
+    pub kernel_installed_done: &'static str,
+    pub kernel_uninstalling: &'static str,
+    pub kernel_uninstalled_done: &'static str,
+    pub kernel_switched: &'static str,
+    pub kernel_no_command: &'static str,
+    pub kernel_cmd_failed: &'static str,
     pub btn_refresh_probe: &'static str,
     pub backup_sub: &'static str,
     pub backup_export: &'static str,
@@ -783,7 +808,7 @@ const ZH: UiTexts = UiTexts {
     nav_about: "关于",
     btn_open: "打开",
     nav_backup: "备份",
-    nav_developer: "开发者",
+    nav_developer: "内核",
     nav_manual_paths: "手动路径",
     nav_updates: "更新",
     updates_sub: "检查是否有新版本发布",
@@ -819,7 +844,32 @@ const ZH: UiTexts = UiTexts {
     msg_compacted: "上下文已压缩",
     msg_compact_failed: "压缩失败：{e}",
     msg_kernel_path_saved: "已保存 {e} 的路径",
-    developer_sub: "内核探测结果、路径与环境（排查问题用）",
+    developer_sub: "管理各个智能体内核：安装、升级、卸载，或切换为当前运行的内核。",
+    kernel_col_name: "内核",
+    kernel_col_status: "状态",
+    kernel_col_version: "版本",
+    kernel_col_actions: "操作",
+    kernel_use: "使用",
+    kernel_in_use: "当前使用",
+    kernel_install: "安装",
+    kernel_uninstall: "卸载",
+    kernel_commands: "命令",
+    kernel_installed: "已安装",
+    kernel_not_installed: "未安装",
+    kernel_cmd_title: "安装与卸载命令",
+    kernel_cmd_install: "安装 / 升级",
+    kernel_cmd_uninstall: "卸载",
+    kernel_cmd_copy: "复制",
+    kernel_cmd_copied: "已复制",
+    kernel_cmd_close: "关闭",
+    kernel_action_status: "{e}",
+    kernel_installing: "正在安装{name}内核…",
+    kernel_installed_done: "{name}内核安装完毕",
+    kernel_uninstalling: "正在卸载{name}内核…",
+    kernel_uninstalled_done: "卸载{name}内核完成",
+    kernel_switched: "已切换到{name}内核",
+    kernel_no_command: "该内核没有登记安装命令",
+    kernel_cmd_failed: "命令执行失败：{e}",
     btn_refresh_probe: "重新探测内核",
     backup_sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）",
     backup_export: "导出到文件夹…",
@@ -1366,7 +1416,7 @@ const EN: UiTexts = UiTexts {
     nav_about: "About",
     btn_open: "Open",
     nav_backup: "Backup",
-    nav_developer: "Developer",
+    nav_developer: "Kernels",
     nav_manual_paths: "Manual paths",
     nav_updates: "Updates",
     updates_sub: "Check whether a new release is available",
@@ -1402,7 +1452,32 @@ const EN: UiTexts = UiTexts {
     msg_compacted: "Context compacted",
     msg_compact_failed: "Compaction failed: {e}",
     msg_kernel_path_saved: "Saved path for {e}",
-    developer_sub: "Kernel probe results, paths and environment (for troubleshooting)",
+    developer_sub: "Manage agent kernels: install, upgrade, uninstall, or switch the running kernel.",
+    kernel_col_name: "Kernel",
+    kernel_col_status: "Status",
+    kernel_col_version: "Version",
+    kernel_col_actions: "Actions",
+    kernel_use: "Use",
+    kernel_in_use: "In use",
+    kernel_install: "Install",
+    kernel_uninstall: "Uninstall",
+    kernel_commands: "Commands",
+    kernel_installed: "Installed",
+    kernel_not_installed: "Not installed",
+    kernel_cmd_title: "Install & uninstall commands",
+    kernel_cmd_install: "Install / upgrade",
+    kernel_cmd_uninstall: "Uninstall",
+    kernel_cmd_copy: "Copy",
+    kernel_cmd_copied: "Copied",
+    kernel_cmd_close: "Close",
+    kernel_action_status: "{e}",
+    kernel_installing: "Installing {name} kernel…",
+    kernel_installed_done: "{name} kernel installed",
+    kernel_uninstalling: "Uninstalling {name} kernel…",
+    kernel_uninstalled_done: "{name} kernel uninstalled",
+    kernel_switched: "Switched to {name} kernel",
+    kernel_no_command: "This kernel has no registered install command",
+    kernel_cmd_failed: "Command failed: {e}",
     btn_refresh_probe: "Re-probe kernels",
     backup_sub: "Export or restore the app config (TOML, theme packs, pet packs, checkpoints, run journal)",
     backup_export: "Export to folder…",
@@ -1867,6 +1942,53 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
 }
 
 /// Second half of the static-chrome strings.
+/// Kernel page texts (kept out of `apply_texts_rest` to stay under the line limit).
+fn apply_kernel_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_kernel_installing(t.kernel_installing.into());
+    global.set_kernel_installed_done(t.kernel_installed_done.into());
+    global.set_kernel_uninstalling(t.kernel_uninstalling.into());
+    global.set_kernel_uninstalled_done(t.kernel_uninstalled_done.into());
+    global.set_kernel_switched(t.kernel_switched.into());
+    global.set_kernel_no_command(t.kernel_no_command.into());
+    global.set_kernel_cmd_failed(t.kernel_cmd_failed.into());
+}
+
+/// Git / settings-form texts (kept out of `apply_texts_rest` to stay under
+/// the line limit).
+fn apply_git_settings_texts(app: &crate::AppWindow, t: &UiTexts) {
+    let global = app.global::<crate::Texts>();
+    global.set_btn_open_logs(t.btn_open_logs.into());
+    global.set_section_tools(t.section_tools.into());
+    global.set_ph_tools(t.ph_tools.into());
+    global.set_btn_save_tools(t.btn_save_tools.into());
+    global.set_tools_hint(t.tools_hint.into());
+    global.set_section_budget(t.section_budget.into());
+    global.set_ph_budget(t.ph_budget.into());
+    global.set_btn_save_budget(t.btn_save_budget.into());
+    global.set_section_changes(t.section_changes.into());
+    global.set_section_history(t.section_history.into());
+    global.set_section_kernel(t.section_kernel.into());
+    global.set_section_providers(t.section_providers.into());
+    global.set_section_language(t.section_language.into());
+    global.set_kernel_hint(t.kernel_hint.into());
+    global.set_ph_commit(t.ph_commit.into());
+    global.set_ph_name(t.ph_name.into());
+    global.set_ph_url(t.ph_url.into());
+    global.set_ph_model(t.ph_model.into());
+    global.set_label_model(t.label_model.into());
+    global.set_label_thinking(t.label_thinking.into());
+    global.set_ph_key(t.ph_key.into());
+    global.set_ph_prompt_idle(t.ph_prompt_idle.into());
+    global.set_ph_prompt_running(t.ph_prompt_running.into());
+    global.set_status_not_started(t.status_not_started.into());
+    global.set_status_running(t.status_running.into());
+    global.set_status_idle(t.status_idle.into());
+    global.set_editor_unopened(t.editor_unopened.into());
+    global.set_lang_zh(t.lang_zh.into());
+    global.set_lang_en(t.lang_en.into());
+}
+
 fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_btn_retry(t.btn_retry.into());
@@ -1941,35 +2063,7 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_agent_name(t.ph_agent_name.into());
     global.set_ph_agent_description(t.ph_agent_description.into());
     global.set_agents_hint(t.agents_hint.into());
-    global.set_btn_open_logs(t.btn_open_logs.into());
-    global.set_section_tools(t.section_tools.into());
-    global.set_ph_tools(t.ph_tools.into());
-    global.set_btn_save_tools(t.btn_save_tools.into());
-    global.set_tools_hint(t.tools_hint.into());
-    global.set_section_budget(t.section_budget.into());
-    global.set_ph_budget(t.ph_budget.into());
-    global.set_btn_save_budget(t.btn_save_budget.into());
-    global.set_section_changes(t.section_changes.into());
-    global.set_section_history(t.section_history.into());
-    global.set_section_kernel(t.section_kernel.into());
-    global.set_section_providers(t.section_providers.into());
-    global.set_section_language(t.section_language.into());
-    global.set_kernel_hint(t.kernel_hint.into());
-    global.set_ph_commit(t.ph_commit.into());
-    global.set_ph_name(t.ph_name.into());
-    global.set_ph_url(t.ph_url.into());
-    global.set_ph_model(t.ph_model.into());
-    global.set_label_model(t.label_model.into());
-    global.set_label_thinking(t.label_thinking.into());
-    global.set_ph_key(t.ph_key.into());
-    global.set_ph_prompt_idle(t.ph_prompt_idle.into());
-    global.set_ph_prompt_running(t.ph_prompt_running.into());
-    global.set_status_not_started(t.status_not_started.into());
-    global.set_status_running(t.status_running.into());
-    global.set_status_idle(t.status_idle.into());
-    global.set_editor_unopened(t.editor_unopened.into());
-    global.set_lang_zh(t.lang_zh.into());
-    global.set_lang_en(t.lang_en.into());
+    apply_git_settings_texts(app, t);
 }
 
 /// Applies the settings-overview strings.
@@ -2044,6 +2138,25 @@ fn apply_system_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_create_branch(t.btn_create_branch.into());
     global.set_hint_sound(t.hint_sound.into());
     global.set_developer_sub(t.developer_sub.into());
+    global.set_kernel_col_name(t.kernel_col_name.into());
+    global.set_kernel_col_status(t.kernel_col_status.into());
+    global.set_kernel_col_version(t.kernel_col_version.into());
+    global.set_kernel_col_actions(t.kernel_col_actions.into());
+    global.set_kernel_use(t.kernel_use.into());
+    global.set_kernel_in_use(t.kernel_in_use.into());
+    global.set_kernel_install(t.kernel_install.into());
+    global.set_kernel_uninstall(t.kernel_uninstall.into());
+    global.set_kernel_commands(t.kernel_commands.into());
+    global.set_kernel_installed(t.kernel_installed.into());
+    global.set_kernel_not_installed(t.kernel_not_installed.into());
+    global.set_kernel_cmd_title(t.kernel_cmd_title.into());
+    global.set_kernel_cmd_install(t.kernel_cmd_install.into());
+    global.set_kernel_cmd_uninstall(t.kernel_cmd_uninstall.into());
+    global.set_kernel_cmd_copy(t.kernel_cmd_copy.into());
+    global.set_kernel_cmd_copied(t.kernel_cmd_copied.into());
+    global.set_kernel_cmd_close(t.kernel_cmd_close.into());
+    global.set_kernel_action_status(t.kernel_action_status.into());
+    apply_kernel_texts(app, t);
     global.set_btn_refresh_probe(t.btn_refresh_probe.into());
     global.set_backup_sub(t.backup_sub.into());
     global.set_backup_export(t.backup_export.into());

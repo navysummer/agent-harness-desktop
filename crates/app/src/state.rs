@@ -744,7 +744,8 @@ impl AppState {
                     "未检测到".to_owned()
                 };
                 let current = self.current_kernel();
-                (d.id.0.clone(), d.id.0.clone(), status, d.id == current)
+                let name = ah_kernel_generic::kernel_display(&d.id.0);
+                (d.id.0.clone(), name, status, d.id == current)
             })
             .collect()
     }

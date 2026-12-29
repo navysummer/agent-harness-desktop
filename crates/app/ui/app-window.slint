@@ -83,7 +83,32 @@ export global Texts {
     in-out property <string> ph-branch-name: "新分支名，如 feat/xxx";
     in-out property <string> btn-create-branch: "新建分支";
     in-out property <string> hint-sound: "回合结束时播放提示音";
-    in-out property <string> developer-sub: "内核探测结果、路径与环境（排查问题用）";
+    in-out property <string> developer-sub: "管理各个智能体内核：安装、升级、卸载，或切换为当前运行的内核。";
+    in-out property <string> kernel-col-name: "内核";
+    in-out property <string> kernel-col-status: "状态";
+    in-out property <string> kernel-col-version: "版本";
+    in-out property <string> kernel-col-actions: "操作";
+    in-out property <string> kernel-use: "使用";
+    in-out property <string> kernel-in-use: "当前使用";
+    in-out property <string> kernel-install: "安装";
+    in-out property <string> kernel-uninstall: "卸载";
+    in-out property <string> kernel-commands: "命令";
+    in-out property <string> kernel-installed: "已安装";
+    in-out property <string> kernel-not-installed: "未安装";
+    in-out property <string> kernel-cmd-title: "安装与卸载命令";
+    in-out property <string> kernel-cmd-install: "安装 / 升级";
+    in-out property <string> kernel-cmd-uninstall: "卸载";
+    in-out property <string> kernel-cmd-copy: "复制";
+    in-out property <string> kernel-cmd-copied: "已复制";
+    in-out property <string> kernel-cmd-close: "关闭";
+    in-out property <string> kernel-action-status: "";
+    in-out property <string> kernel-installing: "正在安装{name}内核…";
+    in-out property <string> kernel-installed-done: "{name}内核安装完毕";
+    in-out property <string> kernel-uninstalling: "正在卸载{name}内核…";
+    in-out property <string> kernel-uninstalled-done: "卸载{name}内核完成";
+    in-out property <string> kernel-switched: "已切换到{name}内核";
+    in-out property <string> kernel-no-command: "该内核没有登记安装命令";
+    in-out property <string> kernel-cmd-failed: "命令执行失败：{e}";
     in-out property <string> btn-refresh-probe: "重新探测内核";
     in-out property <string> backup-sub: "导出或恢复应用配置（TOML、主题包、桌宠包、检查点、运行日志）";
     in-out property <string> backup-export: "导出到文件夹…";
@@ -440,6 +465,13 @@ export struct KernelRow {
     name: string,
     status: string,
     active: bool,
+    installed: bool,
+    /// Version string without the leading `v`; empty when unknown.
+    version: string,
+    /// Shell command that installs / upgrades this kernel.
+    install-cmd: string,
+    /// Shell command that uninstalls this kernel.
+    uninstall-cmd: string,
 }
 
 export struct ProviderRow {
@@ -787,6 +819,7 @@ component SettingsNavItem inherits Rectangle {
     border-radius: 8px;
     background: active ? Theme.accent-soft : transparent;
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
@@ -920,6 +953,7 @@ component ShortcutRow inherits Rectangle {
     height: 44px;
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 2px;
         padding-right: 2px;
         Text { text: root.label; font-size: Theme.font-body; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
@@ -990,6 +1024,7 @@ component McpTab inherits Rectangle {
     background: root.active ? Theme.accent : transparent;
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 6px;
@@ -1021,6 +1056,7 @@ component McpServerRow inherits Rectangle {
 
     height: 42px;
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 6px;
         padding-right: 6px;
         spacing: 8px;
@@ -1062,6 +1098,7 @@ component McpServerRow inherits Rectangle {
             icon: "trash";
             size: 14px;
             tint: Theme.text-dim;
+            label: Texts.btn-delete;
             clicked => { root.removed(); }
         }
     }
@@ -1079,6 +1116,7 @@ component McpScopeBlock inherits Rectangle {
     VerticalLayout {
         spacing: 10px;
         HorizontalLayout {
+            cross-axis-alignment: center;
             spacing: 10px;
             Text {
                 text: root.title;
@@ -1332,6 +1370,16 @@ export component AppWindow inherits Window {
     in-out property <string> new-key;
 
     callback switch-kernel(string);
+    callback kernel-commands(string);
+    callback kernel-install(string);
+    callback kernel-uninstall(string);
+    callback kernel-cmd-copy(string);
+    in-out property <bool> kernel-cmd-open: false;
+    in-out property <string> kernel-cmd-name: "";
+    in-out property <string> kernel-cmd-install-text: "";
+    in-out property <string> kernel-cmd-uninstall-text: "";
+    in-out property <string> kernel-cmd-copied: "";
+    in-out property <string> kernel-action-status: "";
     callback activate-provider(string);
     callback remove-provider(string);
     callback probe-provider(string);
@@ -2776,6 +2824,7 @@ export component AppWindow inherits Window {
                                                             icon: "copy";
                                                             size: 13px;
                                                             tint: Theme.text-dim;
+                                                            label: Texts.btn-duplicate;
                                                             clicked => { root.copy-to-clipboard(block.text); }
                                                         }
                                                     }
@@ -3031,6 +3080,7 @@ export component AppWindow inherits Window {
                                         icon: "refresh";
                                         size: 15px;
                                         tint: Theme.text-dim;
+                                        label: Texts.btn-retry;
                                         clicked => { root.retry-prompt(); }
                                     }
                                     Text {
@@ -4579,40 +4629,119 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // ---- Developer ----
+                        // ---- Kernel page (cc-switch style) ----
                         if root.settings-section == "developer": Rectangle {
                             background: Theme.panel;
                             border-radius: Theme.radius;
                             border-width: 1px;
                             border-color: Theme.border;
 
-                            Flickable {
-                                VerticalLayout {
-                                    padding: 24px;
-                                    spacing: 12px;
-                                    alignment: start;
-                                    Text { text: Texts.nav-developer; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; }
-                                    Text { text: Texts.developer-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
-                                    HorizontalLayout {
-                                        spacing: 10px;
-                                        RowButton { label: Texts.btn-refresh-probe; primary: true; clicked => { root.refresh-probe(); } }
-                                        RowButton { label: Texts.btn-open-logs; primary: false; clicked => { root.open-log-dir(); } }
-                                        RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
-                                        Rectangle { horizontal-stretch: 1; }
-                                    }
-                                    Rectangle {
-                                        background: Theme.code-bg;
+                            VerticalLayout {
+                                padding: 24px;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+                                    Text { text: Texts.nav-developer; font-family: Theme.title-font; font-size: Theme.font-title; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    RowButton { label: Texts.btn-refresh-probe; primary: true; clicked => { root.refresh-probe(); } }
+                                    RowButton { label: Texts.btn-open-logs; primary: false; clicked => { root.open-log-dir(); } }
+                                    RowButton { label: Texts.btn-open-config-dir; primary: false; clicked => { root.open-config-dir(); } }
+                                }
+                                Text { text: Texts.developer-sub; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; }
+                                Text { text: root.kernel-action-status; font-size: Theme.font-small; color: Theme.accent; wrap: word-wrap; visible: root.kernel-action-status != ""; }
+
+                                // Column headers
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    Text { text: Texts.kernel-col-name; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 200px; vertical-alignment: center; }
+                                    Text { text: Texts.kernel-col-status; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 130px; vertical-alignment: center; }
+                                    Text { text: Texts.kernel-col-version; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 100px; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text { text: Texts.kernel-col-actions; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; width: 300px; vertical-alignment: center; horizontal-alignment: right; }
+                                }
+
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for kernel in root.kernels: Rectangle {
+                                        height: 56px;
                                         border-radius: 10px;
-                                        border-width: 1px;
-                                        border-color: Theme.border;
-                                        VerticalLayout {
-                                            padding: 12px;
+                                        background: kernel.active ? Theme.nav-active : transparent;
+                                        border-width: kernel.active ? 1px : 0;
+                                        border-color: Theme.accent;
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 10px;
+                                            cross-axis-alignment: center;
+
                                             Text {
-                                                text: root.developer-info;
+                                                text: kernel.name;
+                                                font-size: Theme.font-body;
+                                                font-weight: kernel.active ? 700 : 400;
+                                                color: Theme.text;
+                                                width: 200px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: kernel.installed ? Texts.kernel-installed : Texts.kernel-not-installed;
+                                                font-size: Theme.font-small;
+                                                color: kernel.installed ? Theme.success : Theme.text-dim;
+                                                width: 130px;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: kernel.version == "" ? "—" : "v" + kernel.version;
+                                                font-size: Theme.font-small;
                                                 font-family: Theme.mono-font;
-                                                font-size: 11px;
-                                                color: Theme.code-fg;
-                                                wrap: word-wrap;
+                                                color: Theme.text-dim;
+                                                width: 100px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                cross-axis-alignment: center;
+
+                                                if kernel.active: Text {
+                                                    text: Texts.kernel-in-use;
+                                                    font-size: Theme.font-small;
+                                                    font-weight: 600;
+                                                    color: Theme.accent;
+                                                    vertical-alignment: center;
+                                                    width: 56px;
+                                                }
+                                                if !kernel.active: RowButton {
+                                                    label: Texts.kernel-use;
+                                                    primary: true;
+                                                    enabled: kernel.installed;
+                                                    clicked => { root.switch-kernel(kernel.id); }
+                                                }
+
+                                                RowButton {
+                                                    label: Texts.kernel-install;
+                                                    primary: false;
+                                                    enabled: !kernel.installed && kernel.install-cmd != "";
+                                                    clicked => { root.kernel-install(kernel.id); }
+                                                }
+                                                RowButton {
+                                                    label: Texts.kernel-uninstall;
+                                                    primary: false;
+                                                    enabled: kernel.installed && kernel.uninstall-cmd != "";
+                                                    clicked => { root.kernel-uninstall(kernel.id); }
+                                                }
+                                                RowButton {
+                                                    label: Texts.kernel-commands;
+                                                    primary: false;
+                                                    clicked => { root.kernel-commands(kernel.id); }
+                                                }
                                             }
                                         }
                                     }
@@ -6570,6 +6699,7 @@ export component AppWindow inherits Window {
                 }
             }
 
+
             // ---- MCP scan dialog ----
             if root.mcp-scan-open: Rectangle {
                 background: Theme.scrim;
@@ -6655,6 +6785,126 @@ export component AppWindow inherits Window {
                             RowButton { label: Texts.btn_close; primary: false; clicked => { root.mcp-scan-open = false; } }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // ---- Kernel commands overlay (root level: covers the whole window) ----
+    if root.kernel-cmd-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.scrim;
+
+        TouchArea { clicked => { root.kernel-cmd-open = false; } }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 560px;
+            height: 400px;
+            border-radius: 14px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: Texts.kernel-cmd-title + " · " + root.kernel-cmd-name;
+                        font-family: Theme.title-font;
+                        font-size: Theme.font-body;
+                        font-weight: 700;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "✕";
+                        font-size: 15px;
+                        color: Theme.text-dim;
+                        vertical-alignment: center;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.kernel-cmd-open = false; }
+                        }
+                    }
+                }
+
+                // Install / upgrade command
+                Text { text: Texts.kernel-cmd-install; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.code-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: root.kernel-cmd-install-text;
+                            font-family: Theme.mono-font;
+                            font-size: 11px;
+                            color: Theme.code-fg;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+                            Rectangle { horizontal-stretch: 1; }
+                            RowButton {
+                                label: root.kernel-cmd-copied == "install" ? Texts.kernel-cmd-copied : Texts.kernel-cmd-copy;
+                                primary: false;
+                                clicked => { root.kernel-cmd-copy("install"); }
+                            }
+                        }
+                    }
+                }
+
+                // Uninstall command
+                Text { text: Texts.kernel-cmd-uninstall; font-size: Theme.font-small; font-weight: 600; color: Theme.text-dim; }
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.code-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: root.kernel-cmd-uninstall-text;
+                            font-family: Theme.mono-font;
+                            font-size: 11px;
+                            color: Theme.code-fg;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+                            Rectangle { horizontal-stretch: 1; }
+                            RowButton {
+                                label: root.kernel-cmd-copied == "uninstall" ? Texts.kernel-cmd-copied : Texts.kernel-cmd-copy;
+                                primary: false;
+                                clicked => { root.kernel-cmd-copy("uninstall"); }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Rectangle { horizontal-stretch: 1; }
+                    RowButton { label: Texts.kernel-cmd-close; primary: true; clicked => { root.kernel-cmd-open = false; } }
                 }
             }
         }

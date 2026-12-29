@@ -52,6 +52,65 @@ pub struct KernelSpec {
     /// Whether the CLI has a one-shot headless mode the app can drive.
     /// Launcher-style CLIs (dsh profiles) set this to `false`.
     pub one_shot: bool,
+    /// Install / uninstall shell commands, one pair per host platform.
+    pub install: InstallCommands,
+}
+
+/// Which host platform's package-manager commands to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostPlatform {
+    MacOs,
+    Linux,
+    Windows,
+}
+
+impl HostPlatform {
+    /// The platform this process runs on.
+    #[must_use]
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else if cfg!(target_os = "windows") {
+            Self::Windows
+        } else {
+            Self::Linux
+        }
+    }
+
+    /// Short label shown next to the commands (`macOS` / `Linux` / `Windows`).
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MacOs => "macOS",
+            Self::Linux => "Linux",
+            Self::Windows => "Windows",
+        }
+    }
+}
+
+/// One platform's `(install, uninstall)` command pair.
+pub type CommandPair = (&'static str, &'static str);
+
+/// Install / uninstall commands of one kernel, per platform. The install and
+/// uninstall commands always come from the same package manager (npm ↔ npm,
+/// brew ↔ brew, curl ↔ curl), so the pair stays consistent.
+#[derive(Debug, Clone, Copy)]
+pub struct InstallCommands {
+    pub macos: CommandPair,
+    pub linux: CommandPair,
+    pub windows: CommandPair,
+}
+
+impl InstallCommands {
+    /// The pair for `platform`.
+    #[must_use]
+    pub fn for_platform(self, platform: HostPlatform) -> CommandPair {
+        match platform {
+            HostPlatform::MacOs => self.macos,
+            HostPlatform::Linux => self.linux,
+            HostPlatform::Windows => self.windows,
+        }
+    }
 }
 
 /// The switchable kernel catalogue (order = settings list order).
@@ -68,6 +127,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.claude/settings.json", "~/.claude.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install --cask claude-code", "brew uninstall --cask claude-code" ),
+            linux: ( "npm install -g @anthropic-ai/claude-code@latest", "npm uninstall -g @anthropic-ai/claude-code" ),
+            windows: ( "npm install -g @anthropic-ai/claude-code@latest", "npm uninstall -g @anthropic-ai/claude-code" ),
+        },
     },
     KernelSpec {
         id: "codex",
@@ -81,6 +145,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.codex/config.toml"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install --cask codex", "brew uninstall --cask codex" ),
+            linux: ( "npm install -g @openai/codex@latest", "npm uninstall -g @openai/codex" ),
+            windows: ( "npm install -g @openai/codex@latest", "npm uninstall -g @openai/codex" ),
+        },
     },
     KernelSpec {
         id: "gemini-cli",
@@ -94,6 +163,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.gemini/settings.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install gemini-cli", "brew uninstall --formula gemini-cli" ),
+            linux: ( "npm install -g @google/gemini-cli@latest", "npm uninstall -g @google/gemini-cli" ),
+            windows: ( "npm install -g @google/gemini-cli@latest", "npm uninstall -g @google/gemini-cli" ),
+        },
     },
     KernelSpec {
         id: "grok-build",
@@ -107,6 +181,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.grok/config.toml", "~/.grok/auth.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
+            linux: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
+            windows: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
+        },
     },
     KernelSpec {
         id: "opencode",
@@ -120,6 +199,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.config/opencode/opencode.jsonc"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install anomalyco/tap/opencode-v2", "brew uninstall --formula anomalyco/tap/opencode-v2" ),
+            linux: ( "npm install -g @opencode/cli@latest", "npm uninstall -g @opencode/cli" ),
+            windows: ( "npm install -g @opencode/cli@latest", "npm uninstall -g @opencode/cli" ),
+        },
     },
     KernelSpec {
         id: "openclaw",
@@ -133,6 +217,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: Some("-m"),
         config_files: &["~/.openclaw"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
+            linux: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
+            windows: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
+        },
     },
     KernelSpec {
         id: "hermes",
@@ -146,6 +235,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: Some("-z"),
         config_files: &["~/.hermes/config.yaml"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash", "hermes uninstall --yes" ),
+            linux: ( "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash", "hermes uninstall --yes" ),
+            windows: ( "iex (irm https://hermes-agent.nousresearch.com/install.ps1)", "hermes uninstall --yes" ),
+        },
     },
     KernelSpec {
         id: "minimax-code",
@@ -159,6 +253,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.minimax-code/install.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
+            linux: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
+            windows: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
+        },
     },
     KernelSpec {
         id: "kimi-code",
@@ -172,6 +271,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: Some("-p"),
         config_files: &["~/.kimi-code/config.toml"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
+            linux: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
+            windows: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
+        },
     },
     KernelSpec {
         id: "deepseek-harness",
@@ -185,6 +289,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.dsh/.credentials.yaml", "~/.dsh/profiles"],
         one_shot: false,
+        install: InstallCommands {
+            macos: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
+            linux: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
+            windows: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
+        },
     },
     KernelSpec {
         id: "antigravity",
@@ -198,6 +307,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.gemini/settings.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install --cask antigravity-cli", "brew uninstall --cask antigravity-cli" ),
+            linux: ( "curl -fsSL https://antigravity.google/cli/install.sh | bash", "" ),
+            windows: ( "irm https://antigravity.google/cli/install.ps1 | iex", "" ),
+        },
     },
     KernelSpec {
         id: "oh-my-pi",
@@ -211,6 +325,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.omp/agent/config.yml", "~/.omp/agent/models.yml"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "brew install can1357/tap/omp", "brew uninstall --formula can1357/tap/omp" ),
+            linux: ( "curl -fsSL https://omp.sh/install | sh", "curl -fsSL https://omp.sh/install | sh -s -- --uninstall" ),
+            windows: ( "irm https://omp.sh/install.ps1 | iex", "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall" ),
+        },
     },
     KernelSpec {
         id: "zcode",
@@ -227,6 +346,11 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
             "~/.zcode/v2/provider_config.json",
         ],
         one_shot: false,
+        install: InstallCommands {
+            macos: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
+            linux: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
+            windows: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
+        },
     },
     KernelSpec {
         id: "stepcode",
@@ -240,8 +364,49 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         prompt_flag: None,
         config_files: &["~/.stepcode/config.toml", "~/.stepcode/models.json"],
         one_shot: true,
+        install: InstallCommands {
+            macos: ( "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash", "" ),
+            linux: ( "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash", "" ),
+            windows: ( "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex", "" ),
+        },
     },
 ];
+
+/// Human-readable display name of a kernel id (falls back to the id).
+#[must_use]
+pub fn kernel_display(id: &str) -> String {
+    if id == "pi" {
+        return "Pi".to_owned();
+    }
+    KERNEL_SPECS
+        .iter()
+        .find(|spec| spec.id == id)
+        .map_or_else(|| id.to_owned(), |spec| spec.display.to_owned())
+}
+
+/// Install / uninstall shell commands of one kernel for `platform`
+/// (empty when unknown). The pair always comes from the same package
+/// manager, so `npm install` is paired with `npm uninstall` and so on.
+#[must_use]
+pub fn kernel_commands(id: &str, platform: HostPlatform) -> (&'static str, &'static str) {
+    if id == "pi" {
+        // Pi is the built-in default kernel and lives in its own crate.
+        return match platform {
+            HostPlatform::Windows => (
+                "irm https://pi.dev/install.ps1 | iex",
+                "npm uninstall -g @earendil-works/pi-coding-agent",
+            ),
+            HostPlatform::MacOs | HostPlatform::Linux => (
+                "curl -fsSL https://pi.dev/install.sh | sh",
+                "npm uninstall -g @earendil-works/pi-coding-agent",
+            ),
+        };
+    }
+    KERNEL_SPECS
+        .iter()
+        .find(|spec| spec.id == id)
+        .map_or(("", ""), |spec| spec.install.for_platform(platform))
+}
 
 /// Expands a leading `~/` against `home`.
 fn expand_home(home: &Path, raw: &str) -> PathBuf {

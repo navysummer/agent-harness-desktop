@@ -347,29 +347,32 @@ fn session_tools(state: &AppState) -> Option<String> {
     }
 }
 
+/// Writes `text` to the system clipboard via the platform tool.
+pub(crate) fn copy_to_clipboard(text: &str) {
+    let tool = if cfg!(target_os = "macos") {
+        "pbcopy"
+    } else if cfg!(target_os = "windows") {
+        "clip"
+    } else {
+        "xclip"
+    };
+    if let Ok(mut child) = std::process::Command::new(tool)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            let _ = stdin.write_all(text.as_bytes());
+            let _ = stdin.flush();
+        }
+        let _ = child.wait();
+    }
+}
+
 /// Copies chat text to the system clipboard via the platform tool.
 fn wire_clipboard(app: &AppWindow) {
     app.on_copy_to_clipboard({
-        move |text| {
-            let tool = if cfg!(target_os = "macos") {
-                "pbcopy"
-            } else if cfg!(target_os = "windows") {
-                "clip"
-            } else {
-                "xclip"
-            };
-            if let Ok(mut child) = std::process::Command::new(tool)
-                .stdin(std::process::Stdio::piped())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    use std::io::Write;
-                    let _ = stdin.write_all(text.as_bytes());
-                    let _ = stdin.flush();
-                }
-                let _ = child.wait();
-            }
-        }
+        move |text| copy_to_clipboard(text.as_str())
     });
 }
 
@@ -1129,8 +1132,16 @@ fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(_) => {
+                            let name = ah_kernel_generic::kernel_display(&kernel_id);
                             state.set_current_kernel(KernelId(kernel_id));
                             refresh_all(&app, &state);
+                            app.set_kernel_action_status(
+                                state
+                                    .text()
+                                    .kernel_switched
+                                    .replace("{name}", &name)
+                                    .into(),
+                            );
                         }
                         Err(e) => app.set_probe_status(
                             state
@@ -1561,14 +1572,41 @@ fn slugify(name: &str) -> String {
 }
 
 pub(crate) fn refresh_kernels(app: &AppWindow, state: &AppState) {
+    let detections: std::collections::HashMap<String, ah_domain::KernelDetection> = state
+        .detections()
+        .into_iter()
+        .map(|d| (d.id.0.clone(), d))
+        .collect();
     let rows: Vec<KernelRow> = state
         .kernel_rows()
         .into_iter()
-        .map(|(id, name, status, active)| KernelRow {
-            id: id.into(),
-            name: name.into(),
-            status: status.into(),
-            active,
+        .map(|(id, name, status, active)| {
+            let detection = detections.get(&id);
+            let installed = detection.is_some_and(|d| d.installed);
+            // The version probe returns the CLI's whole `--version` output for
+            // some kernels (OpenClaw prints several lines); the column only
+            // shows the first line, trimmed.
+            let version = detection
+                .and_then(|d| d.version.clone())
+                .unwrap_or_default()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let platform = ah_kernel_generic::HostPlatform::current();
+            let (install_cmd, uninstall_cmd) =
+                ah_kernel_generic::kernel_commands(&id, platform);
+            KernelRow {
+                id: id.into(),
+                name: name.into(),
+                status: status.into(),
+                active,
+                installed,
+                version: version.into(),
+                install_cmd: install_cmd.into(),
+                uninstall_cmd: uninstall_cmd.into(),
+            }
         })
         .collect();
     app.set_kernels(ModelRc::from(Rc::new(VecModel::from(rows))));
@@ -4589,6 +4627,7 @@ fn refresh_developer_info(app: &AppWindow, state: &AppState) {
 /// 设置 → 开发者: probe results + a button to re-probe every kernel.
 fn wire_developer(app: &AppWindow, state: &Arc<AppState>) {
     refresh_developer_info(app, state);
+    wire_kernel_page(app, state);
     app.on_refresh_probe({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -4605,6 +4644,124 @@ fn wire_developer(app: &AppWindow, state: &Arc<AppState>) {
                 });
             });
         }
+    });
+}
+
+/// Settings → 内核: the kernel page (cc-switch style) — show the install /
+/// uninstall commands, run them, and copy them to the clipboard.
+fn wire_kernel_page(app: &AppWindow, state: &Arc<AppState>) {
+    app.set_kernel_action_status("".into());
+    app.on_kernel_commands({
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let platform = ah_kernel_generic::HostPlatform::current();
+            let (install_cmd, uninstall_cmd) =
+                ah_kernel_generic::kernel_commands(id.as_str(), platform);
+            let name = app
+                .get_kernels()
+                .iter()
+                .find(|row| row.id.as_str() == id.as_str())
+                .map_or_else(|| id.to_string(), |row| row.name.to_string());
+            app.set_kernel_cmd_name(name.into());
+            app.set_kernel_cmd_install_text(install_cmd.into());
+            app.set_kernel_cmd_uninstall_text(uninstall_cmd.into());
+            app.set_kernel_cmd_copied("".into());
+            app.set_kernel_cmd_open(true);
+        }
+    });
+
+    app.on_kernel_cmd_copy({
+        let weak = app.as_weak();
+        move |which| {
+            let Some(app) = weak.upgrade() else { return };
+            let text = if which == "install" {
+                app.get_kernel_cmd_install_text().to_string()
+            } else {
+                app.get_kernel_cmd_uninstall_text().to_string()
+            };
+            copy_to_clipboard(&text);
+            app.set_kernel_cmd_copied(which.to_string().into());
+        }
+    });
+
+    // Running an install / uninstall command is a shell job: run it in the
+    // background and re-probe the kernels afterwards.
+    app.on_kernel_install({
+        let weak = app.as_weak();
+        let state = Arc::clone(state);
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            run_kernel_command(&app, &state, id.as_str(), "install");
+        }
+    });
+    app.on_kernel_uninstall({
+        let weak = app.as_weak();
+        let state = Arc::clone(state);
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            run_kernel_command(&app, &state, id.as_str(), "uninstall");
+        }
+    });
+}
+
+/// Runs one kernel's install / uninstall shell command off the UI thread.
+///
+/// The status line reports the action the user took: installing shows
+/// `正在安装{name}内核…` then `{name}内核安装完毕`; uninstalling shows
+/// `正在卸载{name}内核…` then `卸载{name}内核完成`.
+fn run_kernel_command(app: &AppWindow, state: &Arc<AppState>, id: &str, which: &str) {
+    let platform = ah_kernel_generic::HostPlatform::current();
+    let (install_cmd, uninstall_cmd) = ah_kernel_generic::kernel_commands(id, platform);
+    let cmd = if which == "install" {
+        install_cmd
+    } else {
+        uninstall_cmd
+    };
+    let name = ah_kernel_generic::kernel_display(id);
+    let text = state.text();
+    if cmd.is_empty() {
+        app.set_kernel_action_status(text.kernel_no_command.into());
+        return;
+    }
+    let running = if which == "install" {
+        text.kernel_installing.replace("{name}", &name)
+    } else {
+        text.kernel_uninstalling.replace("{name}", &name)
+    };
+    app.set_kernel_action_status(running.into());
+
+    let state = Arc::clone(state);
+    let weak = app.as_weak();
+    let cmd = cmd.to_string();
+    let which = which.to_string();
+    std::thread::spawn(move || {
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&cmd)
+            .output();
+        let message = match output {
+            Ok(out) if out.status.success() => {
+                let text = state.text();
+                if which == "install" {
+                    text.kernel_installed_done.replace("{name}", &name)
+                } else {
+                    text.kernel_uninstalled_done.replace("{name}", &name)
+                }
+            }
+            Ok(out) => state.text().kernel_cmd_failed.replace(
+                "{e}",
+                String::from_utf8_lossy(&out.stderr).trim(),
+            ),
+            Err(e) => state.text().kernel_cmd_failed.replace("{e}", &e.to_string()),
+        };
+        state.refresh_detections();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak.upgrade() else { return };
+            refresh_kernels(&app, &state);
+            app.set_kernel_status(state.status_line().into());
+            app.set_kernel_action_status(message.into());
+        });
     });
 }
 
