@@ -178,6 +178,8 @@ export global Texts {
     in-out property <string> side-workspace: "工作区";
     in-out property <string> side-tools: "工具";
     in-out property <string> msg-no-sessions: "暂无会话";
+    in-out property <string> msg-no-prompts: "还没有指令模板，点「新建指令」添加第一条。";
+    in-out property <string> msg-no-agents: "还没有子智能体定义，点「新建子智能体」添加第一个。";
     in-out property <string> hint-no-sessions: "无需打开项目，直接发送消息即可创建。";
     in-out property <string> hint-keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止";
     in-out property <string> page-models-subtitle: "统一管理提供商、访问凭证与模型能力";
@@ -266,6 +268,7 @@ export global Texts {
     in-out property <string> btn-refresh: "刷新";
     in-out property <string> btn-stage-all: "全部暂存";
     in-out property <string> btn-commit: "提交";
+    in-out property <string> btn-use: "使用";
     in-out property <string> btn-edit: "编辑";
     in-out property <string> btn-import: "导入";
     in-out property <string> btn-delete: "删除";
@@ -1733,6 +1736,7 @@ export component AppWindow inherits Window {
     callback save-agent();
     callback delete-agent(string);
     callback edit-agent(string);
+    callback edit-prompt(int);
     callback resume-session();
     callback model-selected();
     callback thinking-selected();
@@ -4113,6 +4117,17 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                                if root.prompt-rows.length == 0: Rectangle {
+                                    background: Theme.panel;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        alignment: center;
+                                        Text { text: Texts.msg-no-prompts; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; horizontal-alignment: center; }
+                                    }
+                                }
                                 ListView {
                                     vertical-stretch: 1;
                                     for prompt in root.prompt-rows: Rectangle {
@@ -4138,9 +4153,14 @@ export component AppWindow inherits Window {
                                                 }
                                             }
                                             RowButton {
-                                                label: Texts.btn-edit;
+                                                label: Texts.btn-use;
                                                 primary: false;
                                                 clicked => { root.use-prompt(prompt.index); }
+                                            }
+                                            RowButton {
+                                                label: Texts.btn-edit;
+                                                primary: false;
+                                                clicked => { root.edit-prompt(prompt.index); }
                                             }
                                             RowButton {
                                                 label: Texts.btn-delete;
@@ -4149,11 +4169,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         TouchArea {
-                                            clicked => {
-                                                root.prompt-edit-index = prompt.index;
-                                                root.prompt-name = prompt.name;
-                                                root.prompt-text = prompt.preview;
-                                            }
+                                            clicked => { root.edit-prompt(prompt.index); }
                                         }
                                     }
                                 }
@@ -4231,6 +4247,17 @@ export component AppWindow inherits Window {
                                             root.agent-description = "";
                                             root.agent-body = "";
                                         }
+                                    }
+                                }
+                                if root.agent-rows.length == 0: Rectangle {
+                                    background: Theme.panel;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        alignment: center;
+                                        Text { text: Texts.msg-no-agents; font-size: Theme.font-small; color: Theme.text-dim; wrap: word-wrap; horizontal-alignment: center; }
                                     }
                                 }
                                 ListView {

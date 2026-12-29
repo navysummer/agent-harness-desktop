@@ -3293,6 +3293,7 @@ fn refresh_mcp(app: &AppWindow, state: &Arc<AppState>) {
 fn wire_prompts(app: &AppWindow, state: &Arc<AppState>) {
     app.set_prompts_status("".into());
     refresh_prompts(app, state);
+    wire_prompt_edit(app, state);
     app.on_refresh_prompts({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -3305,6 +3306,28 @@ fn wire_prompts(app: &AppWindow, state: &Arc<AppState>) {
     wire_prompt_save(app, state);
     wire_prompt_delete(app, state);
     wire_prompt_use(app, state);
+}
+
+/// Loads a prompt template into the editor form (by index into the store).
+fn wire_prompt_edit(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_edit_prompt({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(template) = state
+                .prompts()
+                .list()
+                .into_iter()
+                .nth(usize::try_from(index).unwrap_or(usize::MAX))
+            else {
+                return;
+            };
+            app.set_prompt_edit_index(index);
+            app.set_prompt_name(template.name.into());
+            app.set_prompt_text(template.text.into());
+        }
+    });
 }
 
 fn wire_prompt_save(app: &AppWindow, state: &Arc<AppState>) {

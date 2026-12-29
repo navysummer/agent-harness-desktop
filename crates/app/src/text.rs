@@ -31,6 +31,8 @@ pub struct UiTexts {
     pub side_workspace: &'static str,
     pub side_tools: &'static str,
     pub msg_no_sessions: &'static str,
+    pub msg_no_prompts: &'static str,
+    pub msg_no_agents: &'static str,
     pub hint_no_sessions: &'static str,
     pub hint_keys: &'static str,
     pub th_name: &'static str,
@@ -393,6 +395,7 @@ pub struct UiTexts {
     pub btn_commit: &'static str,
     pub btn_test: &'static str,
     pub btn_edit: &'static str,
+    pub btn_use: &'static str,
     pub btn_duplicate: &'static str,
     pub btn_import: &'static str,
     pub btn_delete: &'static str,
@@ -687,6 +690,8 @@ const ZH: UiTexts = UiTexts {
     side_workspace: "工作区",
     side_tools: "工具",
     msg_no_sessions: "暂无会话",
+    msg_no_prompts: "还没有指令模板，点「新建指令」添加第一条。",
+    msg_no_agents: "还没有子智能体定义，点「新建子智能体」添加第一个。",
     hint_no_sessions: "无需打开项目，直接发送消息即可创建。",
     hint_keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止",
     th_name: "名称",
@@ -1049,6 +1054,7 @@ const ZH: UiTexts = UiTexts {
     btn_commit: "提交",
     btn_test: "测试",
     btn_edit: "编辑",
+    btn_use: "使用",
     btn_duplicate: "复制",
     btn_import: "导入",
     btn_delete: "删除",
@@ -1339,6 +1345,8 @@ const EN: UiTexts = UiTexts {
     side_workspace: "Workspace",
     side_tools: "Tools",
     msg_no_sessions: "No sessions yet",
+    msg_no_prompts: "No instruction templates yet — click “New instruction” to add one.",
+    msg_no_agents: "No subagent definitions yet — click “New subagent” to add one.",
     hint_no_sessions: "Just send a message to start one — no need to open a project.",
     hint_keys: "Enter to send · ⌘+Enter to queue · Shift+Enter newline · Esc to stop",
     th_name: "Name",
@@ -1701,6 +1709,7 @@ const EN: UiTexts = UiTexts {
     btn_commit: "Commit",
     btn_test: "Test",
     btn_edit: "Edit",
+    btn_use: "Use",
     btn_duplicate: "Duplicate",
     btn_import: "Import",
     btn_delete: "Delete",
@@ -2150,6 +2159,7 @@ fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
     global.set_btn_stage_all(t.btn_stage_all.into());
     global.set_btn_commit(t.btn_commit.into());
     global.set_btn_edit(t.btn_edit.into());
+    global.set_btn_use(t.btn_use.into());
     global.set_btn_duplicate(t.btn_duplicate.into());
     global.set_btn_import(t.btn_import.into());
     global.set_btn_delete(t.btn_delete.into());
@@ -2248,6 +2258,8 @@ fn apply_missing_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_voice_account_ph(t.voice_account_ph.into());
     global.set_voice_key_ph(t.voice_key_ph.into());
     global.set_voice_sub(t.voice_sub.into());
+    global.set_msg_no_prompts(t.msg_no_prompts.into());
+    global.set_msg_no_agents(t.msg_no_agents.into());
     global.set_btn_ok(t.btn_ok.into());
     global.set_btn_save_changes(t.btn_save_changes.into());
     global.set_hint_compaction(t.hint_compaction.into());
