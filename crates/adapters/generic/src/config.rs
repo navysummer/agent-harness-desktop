@@ -134,7 +134,9 @@ pub fn project_mcp_file(id: &str) -> Option<&'static str> {
     match id {
         // Claude Code and MiniMax Code both read their project MCP servers
         // from `.mcp.json` (mcode's `--project` / `approve` / `list` confirm it).
-        "claude-code" | "minimax-code" => Some(".mcp.json"),
+        // Oh My Pi's discovery falls back to standalone `mcp.json` / `.mcp.json`
+        // in the project root (`discovery/mcp-json.ts`).
+        "claude-code" | "minimax-code" | "oh-my-pi" => Some(".mcp.json"),
         "kimi-code" => Some(".kimi-code/mcp.json"),
         _ => None,
     }
@@ -202,7 +204,11 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     };
     let text = String::from_utf8(bytes)
         .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
-    let root: serde_json::Value = match config.flavor {
+    // A 0-byte file (created by a CLI, no servers yet) holds no servers.
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = match config.flavor {
         McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display())))?,
         McpFlavor::Opencode | McpFlavor::Jsonc => parse_jsonc(&text, path)?,
@@ -227,9 +233,18 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
     let Some(map) = value_at(&root, config.key).and_then(serde_json::Value::as_object) else {
         return Ok(Vec::new());
     };
-    Ok(map
-        .iter()
-        .map(|(name, entry)| match config.flavor {
+    Ok(read_servers_from_map(map, config.flavor))
+}
+
+/// Decodes an already-extracted server map into [`McpServer`]s. Kept out of
+/// [`read_servers`] so the public function stays under the line limit.
+fn read_servers_from_map(
+    map: &serde_json::Map<String, serde_json::Value>,
+    flavor: McpFlavor,
+) -> Vec<McpServer> {
+    map.iter()
+        .filter_map(|(name, entry)| entry.as_object().map(|e| (name, e)))
+        .map(|(name, entry)| match flavor {
             // OpenCode: `{ "type": "local", "command": ["npx", "-y", …] }`
             // or `{ "type": "remote", "url": … }`.
             McpFlavor::Opencode => {
@@ -269,15 +284,15 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                     args: entry
                         .get("args")
                         .and_then(serde_json::Value::as_array)
-                        .map_or_else(Vec::new, |args| {
-                            args.iter()
-                                .filter_map(|arg| arg.as_str().map(str::to_owned))
+                        .map_or_else(Vec::new, |a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_owned))
                                 .collect()
                         }),
                     url,
                 }
             }
-            McpFlavor::Json | McpFlavor::Jsonc | McpFlavor::Toml | McpFlavor::Yaml => McpServer {
+            _ => McpServer {
                 name: name.clone(),
                 command: entry
                     .get("command")
@@ -286,9 +301,9 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                 args: entry
                     .get("args")
                     .and_then(serde_json::Value::as_array)
-                    .map_or_else(Vec::new, |args| {
-                        args.iter()
-                            .filter_map(|arg| arg.as_str().map(str::to_owned))
+                    .map_or_else(Vec::new, |a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
                             .collect()
                     }),
                 url: entry
@@ -296,10 +311,8 @@ pub fn read_servers(path: &Path, config: &McpConfig) -> Result<Vec<McpServer>> {
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
             },
-            // dsh rows are decoded by `dsh_read_servers` above.
-            McpFlavor::Dsh => unreachable!(),
         })
-        .collect())
+        .collect()
 }
 
 /// Decodes dsh profile-patch rows into MCP servers (rows named
@@ -519,6 +532,13 @@ fn read_root(path: &Path, config: &McpConfig) -> Result<serde_json::Value> {
     };
     let text = String::from_utf8(bytes)
         .map_err(|_| Error::Storage(format!("{} is not UTF-8", path.display())))?;
+    if text.trim().is_empty() {
+        return Ok(if config.flavor == McpFlavor::Dsh {
+            serde_json::json!([])
+        } else {
+            serde_json::json!({})
+        });
+    }
     match config.flavor {
         McpFlavor::Json | McpFlavor::Antigravity => serde_json::from_str(&text)
             .map_err(|e| Error::InvalidProfile(format!("parsing {}: {e}", path.display()))),
@@ -1443,6 +1463,67 @@ mod tests {
         dir
     }
 
+    /// Real-machine smoke check: the newly wired formats must parse the
+    /// files actually installed on this machine (skipped where absent).
+    #[test]
+    fn installed_kernel_mcp_files_parse() {
+        let Some(home) = ah_infra::home_dir() else {
+            return;
+        };
+        let antigravity = home.join(".gemini").join("config").join("mcp_config.json");
+        if antigravity.exists() {
+            read_servers(&antigravity, &mcp_config("antigravity").expect("config"))
+                .expect("antigravity mcp_config.json parses");
+        }
+        if let Some(patch) = dsh_profile_patch(&home) {
+            read_servers(&patch, &dsh_mcp_config()).expect("dsh profile patch parses");
+        }
+        let omp = home.join(".omp").join("agent").join("mcp.json");
+        if omp.exists() {
+            read_servers(&omp, &mcp_config("oh-my-pi").expect("config"))
+                .expect("omp mcp.json parses");
+        }
+        let openclaw = home.join(".openclaw").join("openclaw.json");
+        if openclaw.exists() {
+            read_servers(&openclaw, &mcp_config("openclaw").expect("config"))
+                .expect("openclaw.json parses");
+        }
+        let grok = home.join(".grok").join("config.toml");
+        if grok.exists() {
+            read_servers(&grok, &mcp_config("grok-build").expect("config"))
+                .expect("grok config.toml parses");
+        }
+        // The whole scan must not panic on a real home.
+        let _ = scan_external_mcp_from(&home);
+    }
+
+    /// A 0-byte file (created by a CLI, no servers yet) reads as empty.
+    #[test]
+    fn zero_byte_file_reads_as_empty() {
+        let dir = temp("empty");
+        let json = dir.join("mcp.json");
+        std::fs::write(&json, "").expect("write");
+        let servers =
+            read_servers(&json, &mcp_config("claude-code").expect("config")).expect("read");
+        assert_eq!(servers, Vec::<ah_domain::McpServer>::new());
+        let patch = dir.join("cordis.patch.yml");
+        std::fs::write(&patch, "").expect("write");
+        let dsh_servers = read_servers(&patch, &dsh_mcp_config()).expect("read");
+        assert_eq!(dsh_servers, Vec::<ah_domain::McpServer>::new());
+        // writing into the empty file must still work (root auto-created).
+        write_server(
+            &json,
+            &mcp_config("claude-code").expect("config"),
+            &McpServer {
+                name: "fs".into(),
+                command: Some("npx".into()),
+                args: vec!["-y".into(), "fs-server".into()],
+                url: None,
+            },
+        )
+        .expect("write");
+    }
+
     #[test]
     fn known_kernels_expose_their_formats() {
         assert!(mcp_config("claude-code").is_some());
@@ -1453,6 +1534,7 @@ mod tests {
         assert!(mcp_config("minimax-code").is_some());
         assert_eq!(project_mcp_file("claude-code"), Some(".mcp.json"));
         assert_eq!(project_mcp_file("minimax-code"), Some(".mcp.json"));
+        assert_eq!(project_mcp_file("oh-my-pi"), Some(".mcp.json"));
         assert_eq!(project_mcp_file("codex"), None);
         assert_eq!(agents_dir("claude-code"), Some("~/.claude/agents"));
         assert_eq!(agents_dir("codex"), None);
