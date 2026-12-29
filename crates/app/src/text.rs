@@ -49,6 +49,7 @@ pub struct UiTexts {
     pub icon_classic: &'static str,
     pub icon_daming: &'static str,
     pub icon_quantum: &'static str,
+    pub icon_yunwei: &'static str,
     pub ph_search_settings: &'static str,
     pub page_settings_general_sub: &'static str,
     pub nav_settings_overview: &'static str,
@@ -661,6 +662,7 @@ const ZH: UiTexts = UiTexts {
     icon_classic: "经典",
     icon_daming: "大明",
     icon_quantum: "量子",
+    icon_yunwei: "韵味",
     ph_search_settings: "搜索设置...",
     page_settings_general_sub: "语言、主题、对话名称与光圈",
     nav_settings_overview: "概览",
@@ -692,7 +694,7 @@ const ZH: UiTexts = UiTexts {
     nav_pet: "桌宠",
     nav_market: "资源市场",
     label_app_icon: "应用图标",
-    hint_icon_theme: "跟随主题 · 大明主题使用红金图标",
+    hint_icon_theme: "经典跟随当前主题色，其余为固定配色",
     label_glow_app: "程序光圈",
     label_glow_screen: "屏幕光圈",
     label_glow_input: "输入框火焰效果",
@@ -1269,6 +1271,7 @@ const EN: UiTexts = UiTexts {
     icon_classic: "Classic",
     icon_daming: "Damming",
     icon_quantum: "Quantum",
+    icon_yunwei: "Charm",
     ph_search_settings: "Search settings...",
     page_settings_general_sub: "Language, theme, chat names and glow",
     nav_settings_overview: "Overview",
@@ -1300,7 +1303,7 @@ const EN: UiTexts = UiTexts {
     nav_pet: "Desktop pet",
     nav_market: "Marketplace",
     label_app_icon: "App icon",
-    hint_icon_theme: "Follows theme · Damming theme uses red-gold icons",
+    hint_icon_theme: "Classic follows the current theme; the others use fixed colours",
     label_glow_app: "App glow",
     label_glow_screen: "Screen glow",
     label_glow_input: "Input flame effect",
@@ -1871,6 +1874,7 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_icon_classic(t.icon_classic.into());
     global.set_icon_daming(t.icon_daming.into());
     global.set_icon_quantum(t.icon_quantum.into());
+    global.set_icon_yunwei(t.icon_yunwei.into());
     global.set_ph_search_settings(t.ph_search_settings.into());
     global.set_page_settings_general_sub(t.page_settings_general_sub.into());
     global.set_nav_settings_overview(t.nav_settings_overview.into());

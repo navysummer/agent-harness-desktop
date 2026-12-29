@@ -201,7 +201,7 @@ export global Texts {
     in-out property <string> nav-pet: "桌宠";
     in-out property <string> nav-market: "资源市场";
     in-out property <string> label-app-icon: "应用图标";
-    in-out property <string> hint-icon-theme: "跟随主题 · 大明主题使用红金图标";
+    in-out property <string> hint-icon-theme: "经典跟随当前主题色，其余为固定配色";
     in-out property <string> label-glow-app: "程序光圈";
     in-out property <string> label-glow-screen: "屏幕光圈";
     in-out property <string> label-glow-input: "输入框火焰效果";
@@ -225,6 +225,7 @@ export global Texts {
     in-out property <string> icon-classic: "经典";
     in-out property <string> icon-daming: "大明";
     in-out property <string> icon-quantum: "量子";
+    in-out property <string> icon-yunwei: "韵味";
     in-out property <string> label-waterfall-run: "选择运行";
     in-out property <string> artifact-created: "新建";
     in-out property <string> artifact-modified: "修改";
@@ -783,6 +784,11 @@ component NavIcon inherits Rectangle {
                     : root.icon == "plus" ? "M12 5 v14 M5 12 h14"
                     : root.icon == "chevron-down" ? "M6 9 l6 6 6 -6"
                     : root.icon == "close" ? "M6 6 l12 12 M18 6 l-12 12"
+                    // The four app-icon variants share one glyph (the harness
+                    // bridge + agent dot); only the tile colour changes.
+                    : root.icon == "icon-classic" || root.icon == "icon-daming"
+                        || root.icon == "icon-quantum" || root.icon == "icon-yunwei"
+                        ? "M7.2 19.2 V11.04 A4.8 4.8 0 0 1 16.8 11.04 V19.2 M12 6.36 m-1.8 0 a1.8 1.8 0 1 0 3.6 0 a1.8 1.8 0 1 0 -3.6 0"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
     }
     TouchArea {
@@ -791,6 +797,60 @@ component NavIcon inherits Rectangle {
     }
     if root.label != "": Tooltip {
         text: @markdown("\{root.label}");
+    }
+}
+
+// One app-icon choice: the same harness glyph on a coloured tile, so the
+// variants differ only in background colour (docs/ui-spec.md §1.2).
+component AppIconCard inherits Rectangle {
+    in property <string> caption;
+    in property <color> tile;
+    in property <bool> active;
+    callback picked();
+
+    height: 96px;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    border-width: active ? 2px : 1px;
+    border-color: active ? Theme.accent : Theme.border;
+    background: Theme.panel;
+
+    VerticalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: 6px;
+
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 9px;
+            background: root.tile;
+
+            VerticalLayout {
+                alignment: center;
+                cross-axis-alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    NavIcon {
+                        icon: "icon-classic";
+                        size: 26px;
+                        tint: white;
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.caption;
+            font-size: Theme.font-small;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
     }
 }
 
@@ -5094,6 +5154,7 @@ export component AppWindow inherits Window {
                                         border-radius: 12px;
                                         border-width: 1px;
                                         border-color: Theme.border;
+                                        horizontal-stretch: 1;
 
                                         VerticalLayout {
                                             padding: 16px;
@@ -5102,51 +5163,11 @@ export component AppWindow inherits Window {
                                             Text { text: Texts.label-app-icon; font-size: Theme.font-body; font-weight: 600; color: Theme.text; }
                                             HorizontalLayout {
                                                 spacing: 12px;
-                                                Rectangle {
-                                                    height: 96px;
-                                                    horizontal-stretch: 1;
-                                                    border-radius: 10px;
-                                                    border-width: root.app-icon-index == 0 ? 2px : 1px;
-                                                    border-color: root.app-icon-index == 0 ? Theme.accent : Theme.border;
-                                                    background: Theme.panel;
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 6px;
-                                                        Text { text: "⬡"; font-size: 30px; horizontal-alignment: center; color: Theme.accent; }
-                                                        Text { text: Texts.icon-classic; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
-                                                    }
-                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 0; root.icon-picked(0); } }
-                                                }
-                                                Rectangle {
-                                                    height: 96px;
-                                                    horizontal-stretch: 1;
-                                                    border-radius: 10px;
-                                                    border-width: root.app-icon-index == 1 ? 2px : 1px;
-                                                    border-color: root.app-icon-index == 1 ? Theme.accent : Theme.border;
-                                                    background: Theme.panel;
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 6px;
-                                                        Text { text: "◈"; font-size: 26px; color: Theme.accent; horizontal-alignment: center; }
-                                                        Text { text: Texts.icon-daming; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
-                                                    }
-                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 1; root.icon-picked(1); } }
-                                                }
-                                                Rectangle {
-                                                    height: 96px;
-                                                    horizontal-stretch: 1;
-                                                    border-radius: 10px;
-                                                    border-width: root.app-icon-index == 2 ? 2px : 1px;
-                                                    border-color: root.app-icon-index == 2 ? Theme.accent : Theme.border;
-                                                    background: Theme.panel;
-                                                    VerticalLayout {
-                                                        alignment: center;
-                                                        spacing: 6px;
-                                                        Text { text: "✳"; font-size: 26px; color: Theme.accent; horizontal-alignment: center; }
-                                                        Text { text: Texts.icon-quantum; font-size: Theme.font-small; color: Theme.text; horizontal-alignment: center; }
-                                                    }
-                                                    TouchArea { mouse-cursor: pointer; clicked => { root.app-icon-index = 2; root.icon-picked(2); } }
-                                                }
+                                                horizontal-stretch: 1;
+                                                AppIconCard { caption: Texts.icon-classic; tile: Theme.accent; active: root.app-icon-index == 0; picked => { root.app-icon-index = 0; root.icon-picked(0); } }
+                                                AppIconCard { caption: Texts.icon-daming; tile: #a8402f; active: root.app-icon-index == 1; picked => { root.app-icon-index = 1; root.icon-picked(1); } }
+                                                AppIconCard { caption: Texts.icon-quantum; tile: #3b6ea5; active: root.app-icon-index == 2; picked => { root.app-icon-index = 2; root.icon-picked(2); } }
+                                                AppIconCard { caption: Texts.icon-yunwei; tile: #7b5ea7; active: root.app-icon-index == 3; picked => { root.app-icon-index = 3; root.icon-picked(3); } }
                                             }
                                             Text { text: Texts.hint-icon-theme; font-size: Theme.font-small; color: Theme.text-dim; }
 
