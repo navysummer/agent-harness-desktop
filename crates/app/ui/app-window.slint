@@ -2852,8 +2852,19 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 12px;
                                         spacing: 8px;
-                                        for block in root.chat-blocks: HorizontalLayout {
+                                        for block in root.chat-blocks: VerticalLayout {
                                             alignment: block.kind == "user" ? LayoutAlignment.end : LayoutAlignment.start;
+                                            spacing: 2px;
+                                            // Role label: the user's own name for their turns, the
+                                            // assistant's name for replies (设置 → 通用 → 我的名称/助手名称).
+                                            if block.kind == "user" || block.kind == "assistant": Text {
+                                                text: block.kind == "user"
+                                                    ? (root.my-name == "" ? Texts.history-role-user : root.my-name)
+                                                    : (root.assistant-name == "" ? Texts.history-role-assistant : root.assistant-name);
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-dim;
+                                                horizontal-alignment: block.kind == "user" ? right : left;
+                                            }
                                             Rectangle {
                                                 background: block.kind == "user" ? Theme.accent-soft
                                                     : block.kind == "tool" ? Theme.panel-raised
@@ -5136,6 +5147,7 @@ export component AppWindow inherits Window {
                                                 Text { text: Texts.label-assistant-name; width: 140px; font-size: Theme.font-body; color: Theme.text; vertical-alignment: center; }
                                                 Rectangle { horizontal-stretch: 1; }
                                                 LineEdit { text <=> root.assistant-name; width: 320px; horizontal-alignment: right; }
+                                                RowButton { label: Texts.btn-save; primary: false; clicked => { root.save-profile(); } }
                                             }
                                             VerticalLayout { padding-top: 6px; Text { text: Texts.hint-profile-name; font-size: Theme.font-small; color: Theme.text-dim; } }
                                             Rectangle { height: 1px; background: Theme.border; }
