@@ -1930,7 +1930,8 @@ export component AppWindow inherits Window {
         // ---- Main area ----
         VerticalLayout {
             Rectangle {
-                background: Theme.background;
+                // `glow-screen` tints the whole window background (屏幕光圈).
+                background: root.glow-screen ? Theme.glow-screen : Theme.background;
 
                 VerticalLayout {
                     padding: root.current-page == "sessions" || root.current-page == "console" ? 12px : 24px;
