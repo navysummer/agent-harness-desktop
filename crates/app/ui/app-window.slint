@@ -782,6 +782,7 @@ component NavIcon inherits Rectangle {
                     : root.icon == "key" ? "M15 5 a4 4 0 1 0 1.2 7.8 L20 16.6 V19 h-2.4 v-2.4 H15 V14 h-2.2 z"
                     : root.icon == "plus" ? "M12 5 v14 M5 12 h14"
                     : root.icon == "chevron-down" ? "M6 9 l6 6 6 -6"
+                    : root.icon == "close" ? "M6 6 l12 12 M18 6 l-12 12"
                     : "M3 7 a1 1 0 0 1 1 -1 h5 l2 2 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1 -1 1 h-16 a1 1 0 0 1 -1 -1 z M8 12 h8 M8 15 h5";
     }
     TouchArea {
@@ -1265,14 +1266,19 @@ component ComposerSelect inherits Rectangle {
                 for opt[index] in root.options: Rectangle {
                     height: 32px;
                     background: index == root.current-index ? Theme.nav-active : transparent;
-                    Text {
-                        text: opt;
-                        font-size: 12px;
-                        color: Theme.text;
-                        vertical-alignment: center;
-                        horizontal-alignment: left;
+                    HorizontalLayout {
                         padding-left: 10px;
-                        overflow: elide;
+                        padding-right: 10px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: opt;
+                            font-size: 12px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
                     }
                     TouchArea {
                         mouse-cursor: pointer;
@@ -6722,13 +6728,11 @@ export component AppWindow inherits Window {
                                 color: Theme.text;
                                 horizontal-stretch: 1;
                             }
-                            Text {
-                                text: "✕";
-                                color: Theme.text-dim;
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.mcp-scan-open = false; }
-                                }
+                            NavIcon {
+                                icon: "close";
+                                size: 16px;
+                                tint: Theme.text-dim;
+                                clicked => { root.mcp-scan-open = false; }
                             }
                         }
                         Text {
@@ -6826,15 +6830,11 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                     }
-                    Text {
-                        text: "✕";
-                        font-size: 15px;
-                        color: Theme.text-dim;
-                        vertical-alignment: center;
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.kernel-cmd-open = false; }
-                        }
+                    NavIcon {
+                        icon: "close";
+                        size: 16px;
+                        tint: Theme.text-dim;
+                        clicked => { root.kernel-cmd-open = false; }
                     }
                 }
 
