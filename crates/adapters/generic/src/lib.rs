@@ -128,9 +128,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.claude/settings.json", "~/.claude.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install --cask claude-code", "brew uninstall --cask claude-code" ),
-            linux: ( "npm install -g @anthropic-ai/claude-code@latest", "npm uninstall -g @anthropic-ai/claude-code" ),
-            windows: ( "npm install -g @anthropic-ai/claude-code@latest", "npm uninstall -g @anthropic-ai/claude-code" ),
+            macos: (
+                "brew install --cask claude-code",
+                "brew uninstall --cask claude-code",
+            ),
+            linux: (
+                "npm install -g @anthropic-ai/claude-code@latest",
+                "npm uninstall -g @anthropic-ai/claude-code",
+            ),
+            windows: (
+                "npm install -g @anthropic-ai/claude-code@latest",
+                "npm uninstall -g @anthropic-ai/claude-code",
+            ),
         },
     },
     KernelSpec {
@@ -146,9 +155,15 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.codex/config.toml"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install --cask codex", "brew uninstall --cask codex" ),
-            linux: ( "npm install -g @openai/codex@latest", "npm uninstall -g @openai/codex" ),
-            windows: ( "npm install -g @openai/codex@latest", "npm uninstall -g @openai/codex" ),
+            macos: ("brew install --cask codex", "brew uninstall --cask codex"),
+            linux: (
+                "npm install -g @openai/codex@latest",
+                "npm uninstall -g @openai/codex",
+            ),
+            windows: (
+                "npm install -g @openai/codex@latest",
+                "npm uninstall -g @openai/codex",
+            ),
         },
     },
     KernelSpec {
@@ -164,9 +179,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.gemini/settings.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install gemini-cli", "brew uninstall --formula gemini-cli" ),
-            linux: ( "npm install -g @google/gemini-cli@latest", "npm uninstall -g @google/gemini-cli" ),
-            windows: ( "npm install -g @google/gemini-cli@latest", "npm uninstall -g @google/gemini-cli" ),
+            macos: (
+                "brew install gemini-cli",
+                "brew uninstall --formula gemini-cli",
+            ),
+            linux: (
+                "npm install -g @google/gemini-cli@latest",
+                "npm uninstall -g @google/gemini-cli",
+            ),
+            windows: (
+                "npm install -g @google/gemini-cli@latest",
+                "npm uninstall -g @google/gemini-cli",
+            ),
         },
     },
     KernelSpec {
@@ -182,9 +206,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.grok/config.toml", "~/.grok/auth.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
-            linux: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
-            windows: ( "npm install -g @xai-official/grok@latest", "npm uninstall -g @xai-official/grok" ),
+            macos: (
+                "npm install -g @xai-official/grok@latest",
+                "npm uninstall -g @xai-official/grok",
+            ),
+            linux: (
+                "npm install -g @xai-official/grok@latest",
+                "npm uninstall -g @xai-official/grok",
+            ),
+            windows: (
+                "npm install -g @xai-official/grok@latest",
+                "npm uninstall -g @xai-official/grok",
+            ),
         },
     },
     KernelSpec {
@@ -200,9 +233,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.config/opencode/opencode.jsonc"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install anomalyco/tap/opencode-v2", "brew uninstall --formula anomalyco/tap/opencode-v2" ),
-            linux: ( "npm install -g @opencode/cli@latest", "npm uninstall -g @opencode/cli" ),
-            windows: ( "npm install -g @opencode/cli@latest", "npm uninstall -g @opencode/cli" ),
+            macos: (
+                "brew install anomalyco/tap/opencode-v2",
+                "brew uninstall --formula anomalyco/tap/opencode-v2",
+            ),
+            linux: (
+                "npm install -g @opencode/cli@latest",
+                "npm uninstall -g @opencode/cli",
+            ),
+            windows: (
+                "npm install -g @opencode/cli@latest",
+                "npm uninstall -g @opencode/cli",
+            ),
         },
     },
     KernelSpec {
@@ -218,9 +260,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.openclaw"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
-            linux: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
-            windows: ( "npm install -g openclaw@latest", "npm uninstall -g openclaw" ),
+            macos: (
+                "npm install -g openclaw@latest",
+                "npm uninstall -g openclaw",
+            ),
+            linux: (
+                "npm install -g openclaw@latest",
+                "npm uninstall -g openclaw",
+            ),
+            windows: (
+                "npm install -g openclaw@latest",
+                "npm uninstall -g openclaw",
+            ),
         },
     },
     KernelSpec {
@@ -236,9 +287,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.hermes/config.yaml"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash", "hermes uninstall --yes" ),
-            linux: ( "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash", "hermes uninstall --yes" ),
-            windows: ( "iex (irm https://hermes-agent.nousresearch.com/install.ps1)", "hermes uninstall --yes" ),
+            macos: (
+                "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+                "hermes uninstall --yes",
+            ),
+            linux: (
+                "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+                "hermes uninstall --yes",
+            ),
+            windows: (
+                "iex (irm https://hermes-agent.nousresearch.com/install.ps1)",
+                "hermes uninstall --yes",
+            ),
         },
     },
     KernelSpec {
@@ -254,9 +314,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.minimax-code/install.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
-            linux: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
-            windows: ( "npm install -g @minimax-ai/code@latest", "npm uninstall -g @minimax-ai/code" ),
+            macos: (
+                "npm install -g @minimax-ai/code@latest",
+                "npm uninstall -g @minimax-ai/code",
+            ),
+            linux: (
+                "npm install -g @minimax-ai/code@latest",
+                "npm uninstall -g @minimax-ai/code",
+            ),
+            windows: (
+                "npm install -g @minimax-ai/code@latest",
+                "npm uninstall -g @minimax-ai/code",
+            ),
         },
     },
     KernelSpec {
@@ -272,9 +341,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.kimi-code/config.toml"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
-            linux: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
-            windows: ( "npm install -g @moonshot-ai/kimi-code", "npm uninstall -g @moonshot-ai/kimi-code" ),
+            macos: (
+                "npm install -g @moonshot-ai/kimi-code",
+                "npm uninstall -g @moonshot-ai/kimi-code",
+            ),
+            linux: (
+                "npm install -g @moonshot-ai/kimi-code",
+                "npm uninstall -g @moonshot-ai/kimi-code",
+            ),
+            windows: (
+                "npm install -g @moonshot-ai/kimi-code",
+                "npm uninstall -g @moonshot-ai/kimi-code",
+            ),
         },
     },
     KernelSpec {
@@ -290,9 +368,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.dsh/.credentials.yaml", "~/.dsh/profiles"],
         one_shot: false,
         install: InstallCommands {
-            macos: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
-            linux: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
-            windows: ( "npm install -g @deepseek-ai/dsh@latest", "npm uninstall -g @deepseek-ai/dsh" ),
+            macos: (
+                "npm install -g @deepseek-ai/dsh@latest",
+                "npm uninstall -g @deepseek-ai/dsh",
+            ),
+            linux: (
+                "npm install -g @deepseek-ai/dsh@latest",
+                "npm uninstall -g @deepseek-ai/dsh",
+            ),
+            windows: (
+                "npm install -g @deepseek-ai/dsh@latest",
+                "npm uninstall -g @deepseek-ai/dsh",
+            ),
         },
     },
     KernelSpec {
@@ -308,9 +395,15 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.gemini/settings.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install --cask antigravity-cli", "brew uninstall --cask antigravity-cli" ),
-            linux: ( "curl -fsSL https://antigravity.google/cli/install.sh | bash", "" ),
-            windows: ( "irm https://antigravity.google/cli/install.ps1 | iex", "" ),
+            macos: (
+                "brew install --cask antigravity-cli",
+                "brew uninstall --cask antigravity-cli",
+            ),
+            linux: (
+                "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+                "",
+            ),
+            windows: ("irm https://antigravity.google/cli/install.ps1 | iex", ""),
         },
     },
     KernelSpec {
@@ -326,9 +419,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.omp/agent/config.yml", "~/.omp/agent/models.yml"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "brew install can1357/tap/omp", "brew uninstall --formula can1357/tap/omp" ),
-            linux: ( "curl -fsSL https://omp.sh/install | sh", "curl -fsSL https://omp.sh/install | sh -s -- --uninstall" ),
-            windows: ( "irm https://omp.sh/install.ps1 | iex", "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall" ),
+            macos: (
+                "brew install can1357/tap/omp",
+                "brew uninstall --formula can1357/tap/omp",
+            ),
+            linux: (
+                "curl -fsSL https://omp.sh/install | sh",
+                "curl -fsSL https://omp.sh/install | sh -s -- --uninstall",
+            ),
+            windows: (
+                "irm https://omp.sh/install.ps1 | iex",
+                "& ([scriptblock]::Create((irm https://omp.sh/install.ps1))) -Uninstall",
+            ),
         },
     },
     KernelSpec {
@@ -347,9 +449,9 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         ],
         one_shot: false,
         install: InstallCommands {
-            macos: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
-            linux: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
-            windows: ( "npm install -g zcode-cli", "npm uninstall -g zcode-cli" ),
+            macos: ("npm install -g zcode-cli", "npm uninstall -g zcode-cli"),
+            linux: ("npm install -g zcode-cli", "npm uninstall -g zcode-cli"),
+            windows: ("npm install -g zcode-cli", "npm uninstall -g zcode-cli"),
         },
     },
     KernelSpec {
@@ -365,9 +467,18 @@ pub const KERNEL_SPECS: &[KernelSpec] = &[
         config_files: &["~/.stepcode/config.toml", "~/.stepcode/models.json"],
         one_shot: true,
         install: InstallCommands {
-            macos: ( "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash", "" ),
-            linux: ( "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash", "" ),
-            windows: ( "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex", "" ),
+            macos: (
+                "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash",
+                "",
+            ),
+            linux: (
+                "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash",
+                "",
+            ),
+            windows: (
+                "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex",
+                "",
+            ),
         },
     },
 ];

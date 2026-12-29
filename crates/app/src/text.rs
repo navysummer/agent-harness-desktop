@@ -118,6 +118,12 @@ pub struct UiTexts {
     pub nav_console: &'static str,
     pub page_console: &'static str,
     pub msg_console_todo: &'static str,
+    pub harness_title: &'static str,
+    pub harness_powered_by: &'static str,
+    pub harness_inspect_current: &'static str,
+    pub harness_no_session_hint: &'static str,
+    pub harness_status: &'static str,
+    pub harness_context: &'static str,
     pub msg_coming_soon: &'static str,
     pub shortcut_palette: &'static str,
     pub shortcut_open_settings: &'static str,
@@ -439,6 +445,7 @@ pub struct UiTexts {
     pub ph_tools: &'static str,
     pub btn_save_tools: &'static str,
     pub tools_hint: &'static str,
+    pub tools_empty: &'static str,
     pub msg_tools_saved: &'static str,
     pub msg_tools_failed: &'static str,
     pub msg_budget_exceeded: &'static str,
@@ -731,6 +738,12 @@ const ZH: UiTexts = UiTexts {
     nav_console: "控制台",
     page_console: "Harness 控制台",
     msg_console_todo: "该视图暂未实现",
+    harness_title: "Harness 控制台",
+    harness_powered_by: "由当前智能体内核驱动",
+    harness_inspect_current: "查看当前会话的 Runtime、上下文、工具和事件。",
+    harness_no_session_hint: "选择或启动一个会话后，即可检查 Harness 状态。",
+    harness_status: "状态",
+    harness_context: "上下文",
     msg_coming_soon: "该功能即将上线，敬请期待",
     shortcut_palette: "打开命令面板",
     shortcut_open_settings: "打开设置",
@@ -1052,6 +1065,7 @@ const ZH: UiTexts = UiTexts {
     ph_tools: "逗号分隔，如 read,edit（留空不限制）",
     btn_save_tools: "保存白名单",
     tools_hint: "下次新建会话生效",
+    tools_empty: "未设置工具白名单（不限制工具）",
     msg_tools_saved: "工具白名单已保存",
     msg_tools_failed: "保存失败：{e}",
     msg_budget_exceeded: "已达到预算上限，发送已停止；可在设置页调整或清零",
@@ -1340,6 +1354,12 @@ const EN: UiTexts = UiTexts {
     nav_console: "Console",
     page_console: "Harness Console",
     msg_console_todo: "This view is not implemented yet",
+    harness_title: "Harness console",
+    harness_powered_by: "Powered by the active kernel",
+    harness_inspect_current: "Inspect the current session's runtime, context, tools and events.",
+    harness_no_session_hint: "Pick or start a session to inspect the harness.",
+    harness_status: "Status",
+    harness_context: "Context",
     msg_coming_soon: "Coming soon",
     shortcut_palette: "Open command palette",
     shortcut_open_settings: "Open settings",
@@ -1661,6 +1681,7 @@ const EN: UiTexts = UiTexts {
     ph_tools: "Comma separated, e.g. read,edit (empty = no limit)",
     btn_save_tools: "Save allowlist",
     tools_hint: "Applies to future sessions",
+    tools_empty: "No tool allowlist set (all tools allowed)",
     msg_tools_saved: "Tool allowlist saved",
     msg_tools_failed: "Save failed: {e}",
     msg_budget_exceeded: "Budget reached; sending stopped. Adjust or clear it in Settings",
@@ -1967,6 +1988,7 @@ fn apply_git_settings_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_ph_tools(t.ph_tools.into());
     global.set_btn_save_tools(t.btn_save_tools.into());
     global.set_tools_hint(t.tools_hint.into());
+    global.set_tools_empty(t.tools_empty.into());
     global.set_section_budget(t.section_budget.into());
     global.set_ph_budget(t.ph_budget.into());
     global.set_btn_save_budget(t.btn_save_budget.into());
@@ -1994,6 +2016,15 @@ fn apply_git_settings_texts(app: &crate::AppWindow, t: &UiTexts) {
 }
 
 fn apply_texts_rest(app: &crate::AppWindow, t: &UiTexts) {
+    {
+        let global = app.global::<crate::Texts>();
+        global.set_harness_title(t.harness_title.into());
+        global.set_harness_powered_by(t.harness_powered_by.into());
+        global.set_harness_inspect_current(t.harness_inspect_current.into());
+        global.set_harness_no_session_hint(t.harness_no_session_hint.into());
+        global.set_harness_status(t.harness_status.into());
+        global.set_harness_context(t.harness_context.into());
+    }
     let global = app.global::<crate::Texts>();
     global.set_btn_retry(t.btn_retry.into());
     global.set_btn_fork(t.btn_fork.into());

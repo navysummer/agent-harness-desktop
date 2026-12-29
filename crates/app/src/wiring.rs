@@ -371,9 +371,7 @@ pub(crate) fn copy_to_clipboard(text: &str) {
 
 /// Copies chat text to the system clipboard via the platform tool.
 fn wire_clipboard(app: &AppWindow) {
-    app.on_copy_to_clipboard({
-        move |text| copy_to_clipboard(text.as_str())
-    });
+    app.on_copy_to_clipboard(move |text| copy_to_clipboard(text.as_str()));
 }
 
 fn wire_attach_file(app: &AppWindow) {
@@ -1136,11 +1134,7 @@ fn wire_switch_kernel(app: &AppWindow, state: Arc<AppState>) {
                             state.set_current_kernel(KernelId(kernel_id));
                             refresh_all(&app, &state);
                             app.set_kernel_action_status(
-                                state
-                                    .text()
-                                    .kernel_switched
-                                    .replace("{name}", &name)
-                                    .into(),
+                                state.text().kernel_switched.replace("{name}", &name).into(),
                             );
                         }
                         Err(e) => app.set_probe_status(
@@ -1595,8 +1589,7 @@ pub(crate) fn refresh_kernels(app: &AppWindow, state: &AppState) {
                 .trim()
                 .to_owned();
             let platform = ah_kernel_generic::HostPlatform::current();
-            let (install_cmd, uninstall_cmd) =
-                ah_kernel_generic::kernel_commands(&id, platform);
+            let (install_cmd, uninstall_cmd) = ah_kernel_generic::kernel_commands(&id, platform);
             KernelRow {
                 id: id.into(),
                 name: name.into(),
@@ -4749,11 +4742,14 @@ fn run_kernel_command(app: &AppWindow, state: &Arc<AppState>, id: &str, which: &
                     text.kernel_uninstalled_done.replace("{name}", &name)
                 }
             }
-            Ok(out) => state.text().kernel_cmd_failed.replace(
-                "{e}",
-                String::from_utf8_lossy(&out.stderr).trim(),
-            ),
-            Err(e) => state.text().kernel_cmd_failed.replace("{e}", &e.to_string()),
+            Ok(out) => state
+                .text()
+                .kernel_cmd_failed
+                .replace("{e}", String::from_utf8_lossy(&out.stderr).trim()),
+            Err(e) => state
+                .text()
+                .kernel_cmd_failed
+                .replace("{e}", &e.to_string()),
         };
         state.refresh_detections();
         let _ = slint::invoke_from_event_loop(move || {
