@@ -3803,14 +3803,14 @@ export component AppWindow inherits Window {
                                             padding-top: 10px;
                                             padding-bottom: 10px;
                                             spacing: 8px;
-                                            Text { text: Texts.th-name; width: 220px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-protocol; width: 150px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-models; width: 60px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-capabilities; width: 110px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-badge; width: 80px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-updated; width: 100px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-gateway; width: 60px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
-                                            Text { text: Texts.th-actions; horizontal-stretch: 1; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; horizontal-alignment: right; }
+                                            Text { text: Texts.th-name; width: 170px; horizontal-stretch: 1; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            Text { text: Texts.th-protocol; width: 110px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            Text { text: Texts.th-models; width: 50px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: Texts.th-capabilities; width: 90px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            Text { text: Texts.th-badge; width: 72px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: Texts.th-updated; width: 80px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                            Text { text: Texts.th-gateway; width: 50px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; }
+                                            Text { text: Texts.th-actions; width: 150px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; horizontal-alignment: right; }
                                         }
                                         Rectangle { height: 1px; background: Theme.border; }
 
@@ -3825,7 +3825,8 @@ export component AppWindow inherits Window {
                                                     spacing: 8px;
                                                     // 名称: avatar + name + url
                                                     VerticalLayout {
-                                                        width: 220px;
+                                                        width: 170px;
+                                                        horizontal-stretch: 1;
                                                         alignment: center;
                                                         HorizontalLayout {
                                                             spacing: 8px;
@@ -3862,21 +3863,21 @@ export component AppWindow inherits Window {
                                                         }
                                                     }
                                                     // 协议
-                                                    Text { text: provider.protocol; width: 150px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                                    Text { text: provider.protocol; width: 110px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
                                                     // 模型数
-                                                    Text { text: provider.models-count; width: 60px; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
+                                                    Text { text: provider.models-count; width: 50px; font-size: Theme.font-small; color: Theme.text; vertical-alignment: center; }
                                                     // 能力
-                                                    Text { text: provider.capabilities == "" ? "—" : provider.capabilities; width: 110px; font-size: Theme.font-small; color: provider.capabilities == "" ? Theme.text-dim : Theme.accent; vertical-alignment: center; overflow: elide; }
+                                                    Text { text: provider.capabilities == "" ? "—" : provider.capabilities; width: 90px; font-size: Theme.font-small; color: provider.capabilities == "" ? Theme.text-dim : Theme.accent; vertical-alignment: center; overflow: elide; }
                                                     // 标识 pill
                                                     Rectangle {
-                                                        width: 80px;
+                                                        width: 72px;
                                                         VerticalLayout {
                                                             alignment: center;
                                                             Rectangle {
                                                                 height: 20px;
                                                                 border-radius: 6px;
                                                                 background: Theme.accent-soft;
-                                                                width: 74px;
+                                                                width: 68px;
                                                                 Text {
                                                                     text: provider.account;
                                                                     font-size: 10px;
@@ -3884,16 +3885,16 @@ export component AppWindow inherits Window {
                                                                     horizontal-alignment: center;
                                                                     vertical-alignment: center;
                                                                     overflow: elide;
-                                                                    width: 74px;
+                                                                    width: 68px;
                                                                 }
                                                             }
                                                         }
                                                     }
                                                     // 更新时间
-                                                    Text { text: provider.updated; width: 100px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
+                                                    Text { text: provider.updated; width: 80px; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; overflow: elide; }
                                                     // 网关 toggle
                                                     VerticalLayout {
-                                                        width: 60px;
+                                                        width: 50px;
                                                         alignment: center;
                                                         GoldSwitch {
                                                             checked: provider.active;
@@ -3903,7 +3904,7 @@ export component AppWindow inherits Window {
                                                     }
                                                     // 操作
                                                     HorizontalLayout {
-                                                        horizontal-stretch: 1;
+                                                        width: 150px;
                                                         cross-axis-alignment: center;
                                                         spacing: 10px;
                                                         Text { text: Texts.btn-test; font-size: Theme.font-small; color: Theme.text-dim; vertical-alignment: center; TouchArea { mouse-cursor: pointer; clicked => { root.probe-provider(provider.id); } } }
