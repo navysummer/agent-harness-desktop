@@ -74,7 +74,6 @@ pub struct UiTexts {
     pub btn_open_config_dir: &'static str,
     pub nav_settings_general: &'static str,
     pub nav_settings_ai: &'static str,
-    pub nav_settings_providers: &'static str,
     pub nav_settings_prompts: &'static str,
     pub nav_settings_agents: &'static str,
     pub nav_settings_workspace: &'static str,
@@ -502,6 +501,13 @@ pub struct UiTexts {
     pub kernel_hint: &'static str,
     pub ph_commit: &'static str,
     pub ph_name: &'static str,
+    pub label_api_format: &'static str,
+    pub btn_fetch_models: &'static str,
+    pub provider_models_title: &'static str,
+    pub msg_fetching_models: &'static str,
+    pub msg_fetch_models_failed: &'static str,
+    pub msg_fetch_models_empty: &'static str,
+    pub msg_provider_models_saved: &'static str,
     pub ph_url: &'static str,
     pub ph_model: &'static str,
     pub label_model: &'static str,
@@ -733,7 +739,6 @@ const ZH: UiTexts = UiTexts {
     btn_open_config_dir: "打开配置目录",
     nav_settings_general: "通用",
     nav_settings_ai: "AI",
-    nav_settings_providers: "提供商",
     nav_settings_prompts: "指令",
     nav_settings_agents: "子智能体",
     nav_settings_workspace: "项目与日志",
@@ -1161,6 +1166,13 @@ const ZH: UiTexts = UiTexts {
     kernel_hint: "默认 pi；点击“启用”切换当前内核",
     ph_commit: "提交信息",
     ph_name: "名称",
+    label_api_format: "接口格式",
+    btn_fetch_models: "获取模型",
+    provider_models_title: "选择模型",
+    msg_fetching_models: "正在获取模型列表…",
+    msg_fetch_models_failed: "获取模型失败：{e}",
+    msg_fetch_models_empty: "该接口没有返回任何模型",
+    msg_provider_models_saved: "已保存 {e} 个模型",
     ph_url: "API 基础地址（https://…）",
     ph_model: "模型",
     label_model: "模型",
@@ -1388,7 +1400,6 @@ const EN: UiTexts = UiTexts {
     btn_open_config_dir: "Open config dir",
     nav_settings_general: "General",
     nav_settings_ai: "AI",
-    nav_settings_providers: "Providers",
     nav_settings_prompts: "Instructions",
     nav_settings_agents: "Subagents",
     nav_settings_workspace: "Project & logs",
@@ -1816,6 +1827,13 @@ const EN: UiTexts = UiTexts {
     kernel_hint: "Default pi; click Enable to switch the active kernel",
     ph_commit: "Commit message",
     ph_name: "Name",
+    label_api_format: "API format",
+    btn_fetch_models: "Fetch models",
+    provider_models_title: "Select models",
+    msg_fetching_models: "Fetching model list…",
+    msg_fetch_models_failed: "Failed to fetch models: {e}",
+    msg_fetch_models_empty: "This endpoint returned no models",
+    msg_provider_models_saved: "Saved {e} models",
     ph_url: "API base URL (https://…)",
     ph_model: "Model",
     label_model: "Model",
@@ -2019,7 +2037,6 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_nav_settings_general(t.nav_settings_general.into());
     apply_overview_texts(app, t);
     global.set_nav_settings_ai(t.nav_settings_ai.into());
-    global.set_nav_settings_providers(t.nav_settings_providers.into());
     global.set_nav_settings_prompts(t.nav_settings_prompts.into());
     global.set_nav_settings_agents(t.nav_settings_agents.into());
     global.set_nav_settings_workspace(t.nav_settings_workspace.into());
@@ -2119,6 +2136,13 @@ fn apply_git_settings_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_kernel_hint(t.kernel_hint.into());
     global.set_ph_commit(t.ph_commit.into());
     global.set_ph_name(t.ph_name.into());
+    global.set_label_api_format(t.label_api_format.into());
+    global.set_btn_fetch_models(t.btn_fetch_models.into());
+    global.set_provider_models_title(t.provider_models_title.into());
+    global.set_msg_fetching_models(t.msg_fetching_models.into());
+    global.set_msg_fetch_models_failed(t.msg_fetch_models_failed.into());
+    global.set_msg_fetch_models_empty(t.msg_fetch_models_empty.into());
+    global.set_msg_provider_models_saved(t.msg_provider_models_saved.into());
     global.set_ph_url(t.ph_url.into());
     global.set_ph_model(t.ph_model.into());
     global.set_label_model(t.label_model.into());

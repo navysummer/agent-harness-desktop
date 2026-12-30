@@ -474,6 +474,13 @@ impl KernelService {
     }
 
     /// Connectivity probe; call from a non-UI thread (`ports::ProviderProbe`).
+    /// Lists the model ids an endpoint advertises (the provider dialog's
+    /// "获取模型" button). Blocking: call from a worker thread.
+    #[instrument(skip(self, api_key), name = "kernel.list_models")]
+    pub fn list_models(&self, base_url: &str, api_key: Option<&str>) -> Result<Vec<String>> {
+        self.probe.list_models(base_url, api_key)
+    }
+
     #[instrument(skip(self), name = "kernel.probe_provider")]
     pub fn probe_provider(&self, kernel: &KernelId, profile_id: &str) -> Result<ProbeOutcome> {
         let set = self.providers.list(kernel)?;
@@ -681,6 +688,22 @@ impl KernelService {
             .get(kernel)
             .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
             .save_model(spec)
+    }
+
+    /// Writes a set of model ids into the kernel registry under a provider
+    /// profile (the provider dialog's "获取模型" flow).
+    pub fn write_provider_models(
+        &self,
+        kernel: &KernelId,
+        profile: &ah_domain::ProviderProfile,
+        model_ids: &[String],
+    ) -> Result<()> {
+        self.registry
+            .read()
+            .expect("poisoned registry")
+            .get(kernel)
+            .ok_or_else(|| ah_domain::Error::UnknownKernel(kernel.0.clone()))?
+            .write_provider_models(profile, model_ids)
     }
 
     /// Removes one model entry from the kernel's config.

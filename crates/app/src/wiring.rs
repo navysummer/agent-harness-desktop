@@ -28,6 +28,16 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     if let Some(section) = std::env::var_os("AH_START_SETTINGS_SECTION") {
         app.set_settings_section(section.to_string_lossy().into_owned().into());
     }
+    // QA: open the provider dialog pre-filled (AH_OPEN_PROVIDER_FORM=1).
+    if std::env::var_os("AH_OPEN_PROVIDER_FORM").is_some() {
+        if let Ok(name) = std::env::var("AH_PROVIDER_NAME") {
+            app.set_new_name(name.into());
+        }
+        if let Ok(url) = std::env::var("AH_PROVIDER_URL") {
+            app.set_new_url(url.into());
+        }
+        app.set_provider_form_open(true);
+    }
     // And for opening a file in the editor (AH_START_FILE=/path/to/file).
     if let Some(file) = std::env::var_os("AH_START_FILE") {
         app.set_current_page("files".into());
@@ -43,6 +53,12 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
         app.set_default_tools_index(i32::from(
             state.settings().default_tools_preset() == "allowlist",
         ));
+        app.set_provider_api_options(ModelRc::from(Rc::new(VecModel::from(
+            API_FORMATS
+                .iter()
+                .map(|f| (*f).into())
+                .collect::<Vec<slint::SharedString>>(),
+        ))));
     }
     app.on_default_tools_picked({
         let state = Arc::clone(state);
@@ -65,8 +81,9 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
             app.set_new_url(url);
             app.set_new_model("".into());
             app.set_new_key("".into());
-            app.set_current_page("settings".into());
-            app.set_settings_section("providers".into());
+            app.set_provider_form_open(true);
+            app.set_current_page("models".into());
+            app.set_models_tab("providers".into());
         }
     });
     wire_settings_search(app, state);
@@ -251,7 +268,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_provider_authorize(app, state);
     wire_remove_provider(app, Arc::clone(state));
     wire_probe_provider(app, Arc::clone(state));
-    wire_add_provider(app, Arc::clone(state));
+    wire_add_provider(app, state);
     wire_edit_provider(app, Arc::clone(state));
     wire_adopt_native(app, Arc::clone(state));
     wire_session(app, Arc::clone(state));
@@ -1349,6 +1366,14 @@ fn wire_edit_provider(app: &AppWindow, state: Arc<AppState>) {
             app.set_new_url(base_url.into());
             app.set_new_model(model.into());
             app.set_new_key("".into());
+            let notes = state
+                .kernel()
+                .list_providers_merged(&kernel)
+                .into_iter()
+                .find(|p| p.id == id.as_str())
+                .map_or_default(|p| p.notes);
+            app.set_provider_api_index(api_format_of(&notes));
+            app.set_provider_form_open(true);
             app.set_probe_status(state.text().msg_editing.replace("{id}", id.as_str()).into());
         }
     });
@@ -1453,9 +1478,11 @@ fn wire_probe_provider(app: &AppWindow, state: Arc<AppState>) {
     });
 }
 
-fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
+fn wire_add_provider(app: &AppWindow, state: &Arc<AppState>) {
+    let models_state = Arc::clone(state);
     app.on_add_provider({
         let weak = app.as_weak();
+        let state = Arc::clone(state);
         move || {
             let Some(app) = weak.upgrade() else { return };
             let state = Arc::clone(&state);
@@ -1483,7 +1510,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                     api_key_ref: String::new(),
                     api_key_expr: String::new(),
                     model: model.trim().to_owned(),
-                    notes: String::new(),
+                    notes: notes_for_api_format(app.get_provider_api_index(), ""),
                     active: false,
                 }
             } else {
@@ -1524,6 +1551,7 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
                             app.set_new_model("".into());
                             app.set_new_key("".into());
                             app.set_editing_id("".into());
+                            app.set_provider_form_open(false);
                             app.set_probe_status(state.text().msg_saved.into());
                             refresh_providers(&app, &state);
                             sync_overview(&app, &state);
@@ -1540,6 +1568,12 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
             });
         }
     });
+    wire_provider_reset(app);
+    wire_provider_models(app, &models_state);
+}
+
+/// Clears the provider dialog back to its "new provider" state.
+fn wire_provider_reset(app: &AppWindow) {
     app.on_reset_provider_form({
         let weak = app.as_weak();
         move || {
@@ -1549,7 +1583,227 @@ fn wire_add_provider(app: &AppWindow, state: Arc<AppState>) {
             app.set_new_url("".into());
             app.set_new_model("".into());
             app.set_new_key("".into());
+            app.set_provider_api_index(0);
+            app.set_provider_models_open(false);
+            app.set_provider_models(ModelRc::from(Rc::new(VecModel::from(Vec::<
+                crate::FetchedModelRow,
+            >::new()))));
+            app.set_provider_models_status("".into());
             app.set_probe_status("".into());
+        }
+    });
+}
+
+/// API formats a provider entry can declare (pi reads `api:<value>` from
+/// the profile notes; the rest of the kernels use their own default).
+const API_FORMATS: [&str; 3] = [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+];
+
+/// Reads `api:<value>` out of a profile's notes (see `API_FORMATS`).
+fn api_format_of(notes: &str) -> i32 {
+    for note in notes.split(',') {
+        if let Some(value) = note.trim().strip_prefix("api:")
+            && let Some(index) = API_FORMATS.iter().position(|f| *f == value)
+        {
+            return i32::try_from(index).unwrap_or(0);
+        }
+    }
+    0
+}
+
+/// Builds the notes string carrying the chosen API format.
+fn notes_for_api_format(index: i32, base: &str) -> String {
+    let format = API_FORMATS
+        .get(usize::try_from(index).unwrap_or(usize::MAX))
+        .copied()
+        .unwrap_or(API_FORMATS[0]);
+    let kept: Vec<&str> = base
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && !n.starts_with("api:"))
+        .collect();
+    if kept.is_empty() {
+        format!("api:{format}")
+    } else {
+        format!("{},api:{format}", kept.join(","))
+    }
+}
+
+/// 「获取模型」flow: list the endpoint's models, let the user tick the ones
+/// to keep, and write them into the kernel registry so the 模型 tab shows them.
+fn wire_provider_models(app: &AppWindow, state: &Arc<AppState>) {
+    wire_provider_fetch(app, Arc::clone(state));
+    app.on_toggle_provider_model({
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut rows: Vec<crate::FetchedModelRow> = app
+                .get_provider_models()
+                .iter()
+                .map(|row| crate::FetchedModelRow {
+                    id: row.id,
+                    checked: row.checked,
+                })
+                .collect();
+            for row in &mut rows {
+                if row.id == id {
+                    row.checked = !row.checked;
+                }
+            }
+            app.set_provider_models(ModelRc::from(Rc::new(VecModel::from(rows))));
+        }
+    });
+    wire_provider_models_save(app, state);
+}
+
+/// Writes the ticked models into the kernel registry (creating the profile
+/// first when the dialog is in "new provider" mode).
+fn wire_provider_models_save(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_save_provider_models({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let picked: Vec<String> = app
+                .get_provider_models()
+                .iter()
+                .filter(|row| row.checked)
+                .map(|row| row.id.to_string())
+                .collect();
+            if picked.is_empty() {
+                app.set_provider_models_status(state.text().msg_fetch_models_empty.into());
+                return;
+            }
+            let name = app.get_new_name().to_string();
+            let url = app.get_new_url().to_string();
+            let editing = app.get_editing_id().to_string();
+            let api_index = app.get_provider_api_index();
+            let kernel = state.current_kernel();
+            let profile_id = if editing.is_empty() {
+                slugify(&name)
+            } else {
+                editing.clone()
+            };
+            // The profile has to exist before its models can be written into
+            // the kernel registry (pi keys models by `ah-<profile-id>`).
+            let mut profile = ah_domain::ProviderProfile {
+                updated_at: None,
+                id: profile_id,
+                name: if name.trim().is_empty() {
+                    "provider".to_owned()
+                } else {
+                    name.trim().to_owned()
+                },
+                base_url: url.trim().to_owned(),
+                api_key_ref: String::new(),
+                api_key_expr: String::new(),
+                model: picked.first().cloned().unwrap_or_default(),
+                notes: notes_for_api_format(api_index, ""),
+                active: false,
+            };
+            if let Some(stored) = state
+                .kernel()
+                .list_providers_merged(&kernel)
+                .into_iter()
+                .find(|p| p.id == profile.id)
+            {
+                profile.notes = notes_for_api_format(api_index, &stored.notes);
+            }
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let service = state.kernel();
+                let exists = service
+                    .list_providers_merged(&kernel)
+                    .iter()
+                    .any(|p| p.id == profile.id);
+                let saved = if exists {
+                    service.update_provider(&kernel, profile.clone(), None)
+                } else {
+                    service.add_provider(&kernel, profile.clone(), None)
+                };
+                let result =
+                    saved.and_then(|_| service.write_provider_models(&kernel, &profile, &picked));
+                let count = picked.len();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(()) => {
+                            app.set_provider_models_open(false);
+                            app.set_provider_models_status(
+                                state
+                                    .text()
+                                    .msg_provider_models_saved
+                                    .replace("{e}", &count.to_string())
+                                    .into(),
+                            );
+                            refresh_providers(&app, &state);
+                            app.invoke_refresh_model_catalog();
+                        }
+                        Err(e) => app.set_provider_models_status(
+                            state
+                                .text()
+                                .msg_fetch_models_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
+        }
+    });
+}
+
+/// Lists the endpoint's models and opens the picker dialog.
+fn wire_provider_fetch(app: &AppWindow, state: Arc<AppState>) {
+    app.on_fetch_provider_models({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let url = app.get_new_url().to_string();
+            let key = app.get_new_key().to_string();
+            if url.trim().is_empty() {
+                app.set_probe_status(state.text().msg_name_url_required.into());
+                return;
+            }
+            app.set_provider_models_status(state.text().msg_fetching_models.into());
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let result = state.kernel().list_models(&url, Some(key.as_str()));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(ids) if ids.is_empty() => {
+                            app.set_provider_models_status(
+                                state.text().msg_fetch_models_empty.into(),
+                            );
+                        }
+                        Ok(ids) => {
+                            let rows: Vec<crate::FetchedModelRow> = ids
+                                .into_iter()
+                                .map(|id| crate::FetchedModelRow {
+                                    id: id.into(),
+                                    checked: false,
+                                })
+                                .collect();
+                            app.set_provider_models(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            app.set_provider_models_status("".into());
+                            app.set_provider_models_open(true);
+                        }
+                        Err(e) => app.set_provider_models_status(
+                            state
+                                .text()
+                                .msg_fetch_models_failed
+                                .replace("{e}", &e.to_string())
+                                .into(),
+                        ),
+                    }
+                });
+            });
         }
     });
 }
@@ -1757,7 +2011,6 @@ fn refresh_settings_nav(app: &AppWindow, state: &AppState, needle: &str) {
     let hits = |label: &str| needle.is_empty() || label.to_lowercase().contains(needle);
     app.set_nav_vis_general(hits(t.nav_settings_general));
     app.set_nav_vis_ai(hits(t.nav_settings_ai));
-    app.set_nav_vis_providers(hits(t.nav_settings_providers));
     app.set_nav_vis_prompts(hits(t.nav_settings_prompts));
     app.set_nav_vis_mcp(hits("mcp") && caps.supports_mcp);
     app.set_nav_vis_system(needle.is_empty() || hits(t.nav_diagnostics) || hits(t.nav_about));

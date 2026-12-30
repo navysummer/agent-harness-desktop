@@ -18,4 +18,12 @@ pub struct ProbeOutcome {
 /// a dedicated thread (see architecture.md, UI integration).
 pub trait ProviderProbe: Send + Sync {
     fn probe(&self, profile: &ProviderProfile, api_key: Option<&str>) -> Result<ProbeOutcome>;
+
+    /// Lists the model ids a provider endpoint advertises (the "获取模型"
+    /// button in the provider dialog). Default: unsupported.
+    fn list_models(&self, _base_url: &str, _api_key: Option<&str>) -> Result<Vec<String>> {
+        Err(ah_domain::Error::Storage(
+            "this probe cannot list provider models".into(),
+        ))
+    }
 }

@@ -299,6 +299,10 @@ impl KernelAdapter for PiKernelAdapter {
         config_writer::delete_config_model(&self.agent_dir, provider, id)
     }
 
+    fn write_provider_models(&self, profile: &ProviderProfile, model_ids: &[String]) -> Result<()> {
+        config_writer::write_provider_models(&self.agent_dir, profile, model_ids)
+    }
+
     fn native_settings(&self) -> Result<serde_json::Value> {
         config_writer::read_native_settings(&self.agent_dir)
     }

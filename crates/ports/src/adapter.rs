@@ -209,6 +209,25 @@ pub trait KernelAdapter: Send + Sync {
         ))
     }
 
+    /// Writes the given model ids into this kernel's registry under the
+    /// profile (creating the provider entry when missing). Used by the
+    /// provider dialog's "获取模型" flow.
+    fn write_provider_models(&self, profile: &ProviderProfile, model_ids: &[String]) -> Result<()> {
+        for id in model_ids {
+            self.save_model(&ah_domain::ModelSpec {
+                provider: profile.id.clone(),
+                id: id.clone(),
+                name: id.clone(),
+                api: None,
+                reasoning: false,
+                vision: false,
+                context_window: None,
+                max_tokens: None,
+            })?;
+        }
+        Ok(())
+    }
+
     /// Lists the models the kernel offers, without a live session (P1.5
     /// 模型页). Implementations may spawn a short-lived control session.
     fn catalog_models(&self) -> Result<Vec<ModelInfo>> {

@@ -447,6 +447,57 @@ mod tests {
     }
 }
 
+/// Writes the given model ids into `models.json` under the profile's
+/// provider entry (`ah-<profile-id>`), creating that entry when missing.
+/// Used by the provider dialog's "获取模型" flow.
+pub fn write_provider_models(
+    agent_dir: &std::path::Path,
+    profile: &ProviderProfile,
+    model_ids: &[String],
+) -> Result<()> {
+    let path = agent_dir.join("models.json");
+    let mut root = read_models_root(&path)?;
+    let env_name = provider_env_name(&profile.id);
+    let provider_id = format!("ah-{}", profile.id);
+    let providers = root
+        .as_object_mut()
+        .ok_or_else(|| Error::InvalidProfile(format!("{}: expected an object", path.display())))?
+        .entry("providers")
+        .or_insert_with(|| serde_json::json!({}));
+    let providers = providers.as_object_mut().ok_or_else(|| {
+        Error::InvalidProfile(format!("{}: `providers` must be an object", path.display()))
+    })?;
+    let entry = providers
+        .entry(provider_id)
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(object) = entry.as_object_mut() {
+        object.insert("baseUrl".into(), serde_json::json!(profile.base_url));
+        object.insert("api".into(), serde_json::json!(api_type_for(profile)));
+        let key_value = if profile.api_key_expr.is_empty() {
+            format!("${env_name}")
+        } else {
+            profile.api_key_expr.clone()
+        };
+        object.insert("apiKey".into(), serde_json::json!(key_value));
+        let existing = object
+            .get("models")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut list = existing;
+        for id in model_ids {
+            if !list
+                .iter()
+                .any(|m| m.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()))
+            {
+                list.push(serde_json::json!({ "id": id, "name": id }));
+            }
+        }
+        object.insert("models".into(), serde_json::Value::Array(list));
+    }
+    write_models_root(&path, &root)
+}
+
 /// Reads providers the user configured directly in Pi's `models.json`.
 /// Ids are prefixed with `native:` so callers can tell them from profiles
 /// the app itself stores; the active one is marked from `settings.json`.
