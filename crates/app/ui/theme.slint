@@ -34,8 +34,16 @@ export global Theme {
     // ---- accents (same hue family in both modes) ----
     in-out property <[color]> accents: [#6f5d78, #3b6ea5, #3f7d5a, #a86a3c, #9c5570];
     in-out property <[color]> accents-soft: [#ede6ef, #e3ebf5, #e3f0e7, #f6ebe1, #f4e6ec];
-    out property <color> accent: root.accents[clamp(accent-index, 0, 4)];
-    out property <color> accent-soft: root.accents-soft[clamp(accent-index, 0, 4)];
+    /// Accent of the active theme mode (dark/soft-dark/light/…); used when
+    /// `accent-index >= 8` ("跟随主题"), otherwise a palette swatch wins.
+    in-out property <color> theme-accent: #6f5d78;
+    in-out property <color> theme-accent-soft: #ede6ef;
+    out property <color> accent: root.accent-index >= 8
+        ? root.theme-accent
+        : root.accents[clamp(root.accent-index, 0, root.accents.length - 1)];
+    out property <color> accent-soft: root.accent-index >= 8
+        ? root.theme-accent-soft
+        : root.accents-soft[clamp(root.accent-index, 0, root.accents-soft.length - 1)];
 
     // ---- semantic ----
     in-out property <color> success: #3d7a4e;
@@ -53,6 +61,13 @@ export global Theme {
     // colour family; a theme pack tints them via the optional icon tokens) ----
     in-out property <color> icon: #86838f;
     in-out property <color> icon-active: #6f5d78;
+
+    // ---- skin chrome（来自视觉皮肤；无皮肤时边框为 0 宽） ----
+    in-out property <length> window-border-width: 0px;
+    in-out property <length> window-border-radius: 0px;
+    in-out property <color> window-border-color: #00000000;
+    /// 组件图标覆盖：返回空 image 表示沿用内置图标。
+    pure callback icon-image(string) -> image;
 
     // ---- chrome (all themeable, no literals in components) ----
     in-out property <color> scrim: #00000066;

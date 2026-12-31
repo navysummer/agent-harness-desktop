@@ -88,6 +88,9 @@ fn plum_accents() -> Vec<ThemeAccent> {
         accent("绿", "#3f7d5a", "#e3f0e7", "#86c8a2", "#22362b"),
         accent("橙", "#a86a3c", "#f6ebe1", "#e0a878", "#3d2e21"),
         accent("玫红", "#9c5570", "#f4e6ec", "#dba0b6", "#3b2830"),
+        accent("青", "#3e8a7a", "#e0f0ec", "#82c5b4", "#22342f"),
+        accent("靛蓝", "#5a5fae", "#e6e6f5", "#9ea4e0", "#2a2c45"),
+        accent("棕", "#8a6a4f", "#f0e8e0", "#c9a887", "#382e24"),
     ]
 }
 
@@ -210,11 +213,17 @@ impl FsThemeStore {
         self.dir.join(id).join("theme.toml")
     }
 
-    /// Writes every built-in pack that is missing on disk (idempotent).
+    /// Re-materialises every built-in pack whose on-disk copy drifts from the
+    /// shipped one (idempotent). Built-ins are read-only (install/remove forbid
+    /// overwriting them), so rewriting when the shipped spec changes is safe —
+    /// e.g. when a build ships more accent entries than the materialised file.
     pub fn ensure_builtins(&self) {
         for spec in BUILTIN_THEMES.iter() {
             let path = self.pack_path(&spec.id);
-            if path.is_file() {
+            let synced = self
+                .read_pack(&spec.id)
+                .is_some_and(|existing| &existing == spec);
+            if synced {
                 continue;
             }
             if let Err(e) = write_toml_atomic(&path, spec) {

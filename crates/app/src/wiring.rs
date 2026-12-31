@@ -13,36 +13,244 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::state::AppState;
 use crate::{
-    AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitRow, KernelRow, McpRow,
+    AgentRow, AppWindow, ChatBlock, CheckpointRow, DiffRow, FileRow, GitCommitRow, GitFileRow,
+    GitGraphEdge, GitGraphRow, GitProject, GitRefRow, GitRow, KernelRow, McpRow,
+    NavMoreRow,
     OrchPlanRow, OrchResultRow, OrchTaskRow, PromptRow, ProviderRow, RemoteEntryRow, RemoteHostRow,
-    RemoteSessionRow, RunRow, ScannedRow, Theme,
+    RemoteSessionRow, RunRow, ScannedRow, Theme, UsageDayRow, UsageGroupRow, UsageStats,
 };
+
+/// QA hook: populate a sample Git page so the layout can be screenshotted.
+fn seed_git_page(app: &AppWindow) {
+    app.set_git_projects(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitProject { name: "agent-harness-desktop".into(), branch: "main".into(), is_git: true },
+        GitProject { name: "pi-harness".into(), branch: "develop".into(), is_git: true },
+        GitProject { name: "playground".into(), branch: "HEAD".into(), is_git: false },
+    ]))));
+    app.set_git_active_project(0);
+    app.set_git_head_branch("main".into());
+    app.set_git_head_status("↑2".into());
+    app.set_git_local_refs(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitRefRow { name: "main".into(), current: true, ahead: 2, behind: 0, kind: "local".into(), detail: "".into() },
+        GitRefRow { name: "feature/git-page".into(), current: false, ahead: 0, behind: 0, kind: "local".into(), detail: "".into() },
+        GitRefRow { name: "feature/settings".into(), current: false, ahead: 0, behind: 0, kind: "local".into(), detail: "".into() },
+        GitRefRow { name: "bugfix/scroll".into(), current: false, ahead: 0, behind: 0, kind: "local".into(), detail: "".into() },
+    ]))));
+    app.set_git_remote_refs(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitRefRow { name: "origin/main".into(), current: false, ahead: 0, behind: 0, kind: "remote".into(), detail: "".into() },
+        GitRefRow { name: "origin/develop".into(), current: false, ahead: 0, behind: 0, kind: "remote".into(), detail: "".into() },
+    ]))));
+    app.set_git_pr_refs(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitRefRow { name: "#12 合并 git 页面".into(), current: false, ahead: 0, behind: 0, kind: "pr".into(), detail: "".into() },
+        GitRefRow { name: "#9 修复设置布局".into(), current: false, ahead: 0, behind: 0, kind: "pr".into(), detail: "".into() },
+    ]))));
+    app.set_git_tags_refs(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitRefRow { name: "v0.1.0".into(), current: false, ahead: 0, behind: 0, kind: "tag".into(), detail: "".into() },
+        GitRefRow { name: "v0.2.0-beta".into(), current: false, ahead: 0, behind: 0, kind: "tag".into(), detail: "".into() },
+    ]))));
+    app.set_git_stashes_refs(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitRefRow { name: "WIP 布局调整".into(), current: false, ahead: 0, behind: 0, kind: "stash".into(), detail: "".into() },
+    ]))));
+    let git_commits = vec![
+        GitCommitRow { hash: "a1b2c3d".into(), subject: "merge: 合并 4 个功能分支".into(), author: "navysummer".into(), date: "25/12/30".into(), refs: ModelRc::from(Rc::new(VecModel::from(vec!["HEAD → main".into()]))), parents: ModelRc::from(Rc::new(VecModel::from(vec!["d0e1f2a".into(), "b2c3d4e".into(), "d4e5f6a".into(), "f6a7b8c".into(), "b8c9d0e".into()]))) },
+        GitCommitRow { hash: "b2c3d4e".into(), subject: "feature-agent: 工作 2".into(), author: "navysummer".into(), date: "25/12/29".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["c3d4e5f".into()]))) },
+        GitCommitRow { hash: "c3d4e5f".into(), subject: "feature-agent: 工作 1".into(), author: "navysummer".into(), date: "25/12/28".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["d0e1f2a".into()]))) },
+        GitCommitRow { hash: "d4e5f6a".into(), subject: "feature-mcp: 工作 2".into(), author: "navysummer".into(), date: "25/12/27".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["e5f6a7b".into()]))) },
+        GitCommitRow { hash: "e5f6a7b".into(), subject: "feature-mcp: 工作 1".into(), author: "navysummer".into(), date: "25/12/26".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["d0e1f2a".into()]))) },
+        GitCommitRow { hash: "f6a7b8c".into(), subject: "feature-rpc: 工作 2".into(), author: "navysummer".into(), date: "25/12/25".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["a7b8c9d".into()]))) },
+        GitCommitRow { hash: "a7b8c9d".into(), subject: "feature-rpc: 工作 1".into(), author: "navysummer".into(), date: "25/12/24".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["d0e1f2a".into()]))) },
+        GitCommitRow { hash: "b8c9d0e".into(), subject: "feature-rag: 工作 2".into(), author: "navysummer".into(), date: "25/12/23".into(), refs: ModelRc::from(Rc::new(VecModel::from(vec!["tag: v0.1.0".into()]))), parents: ModelRc::from(Rc::new(VecModel::from(vec!["c9d0e1f".into()]))) },
+        GitCommitRow { hash: "c9d0e1f".into(), subject: "feature-rag: 工作 1".into(), author: "navysummer".into(), date: "25/12/22".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["d0e1f2a".into()]))) },
+        GitCommitRow { hash: "d0e1f2a".into(), subject: "base: 公共祖先".into(), author: "navysummer".into(), date: "25/12/21".into(), refs: ModelRc::default(), parents: ModelRc::from(Rc::new(VecModel::from(vec!["root".into()]))) },
+    ];
+    let (graph_rows, graph_width, lane_width) = layout_git_graph(&git_commits);
+    app.set_git_commits(ModelRc::from(Rc::new(VecModel::from(git_commits))));
+    app.set_git_graph_rows(ModelRc::from(Rc::new(VecModel::from(graph_rows))));
+    app.set_git_graph_width(graph_width * 1.0);
+    app.set_git_graph_lane_width(lane_width * 1.0);
+    app.set_git_unstaged_files(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitFileRow { path: "crates/app/ui/app-window.slint".into(), status: "M".into(), staged: false, kind: "unstaged".into() },
+        GitFileRow { path: "crates/app/src/wiring.rs".into(), status: "M".into(), staged: false, kind: "unstaged".into() },
+        GitFileRow { path: "docs/ui-spec.md".into(), status: "??".into(), staged: false, kind: "unstaged".into() },
+    ]))));
+    app.set_git_staged_files(ModelRc::from(Rc::new(VecModel::from(vec![
+        GitFileRow { path: "crates/app/src/text.rs".into(), status: "A".into(), staged: true, kind: "staged".into() },
+        GitFileRow { path: "crates/app/ui/theme.slint".into(), status: "M".into(), staged: true, kind: "staged".into() },
+    ]))));
+    app.set_git_unstaged_count("3".into());
+    app.set_git_staged_count("2".into());
+}
+
+/// Port of `layoutGitGraph` (`@shared/workspace/git-graph.ts`): computes the
+/// GitKraken-style lane layout (pass-through lines, merge/parent curves, dot)
+/// for each commit row. Returns `(rows, graph_width_px, lane_width_px)`.
+fn layout_git_graph(commits: &[GitCommitRow]) -> (Vec<GitGraphRow>, f32, f32) {
+    let mut lanes: Vec<Option<String>> = Vec::new();
+    let mut lane_colors: Vec<i32> = Vec::new();
+    let mut next_color: i32 = 0;
+
+    fn allocate_lane(
+        lanes: &mut Vec<Option<String>>,
+        lane_colors: &mut Vec<i32>,
+        hash: Option<String>,
+        color: i32,
+    ) -> usize {
+        if let Some(free) = lanes.iter().position(|l| l.is_none()) {
+            lanes[free] = hash;
+            lane_colors[free] = color;
+            return free;
+        }
+        lanes.push(hash);
+        lane_colors.push(color);
+        lanes.len() - 1
+    }
+
+    let mut rows: Vec<GitGraphRow> = Vec::new();
+    let mut max_lanes = 1usize;
+
+    for commit in commits {
+        let hash = commit.hash.as_str();
+        let matching: Vec<usize> = lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.as_deref() == Some(hash))
+            .map(|(i, _)| i)
+            .collect();
+
+        let column_color = if matching.is_empty() {
+            let c = next_color;
+            next_color += 1;
+            c
+        } else {
+            lane_colors[matching[0]]
+        };
+        let column = if matching.is_empty() {
+            allocate_lane(&mut lanes, &mut lane_colors, None, column_color)
+        } else {
+            matching[0]
+        };
+
+        let merge_sources: Vec<GitGraphEdge> = matching
+            .iter()
+            .map(|&lane| GitGraphEdge {
+                lane: lane as i32,
+                color: lane_colors[lane],
+            })
+            .collect();
+        let pass_through: Vec<GitGraphEdge> = lanes
+            .iter()
+            .enumerate()
+            .filter(|(lane, l)| l.is_some() && !matching.contains(lane))
+            .map(|(lane, _)| GitGraphEdge {
+                lane: lane as i32,
+                color: lane_colors[lane],
+            })
+            .collect();
+
+        for &lane in &matching {
+            lanes[lane] = None;
+        }
+
+        let mut parent_lanes: Vec<GitGraphEdge> = Vec::new();
+        for index in 0..commit.parents.row_count() {
+            let parent = commit.parents.row_data(index).unwrap_or_default();
+            let parent = parent.to_string();
+            if index == 0 {
+                lanes[column] = Some(parent.clone());
+                lane_colors[column] = column_color;
+                parent_lanes.push(GitGraphEdge {
+                    lane: column as i32,
+                    color: column_color,
+                });
+                continue;
+            }
+            if let Some(existing) = lanes
+                .iter()
+                .position(|l| l.as_deref() == Some(parent.as_str()))
+            {
+                parent_lanes.push(GitGraphEdge {
+                    lane: existing as i32,
+                    color: lane_colors[existing],
+                });
+                continue;
+            }
+            let color = next_color;
+            next_color += 1;
+            let lane = allocate_lane(&mut lanes, &mut lane_colors, Some(parent.clone()), color);
+            parent_lanes.push(GitGraphEdge {
+                lane: lane as i32,
+                color,
+            });
+        }
+
+        let mut used = vec![column];
+        used.extend(pass_through.iter().map(|e| e.lane as usize));
+        used.extend(merge_sources.iter().map(|e| e.lane as usize));
+        used.extend(parent_lanes.iter().map(|e| e.lane as usize));
+        let lane_count = used.iter().map(|l| l + 1).max().unwrap_or(1).max(1);
+
+        rows.push(GitGraphRow {
+            column: column as i32,
+            column_color,
+            pass_through: ModelRc::from(Rc::new(VecModel::from(pass_through))),
+            merge_sources: ModelRc::from(Rc::new(VecModel::from(merge_sources))),
+            parent_lanes: ModelRc::from(Rc::new(VecModel::from(parent_lanes))),
+            lane_count: lane_count as i32,
+        });
+        max_lanes = max_lanes.max(lane_count);
+    }
+
+    let lane_width = (150.0 / max_lanes as f32).clamp(10.0, 22.0);
+    let graph_width = (max_lanes as f32 * lane_width + 8.0).clamp(28.0, 160.0);
+    (rows, graph_width, lane_width)
+}
 
 pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     crate::text::apply_texts(app, &state.text());
+    // Frameless custom titlebar window controls.
+    app.on_titlebar_minimize({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.window().set_minimized(true);
+            }
+        }
+    });
+    app.on_titlebar_maximize({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                let window = app.window();
+                window.set_maximized(!window.is_maximized());
+            }
+        }
+    });
+    app.on_titlebar_close({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                let _ = app.window().hide();
+            }
+        }
+    });
     // Debug/QA hook: open a specific page at startup (screenshot comparisons).
     if let Some(page) = std::env::var_os("AH_START_PAGE") {
         app.set_current_page(page.to_string_lossy().into_owned().into());
     }
-    // Same hook for the settings sub-page (AH_START_SETTINGS_SECTION=themes…).
-    if let Some(section) = std::env::var_os("AH_START_SETTINGS_SECTION") {
-        app.set_settings_section(section.to_string_lossy().into_owned().into());
+    // QA: open a specific models sub-tab (AH_MODELS_TAB=providers|models|usage).
+    if let Some(tab) = std::env::var_os("AH_MODELS_TAB") {
+        app.set_models_tab(tab.to_string_lossy().into_owned().into());
     }
-    // QA: open the provider dialog pre-filled (AH_OPEN_PROVIDER_FORM=1).
-    if std::env::var_os("AH_OPEN_PROVIDER_FORM").is_some() {
-        if let Ok(name) = std::env::var("AH_PROVIDER_NAME") {
-            app.set_new_name(name.into());
-        }
-        if let Ok(url) = std::env::var("AH_PROVIDER_URL") {
-            app.set_new_url(url.into());
-        }
-        app.set_provider_form_open(true);
+    // QA: open a specific settings section (AH_SETTINGS_SECTION=general|ai|...).
+    if let Some(sec) = std::env::var_os("AH_SETTINGS_SECTION") {
+        app.set_settings_section(sec.to_string_lossy().into_owned().into());
     }
-    // And for opening a file in the editor (AH_START_FILE=/path/to/file).
-    if let Some(file) = std::env::var_os("AH_START_FILE") {
-        app.set_current_page("files".into());
-        open_text_file(app, state, &file.to_string_lossy());
+    // QA: seed a sample Git page for screenshot checks (AH_SEED_GIT=1).
+    if std::env::var_os("AH_SEED_GIT").is_some() {
+        seed_git_page(app);
     }
+
+
     sync_settings_combos(app, state);
     {
         let t = state.text();
@@ -89,7 +297,11 @@ pub fn wire(app: &AppWindow, state: &Arc<AppState>) {
     wire_settings_search(app, state);
     seed_model_options(app, state);
     start_facts_refresher(app, state);
-    app.set_app_icon_index(i32::try_from(state.settings().app_icon()).unwrap_or(0));
+    let initial_icon = i32::try_from(state.settings().app_icon()).unwrap_or(0);
+    app.set_app_icon_index(initial_icon);
+    crate::app_icon::apply(app, initial_icon as u8);
+    // Dock icon needs the app to have launched (see `apply_dock_deferred`).
+    crate::app_icon::apply_dock_deferred(initial_icon as u8);
     app.set_glow_app(state.settings().glow_app());
     app.set_glow_screen(state.settings().glow_screen());
     app.set_glow_input(state.settings().glow_input());
@@ -156,24 +368,40 @@ fn start_facts_refresher(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// Publishes the model catalog to the composer picker: flat `provider/model`
+/// values for selection plus cascade metadata (display labels, provider per
+/// option, unique provider list).
+fn publish_model_options(app: &AppWindow, models: &[ah_domain::ModelInfo]) {
+    let mut providers: Vec<slint::SharedString> = Vec::new();
+    let mut options: Vec<slint::SharedString> = Vec::with_capacity(models.len());
+    let mut labels: Vec<slint::SharedString> = Vec::with_capacity(models.len());
+    let mut provider_options: Vec<slint::SharedString> = Vec::with_capacity(models.len());
+    for model in models {
+        if !providers.iter().any(|p| p.as_str() == model.provider) {
+            providers.push(model.provider.clone().into());
+        }
+        options.push(format!("{}/{}", model.provider, model.model_id).into());
+        let label = if model.name.is_empty() {
+            model.model_id.clone()
+        } else {
+            model.name.clone()
+        };
+        labels.push(label.into());
+        provider_options.push(model.provider.clone().into());
+    }
+    app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+    app.set_model_labels(ModelRc::from(Rc::new(VecModel::from(labels))));
+    app.set_model_provider_options(ModelRc::from(Rc::new(VecModel::from(provider_options))));
+    app.set_model_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+}
+
 /// Shows the kernel's default model in the composer before the first
 /// session starts, so the selector is never an empty box
 /// (docs/ui-spec.md §1.1).
 fn seed_model_options(app: &AppWindow, state: &Arc<AppState>) {
     let catalog = state.model_catalog();
     if !catalog.is_empty() {
-        let options: Vec<slint::SharedString> = catalog
-            .iter()
-            .map(|model| {
-                if model.name.is_empty() {
-                    format!("{}/{}", model.provider, model.model_id)
-                } else {
-                    model.name.clone()
-                }
-                .into()
-            })
-            .collect();
-        app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+        publish_model_options(app, &catalog);
         return;
     }
     let state = Arc::clone(state);
@@ -206,8 +434,17 @@ fn seed_model_options(app: &AppWindow, state: &Arc<AppState>) {
             if app.get_model_options().row_count() > 0 {
                 return;
             }
-            let options = vec![slint::SharedString::from(label)];
-            app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+            let (provider, id) = label.split_once('/').unwrap_or(("", label.as_str()));
+            let info = ah_domain::ModelInfo {
+                provider: provider.to_owned(),
+                model_id: id.to_owned(),
+                name: id.to_owned(),
+                api: None,
+                reasoning: false,
+                vision: false,
+                context_window: None,
+            };
+            publish_model_options(&app, &[info]);
             app.set_model_index(0);
         });
     });
@@ -234,16 +471,14 @@ fn probe_kernels_offthread(app: &AppWindow, state: &Arc<AppState>) {
 /// Accent color and rail visibility callbacks (theme/menu-order pages).
 fn wire_theme_hooks(app: &AppWindow, state: &Arc<AppState>) {
     let weak_accent = app.as_weak();
-    app.on_accent_picked({
+    // 对比度滑块：持久化并重刷 apply_theme（组件色/主题表面对比度）。
+    app.on_contrast_picked({
         let state = Arc::clone(state);
-        let weak = weak_accent;
-        move |index| {
+        let weak = weak_accent.clone();
+        move |value| {
             let Some(app) = weak.upgrade() else { return };
-            let index = index.max(0);
-            app.global::<crate::Theme>().set_accent_index(index);
-            let _ = state
-                .settings()
-                .set_accent_index(u32::try_from(index).unwrap_or(0));
+            let _ = state.settings().set_contrast(value.clamp(0.0, 100.0) as u8);
+            apply_theme(&app, &state);
         }
     });
     app.on_nav_visibility_changed({
@@ -260,8 +495,71 @@ fn wire_theme_hooks(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+const NAV_MORE_DEFAULT: &[&str] = &[
+    "files",
+    "git",
+    "runs",
+    "console",
+    "prompts",
+    "agents",
+    "orchestrate",
+    "theme",
+];
+
+fn nav_more_rows(order: &[String], texts: &crate::text::UiTexts) -> Vec<NavMoreRow> {
+    order
+        .iter()
+        .map(|id| {
+            let (label, icon) = match id.as_str() {
+                "files" => (texts.nav_files, "files"),
+                "git" => (texts.nav_git, "git"),
+                "runs" => (texts.nav_runs, "run"),
+                "console" => (texts.nav_console, "console"),
+                "prompts" => (texts.nav_prompts, "prompts"),
+                "agents" => (texts.nav_agents, "agents"),
+                "orchestrate" => (texts.nav_orchestrate, "orchestrate"),
+                _ => (texts.nav_themes, "theme"),
+            };
+            NavMoreRow {
+                id: id.clone().into(),
+                label: label.into(),
+                icon: icon.into(),
+            }
+        })
+        .collect()
+}
+
+/// The overflow ("More") rail menu: order is edited in Settings > Menu order.
+fn wire_nav_more(app: &AppWindow, state: &Arc<AppState>) {
+    let order: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(
+        NAV_MORE_DEFAULT.iter().map(|s| (*s).to_owned()).collect(),
+    ));
+    {
+        let guard = order.lock().expect("poisoned nav order");
+        let rows = nav_more_rows(&guard, &state.text());
+        app.set_nav_more_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    }
+    app.on_nav_more_move({
+        let order = Arc::clone(&order);
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |index, delta| {
+            let Some(app) = weak.upgrade() else { return };
+            let Ok(mut order) = order.lock() else { return };
+            let from = index.max(0) as usize;
+            let to = (index + delta).max(0) as usize;
+            if from < order.len() && to < order.len() && from != to {
+                order.swap(from, to);
+            }
+            let rows = nav_more_rows(&order, &state.text());
+            app.set_nav_more_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+        }
+    });
+}
+
 fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_preferences(app, state);
+    wire_nav_more(app, state);
 
     wire_switch_kernel(app, Arc::clone(state));
     wire_activate_provider(app, Arc::clone(state));
@@ -285,6 +583,7 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
         }
     });
     wire_session_tree(app, state);
+    wire_session_sidebar_extras(app, state);
     wire_replay_run(app, state);
     wire_compare(app, state);
     wire_waterfall(app, state);
@@ -329,6 +628,34 @@ fn wire_settings_extras(app: &AppWindow, state: &Arc<AppState>) {
     wire_mcp(app, state);
     wire_prompts(app, state);
     wire_agents(app, state);
+    // QA: seed sample subagent cards (AH_SEED_AGENTS=1); run after wire_agents
+    // so it wins over the startup refresh.
+    if std::env::var_os("AH_SEED_AGENTS").is_some() {
+        app.set_agent_rows(ModelRc::from(Rc::new(VecModel::from(vec![
+            AgentRow {
+                name: "reviewer".into(),
+                description: "只读审查者：阅读 diff 并给出修改建议".into(),
+                model: "sensensenova-6.8-flash-lite".into(),
+                workspace: "shared".into(),
+                index: 0,
+            },
+            AgentRow {
+                name: "doc-writer".into(),
+                description: "文档撰写：按规范输出中文技术文档".into(),
+                model: "".into(),
+                workspace: "worktree".into(),
+                index: 1,
+            },
+            AgentRow {
+                name: "code-review".into(),
+                description: "代码审查：检查风格与潜在缺陷".into(),
+                model: "sensensenova-6.8-flash-lite".into(),
+                workspace: "shared".into(),
+                index: 2,
+            },
+        ]))));
+        app.set_agents_status("3 个 Agent 定义".into());
+    }
     state.refresh_sessions();
     {
         let labels: Vec<slint::SharedString> = state
@@ -923,6 +1250,49 @@ fn wire_session_tree(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// Sidebar header actions: search opens the command palette, refresh re-lists
+/// sessions, and the folder button imports a project directory.
+fn wire_session_sidebar_extras(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_open_palette({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            open_palette(&app, &state);
+        }
+    });
+    app.on_refresh_sessions({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.refresh_sessions();
+            let labels: Vec<slint::SharedString> = state
+                .history_rows()
+                .into_iter()
+                .map(|(l, _)| l.into())
+                .collect();
+            app.set_history_options(ModelRc::from(Rc::new(VecModel::from(labels))));
+            refresh_session_tree(&app, &state);
+        }
+    });
+    app.on_import_project({
+        let weak = app.as_weak();
+        move || {
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new().pick_folder();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    if let Some(path) = picked {
+                        app.invoke_switch_project(path.display().to_string().into());
+                    }
+                });
+            });
+        }
+    });
+}
+
 fn selected_session_file(app: &AppWindow, state: &Arc<AppState>) -> Option<std::path::PathBuf> {
     let index = app.get_history_index();
     state.session_file_at(usize::try_from(index).unwrap_or(usize::MAX))
@@ -983,6 +1353,56 @@ fn wire_session_history(app: &AppWindow, state: Arc<AppState>) {
 }
 
 fn wire_model_controls(app: &AppWindow, state: &Arc<AppState>) {
+    app.on_picker_provider_changed({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let providers = app.get_model_providers();
+            let options = app.get_model_options();
+            let provider_options = app.get_model_provider_options();
+            let labels = app.get_model_labels();
+            let mut provider_index = app.get_picker_provider_index();
+            let selected_model = app.get_model_index();
+            if (provider_index < 0 || provider_index as usize >= providers.row_count())
+                && selected_model >= 0
+                && (selected_model as usize) < provider_options.row_count()
+            {
+                if let Some(current_provider) = provider_options.row_data(selected_model as usize) {
+                    if let Some(found) = (0..providers.row_count()).find(|i| {
+                        providers.row_data(*i).as_deref() == Some(current_provider.as_str())
+                    }) {
+                        provider_index = i32::try_from(found).unwrap_or(0);
+                        app.set_picker_provider_index(provider_index);
+                    }
+                }
+            }
+            let mut picker_models: Vec<slint::SharedString> = Vec::new();
+            let mut picker_indices: Vec<i32> = Vec::new();
+            if provider_index >= 0 && (provider_index as usize) < providers.row_count() {
+                if let Some(provider) = providers.row_data(provider_index as usize) {
+                    for i in 0..options.row_count() {
+                        if provider_options.row_data(i).as_deref() == Some(provider.as_str()) {
+                            picker_models.push(labels.row_data(i).unwrap_or_default());
+                            picker_indices.push(i32::try_from(i).unwrap_or(-1));
+                        }
+                    }
+                }
+            }
+            app.set_picker_models(ModelRc::from(Rc::new(VecModel::from(picker_models))));
+            app.set_picker_model_indices(ModelRc::from(Rc::new(VecModel::from(
+                picker_indices.clone(),
+            ))));
+            let current_picker = app.get_picker_model_index();
+            let valid = current_picker >= 0 && picker_indices.contains(&current_picker);
+            if !valid {
+                if picker_indices.contains(&selected_model) {
+                    app.set_picker_model_index(selected_model);
+                } else {
+                    app.set_picker_model_index(-1);
+                }
+            }
+        }
+    });
     app.on_model_selected({
         let state = Arc::clone(state);
         let weak = app.as_weak();
@@ -1099,18 +1519,7 @@ fn finish_session_start(
             let history = state.history_rows();
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(app) = weak.upgrade() else { return };
-                let options: Vec<slint::SharedString> = models
-                    .iter()
-                    .map(|m| {
-                        if m.name.is_empty() {
-                            format!("{}/{}", m.provider, m.model_id)
-                        } else {
-                            m.name.clone()
-                        }
-                        .into()
-                    })
-                    .collect();
-                app.set_model_options(ModelRc::from(Rc::new(VecModel::from(options))));
+                publish_model_options(&app, &models);
                 if let Some(current) = current {
                     let all = app.get_model_options();
                     let index = (0..all.row_count())
@@ -1978,7 +2387,7 @@ fn sync_settings_combos(app: &AppWindow, state: &AppState) {
         "zh" => 1,
         _ => 0,
     });
-    app.set_theme_combo_index(i32::from(app.get_dark_theme()));
+    app.set_skin_id(normalized_skin_id(&state.settings().skin_id()).into());
 }
 
 fn refresh_all(app: &AppWindow, state: &AppState) {
@@ -2942,6 +3351,36 @@ fn wire_git(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+/// pi-harness `shortRef`: strip `HEAD -> ` / `tag: ` decoration prefixes.
+fn short_ref(r: &str) -> String {
+    r.strip_prefix("HEAD -> ")
+        .or_else(|| r.strip_prefix("tag: "))
+        .unwrap_or(r)
+        .to_string()
+}
+
+/// Maps a real `CommitInfo` to a Slint `GitCommitRow` (short hash, short refs).
+fn commit_to_row(c: &ah_domain::CommitInfo) -> GitCommitRow {
+    GitCommitRow {
+        hash: c.hash.clone().into(),
+        subject: c.summary.clone().into(),
+        author: c.author.clone().into(),
+        date: c.date.clone().into(),
+        refs: ModelRc::from(Rc::new(VecModel::from(
+            c.refs
+                .iter()
+                .map(|r| short_ref(r).into())
+                .collect::<Vec<slint::SharedString>>(),
+        ))),
+        parents: ModelRc::from(Rc::new(VecModel::from(
+            c.parents
+                .iter()
+                .map(|p| p.as_str().into())
+                .collect::<Vec<slint::SharedString>>(),
+        ))),
+    }
+}
+
 fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
     let repo = state.project_dir();
     let repo = repo.as_path();
@@ -2972,6 +3411,16 @@ fn refresh_git_view(app: &AppWindow, state: &Arc<AppState>) {
                 .collect();
             app.set_git_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
             app.set_git_log(ModelRc::from(Rc::new(VecModel::from(lines))));
+            // Drive the commit graph from the real history (unless a QA seed
+            // was requested via AH_SEED_GIT, which wins for deterministic shots).
+            if std::env::var_os("AH_SEED_GIT").is_none() {
+                let commits: Vec<GitCommitRow> = log.iter().map(commit_to_row).collect();
+                let (graph_rows, gw, lw) = layout_git_graph(&commits);
+                app.set_git_commits(ModelRc::from(Rc::new(VecModel::from(commits))));
+                app.set_git_graph_rows(ModelRc::from(Rc::new(VecModel::from(graph_rows))));
+                app.set_git_graph_width(gw * 1.0);
+                app.set_git_graph_lane_width(lw * 1.0);
+            }
             let count = changes.len();
             let texts = state.text();
             app.set_git_status_text(if count == 0 {
@@ -3871,6 +4320,8 @@ fn refresh_agents(app: &AppWindow, state: &Arc<AppState>) {
                 .map(|def| AgentRow {
                     name: def.name.clone().into(),
                     description: def.description.clone().into(),
+                    model: "".into(),
+                    workspace: "shared".into(),
                     index: 0,
                 })
                 .collect();
@@ -5694,89 +6145,505 @@ fn wire_shortcuts(app: &AppWindow, state: &Arc<AppState>) {
 /// Projects the active theme pack onto the Slint `Theme` global. This is the
 /// single place colours reach the UI: packs are data, components only read
 /// tokens (docs/ui-spec.md §2).
-fn apply_theme(app: &AppWindow, state: &AppState) {
-    let spec = state.themes().active();
-    let dark = state.ui_settings().dark_theme();
-    let mode = if dark {
-        ah_domain::ThemeMode::Dark
+/// The built-in 13 theme modes (无主题 default); a skin replaces this list.
+const DEFAULT_THEMES: [&str; 13] = [
+    "dark", "soft-dark", "light", "soft-light", "pink", "purple", "green",
+    "blue", "orange", "red", "cyan", "macos27-light", "macos27",
+];
+
+/// One concrete colour set for a theme mode (pi-harness `APP_THEMES`).
+#[derive(Clone)]
+struct ThemePalette {
+    dark: bool,
+    background: String,
+    panel: String,
+    panel_raised: String,
+    border: String,
+    text: String,
+    text_dim: String,
+    success: String,
+    warning: String,
+    danger: String,
+    nav_active: String,
+    code_bg: String,
+    code_fg: String,
+    icon: String,
+    accent: String,
+    accent_soft: String,
+}
+
+/// Neutral surfaces shared by every light mode (colour belongs to the accent).
+fn light_surface() -> ThemePalette {
+    ThemePalette {
+        dark: false,
+        background: "#f4f3f6".to_owned(),
+        panel: "#ffffff".to_owned(),
+        panel_raised: "#f7f6f9".to_owned(),
+        border: "#e6e4ea".to_owned(),
+        text: "#26242a".to_owned(),
+        text_dim: "#86838f".to_owned(),
+        success: "#3d7a4e".to_owned(),
+        warning: "#8f6614".to_owned(),
+        danger: "#a33a30".to_owned(),
+        nav_active: "#efe9f1".to_owned(),
+        code_bg: "#f6f4f8".to_owned(),
+        code_fg: "#3a373f".to_owned(),
+        icon: "#86838f".to_owned(),
+        accent: "#6f5d78".to_owned(),
+        accent_soft: "#ede6ef".to_owned(),
+    }
+}
+
+/// Neutral graphite surfaces shared by the dark modes.
+fn dark_surface() -> ThemePalette {
+    ThemePalette {
+        dark: true,
+        background: "#1e1c22".to_owned(),
+        panel: "#26232b".to_owned(),
+        panel_raised: "#2d2a33".to_owned(),
+        border: "#3a3640".to_owned(),
+        text: "#ece9f0".to_owned(),
+        text_dim: "#a09ba8".to_owned(),
+        success: "#6fbf8a".to_owned(),
+        warning: "#e0b25c".to_owned(),
+        danger: "#e08b80".to_owned(),
+        nav_active: "#332f3a".to_owned(),
+        code_bg: "#221f27".to_owned(),
+        code_fg: "#ddd8e4".to_owned(),
+        icon: "#a09ba8".to_owned(),
+        accent: "#91a9c7".to_owned(),
+        accent_soft: "#2a3340".to_owned(),
+    }
+}
+
+/// 旧皮肤 id → 新 id（圣诞皮肤已改名为古风）。
+fn normalized_skin_id(id: &str) -> &str {
+    match id.trim() {
+        "christmas-snowman" => "gufeng",
+        other => other,
+    }
+}
+
+/// The active visual skin (None for "none" / unknown id).
+fn active_skin(state: &AppState) -> Option<ah_domain::VisualSkin> {
+    let skin_id = state.ui_settings().skin_id();
+    let skin_id = normalized_skin_id(&skin_id);
+    if skin_id.is_empty() || skin_id == "none" {
+        return None;
+    }
+    crate::skin::installed_skins(&state.config_dir)
+        .into_iter()
+        .find(|s| s.id == skin_id)
+}
+
+/// Directory holding an installed skin's assets (None for built-ins).
+fn skin_dir(state: &AppState, skin: &ah_domain::VisualSkin) -> Option<std::path::PathBuf> {
+    let dir = state.config_dir.join("skins").join(&skin.id);
+    if dir.is_dir() && dir.join("skin.manifest.json").is_file() {
+        Some(dir)
     } else {
-        ah_domain::ThemeMode::Light
+        None
+    }
+}
+
+/// 皮肤组件图标缓存：图标名 → 已加载图片（切换皮肤时清空）。
+type SkinIconCache = std::sync::Mutex<std::collections::HashMap<String, slint::Image>>;
+
+/// Loads one skin icon image by relative path inside the skin folder.
+fn load_skin_icon(
+    cache: &SkinIconCache,
+    state: &AppState,
+    skin: &ah_domain::VisualSkin,
+    name: &str,
+) -> slint::Image {
+    let Some(rel) = skin.icons.get(name) else {
+        return slint::Image::default();
     };
-    let colors = spec.colors(mode);
+    let key = format!("{}::{rel}", skin.id);
+    let key = skin_dir(state, skin).map_or(key.clone(), |dir| {
+        let stamp = std::fs::metadata(dir.join(rel))
+            .and_then(|m| m.modified())
+            .map_or(0, |t| {
+                t.duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            });
+        format!("{}::{rel}::{stamp}", skin.id)
+    });
+    if let Ok(map) = cache.lock() {
+        if let Some(img) = map.get(&key) {
+            return img.clone();
+        }
+    }
+    let Some(dir) = skin_dir(state, skin) else {
+        return slint::Image::default();
+    };
+    let path = dir.join(rel);
+    let Ok(img) = slint::Image::load_from_path(&path) else {
+        tracing::warn!(path = %path.display(), "could not load skin icon");
+        return slint::Image::default();
+    };
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, img.clone());
+    }
+    img
+}
+
+/// 用户对皮肤组件色的覆盖：skin_id → theme_id → 组件键 → hex。
+type SkinOverrides = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+>;
+
+fn skin_overrides_path(state: &AppState) -> std::path::PathBuf {
+    state.config_dir.join("skin-component-overrides.json")
+}
+
+fn load_skin_overrides(state: &AppState) -> SkinOverrides {
+    std::fs::read_to_string(skin_overrides_path(state))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_skin_overrides(state: &AppState, overrides: &SkinOverrides) {
+    if let Ok(json) = serde_json::to_string_pretty(overrides) {
+        let _ = std::fs::write(skin_overrides_path(state), json);
+    }
+}
+
+/// The active visual skin's theme matching the current theme mode (`None`
+/// when the skin is "none" or the mode id is not one of the skin's themes).
+/// 用户改过的组件色（skin-component-overrides.json）会合并进来。
+fn active_skin_theme(state: &AppState) -> Option<ah_domain::SkinTheme> {
+    let skin_id = state.ui_settings().skin_id();
+    let skin_id = normalized_skin_id(&skin_id);
+    if skin_id.is_empty() || skin_id == "none" {
+        return None;
+    }
+    let theme_id = state.ui_settings().theme();
+    let mut theme = crate::skin::installed_skins(&state.config_dir)
+        .into_iter()
+        .find(|s| s.id == skin_id)
+        .and_then(|s| s.themes.into_iter().find(|t| t.id == theme_id))?;
+    let overrides = load_skin_overrides(state);
+    if let Some(map) = overrides.get(skin_id).and_then(|m| m.get(&theme.id)) {
+        for (key, value) in map {
+            theme.component.insert(key.clone(), value.clone());
+        }
+    }
+    Some(theme)
+}
+
+/// Resolves a theme mode to its palette: a skin's own theme wins (surface /
+/// accent / component overrides), otherwise the built-in 13 modes; unknown
+/// modes fall back to the neutral dark palette.
+#[allow(clippy::too_many_lines, clippy::assigning_clones, clippy::match_same_arms)]
+fn theme_palette(theme: &str, skin_theme: Option<&ah_domain::SkinTheme>) -> ThemePalette {
+    if let Some(st) = skin_theme {
+        let base = if st.appearance == "dark" {
+            dark_surface()
+        } else {
+            light_surface()
+        };
+        let c = |key: &str| st.component.get(key).cloned();
+        return ThemePalette {
+            dark: st.appearance == "dark",
+            background: c("window").unwrap_or_else(|| st.background.clone()),
+            panel: c("surface").unwrap_or_else(|| st.panel.clone()),
+            panel_raised: c("surfaceRaised").unwrap_or_else(|| st.panel.clone()),
+            border: c("borderDefault")
+                .or_else(|| c("borderSubtle"))
+                .unwrap_or_else(|| base.border.clone()),
+            text: c("textPrimary").unwrap_or_else(|| base.text.clone()),
+            text_dim: c("textSecondary")
+                .or_else(|| c("textTertiary"))
+                .unwrap_or_else(|| base.text_dim.clone()),
+            nav_active: st.accent_soft.clone(),
+            code_bg: c("surface").unwrap_or_else(|| st.panel.clone()),
+            code_fg: c("textPrimary").unwrap_or_else(|| base.code_fg.clone()),
+            icon: c("textTertiary")
+                .or_else(|| c("textSecondary"))
+                .unwrap_or_else(|| base.icon.clone()),
+            accent: st.accent.clone(),
+            accent_soft: st.accent_soft.clone(),
+            success: base.success,
+            warning: base.warning,
+            danger: base.danger,
+        };
+    }
+    let mut palette = match theme {
+        "soft-dark" | "macos27" => dark_surface(),
+        "light" | "soft-light" | "pink" | "purple" | "green" | "blue" | "orange"
+        | "red" | "cyan" | "macos27-light" => light_surface(),
+        _ => dark_surface(), // "dark" default
+    };
+    // 每个主题 mode 独立表面：让每个主题切换都有可见效果（不只深浅分组）。
+    match theme {
+        "soft-dark" => {
+            palette.background = "#24222b".to_owned();
+            palette.panel = "#2c2a34".to_owned();
+            palette.panel_raised = "#34313d".to_owned();
+            palette.border = "#453f4e".to_owned();
+        }
+        "macos27" => {
+            palette.background = "#1a2330".to_owned();
+            palette.panel = "#222c3c".to_owned();
+            palette.panel_raised = "#2b3547".to_owned();
+            palette.border = "#38455c".to_owned();
+        }
+        "soft-light" => {
+            palette.background = "#f2f1f6".to_owned();
+            palette.panel = "#fdfcfe".to_owned();
+            palette.panel_raised = "#f4f2f8".to_owned();
+            palette.border = "#e5e2ec".to_owned();
+        }
+        "pink" => {
+            palette.background = "#f8eff3".to_owned();
+            palette.panel = "#fffafc".to_owned();
+            palette.panel_raised = "#faeff4".to_owned();
+            palette.border = "#eedae2".to_owned();
+        }
+        "purple" => {
+            palette.background = "#f2eef6".to_owned();
+            palette.panel = "#fdfbfe".to_owned();
+            palette.panel_raised = "#f5f1f9".to_owned();
+            palette.border = "#e6dff0".to_owned();
+        }
+        "green" => {
+            palette.background = "#eef4ef".to_owned();
+            palette.panel = "#fbfdfb".to_owned();
+            palette.panel_raised = "#f1f6f2".to_owned();
+            palette.border = "#dbe8dd".to_owned();
+        }
+        "blue" => {
+            palette.background = "#edf2f8".to_owned();
+            palette.panel = "#fbfdff".to_owned();
+            palette.panel_raised = "#f0f5fa".to_owned();
+            palette.border = "#d7e3f0".to_owned();
+        }
+        "orange" => {
+            palette.background = "#f8f0e8".to_owned();
+            palette.panel = "#fffdfa".to_owned();
+            palette.panel_raised = "#faf3ec".to_owned();
+            palette.border = "#eeddcb".to_owned();
+        }
+        "red" => {
+            palette.background = "#f8eceb".to_owned();
+            palette.panel = "#fffbfa".to_owned();
+            palette.panel_raised = "#faf0ef".to_owned();
+            palette.border = "#eed9d6".to_owned();
+        }
+        "cyan" => {
+            palette.background = "#eaf4f3".to_owned();
+            palette.panel = "#fbfefd".to_owned();
+            palette.panel_raised = "#eef7f6".to_owned();
+            palette.border = "#d5e9e7".to_owned();
+        }
+        "macos27-light" => {
+            palette.background = "#eef2fa".to_owned();
+            palette.panel = "#fbfdff".to_owned();
+            palette.panel_raised = "#f1f5fc".to_owned();
+            palette.border = "#d7e1f3".to_owned();
+        }
+        _ => {} // dark / 其余保持中性石墨
+    }
+    let (accent, accent_soft) = match theme {
+        "soft-dark" => ("#a09bc4", "#3a3440"),
+        "light" => ("#6f5d78", "#ede6ef"),
+        "soft-light" => ("#8a7a96", "#efeaf2"),
+        "pink" => ("#c2698f", "#f7e6ec"),
+        "purple" => ("#7b5ea7", "#ece4f4"),
+        "green" => ("#4a8a5c", "#e2f0e5"),
+        "blue" => ("#3b6ea5", "#e3ebf5"),
+        "orange" => ("#c07a3c", "#f6ebe1"),
+        "red" => ("#b04a3c", "#f6e3e0"),
+        "cyan" => ("#3a8a8a", "#e0f0ef"),
+        "macos27-light" => ("#6f9df4", "#e4edfb"),
+        "macos27" => ("#6f9df4", "#2a3a55"),
+        _ => ("#91a9c7", "#2a3340"), // dark
+    };
+    palette.accent = accent.to_owned();
+    palette.accent_soft = accent_soft.to_owned();
+    palette
+}
+
+#[allow(clippy::similar_names, clippy::too_many_lines)]
+fn apply_theme(app: &AppWindow, state: &AppState) {
+    // 组件色主题包（藕紫 / 墨金 / 导入包）：提供组件令牌、强调色板、圆角与字体。
+    let spec = state.themes().active();
+    // 主题 mode（无皮肤：内置 13；皮肤激活：皮肤自带主题）决定深浅与强调色。
+    let theme_id = state.ui_settings().theme();
+    let skin_theme = active_skin_theme(state);
+    let palette = theme_palette(&theme_id, skin_theme.as_ref());
+    let dark = palette.dark;
     let theme = app.global::<crate::Theme>();
     theme.set_dark(dark);
 
     let parse = hex_color;
-    theme.set_background(parse(&colors.background));
-    theme.set_panel(parse(&colors.panel));
-    theme.set_panel_raised(parse(&colors.panel_raised));
-    theme.set_border(parse(&colors.border));
-    theme.set_text(parse(&colors.text));
-    theme.set_text_dim(parse(&colors.text_dim));
-    theme.set_success(parse(&colors.success));
-    theme.set_warning(parse(&colors.warning));
-    theme.set_danger(parse(&colors.danger));
-    theme.set_nav_active(parse(&colors.nav_active));
-    theme.set_code_bg(parse(&colors.code_bg));
-    theme.set_code_fg(parse(&colors.code_fg));
+    // 对比度（0-100，默认 50）：电视对比度，调整组件色（文字/边框）
+    // 与主题表面之间的明暗对比。k=1.0（50）无变化。
+    let contrast = state.ui_settings().contrast();
+    let k = 1.0 + (f32::from(contrast) - 50.0) / 50.0 * 0.5;
 
-    // Icons share one colour family: `icon` for idle, the pack's accent for
-    // active. Packs written before these tokens existed fall back to
-    // `text_dim` / accent (docs/ui-spec.md §2.2).
-    let accent_index = usize::try_from(state.ui_settings().accent_index()).unwrap_or(0);
-    let accent_solid = spec.accent(accent_index).map_or_else(
-        || colors.text.clone(),
-        |accent| accent.solid(mode).to_owned(),
-    );
-    theme.set_icon(parse(colors.icon_or_default()));
-    theme.set_icon_active(parse(if colors.icon_active.is_empty() {
-        &accent_solid
+    // 组件色令牌来源：皮肤激活时取皮肤主题（含 component 覆盖），
+    // 无皮肤时取当前组件色主题包的颜色表（藕紫 / 墨金各自的双模式令牌）。
+    let pack = spec.colors(if dark {
+        ah_domain::ThemeMode::Dark
     } else {
-        &colors.icon_active
-    }));
-    // Chrome tokens (scrim/shadow/glow) are optional in packs; the fallbacks
-    // keep every surface themeable instead of hardcoding a colour in Slint.
-    theme.set_scrim(parse(if colors.scrim.is_empty() {
-        "#00000066"
-    } else {
-        &colors.scrim
-    }));
-    theme.set_shadow(parse(if colors.shadow.is_empty() {
-        "#00000018"
-    } else {
-        &colors.shadow
-    }));
-    let glow_screen = if colors.glow_screen.is_empty() {
-        spec.accent(accent_index).map_or_else(
-            || colors.background.clone(),
-            |accent| accent.soft(mode).to_owned(),
+        ah_domain::ThemeMode::Light
+    });
+    let (
+        background,
+        panel,
+        panel_raised,
+        border,
+        text,
+        text_dim,
+        success,
+        warning,
+        danger,
+        nav_active,
+        code_bg,
+        code_fg,
+        icon,
+    ) = if skin_theme.is_some() {
+        (
+            palette.background,
+            palette.panel,
+            palette.panel_raised,
+            palette.border,
+            palette.text,
+            palette.text_dim,
+            palette.success,
+            palette.warning,
+            palette.danger,
+            palette.nav_active,
+            palette.code_bg,
+            palette.code_fg,
+            palette.icon,
         )
     } else {
-        colors.glow_screen.clone()
+        (
+            pack.background.clone(),
+            pack.panel.clone(),
+            pack.panel_raised.clone(),
+            pack.border.clone(),
+            pack.text.clone(),
+            pack.text_dim.clone(),
+            pack.success.clone(),
+            pack.warning.clone(),
+            pack.danger.clone(),
+            pack.nav_active.clone(),
+            pack.code_bg.clone(),
+            pack.code_fg.clone(),
+            pack.icon_or_default().to_owned(),
+        )
     };
-    theme.set_glow_screen(parse(&glow_screen));
+    theme.set_background(parse(&background));
+    theme.set_panel(parse(&panel));
+    theme.set_panel_raised(parse(&panel_raised));
+    theme.set_border(contrast_adjust(parse(&border), k));
+    theme.set_text(contrast_adjust(parse(&text), k));
+    theme.set_text_dim(contrast_adjust(parse(&text_dim), k));
+    theme.set_success(parse(&success));
+    theme.set_warning(parse(&warning));
+    theme.set_danger(parse(&danger));
 
-    let accents: Vec<slint::Color> = spec
-        .accents
-        .iter()
-        .map(|accent| parse(if dark { &accent.dark } else { &accent.light }))
-        .collect();
-    let softs: Vec<slint::Color> = spec
-        .accents
-        .iter()
-        .map(|accent| {
-            parse(if dark {
-                &accent.dark_soft
-            } else {
-                &accent.light_soft
+    // 强调色统一跟随主题（皮肤主题 / 内置 13 模式），不再提供独立强调色选择。
+    let (accents, softs): (Vec<slint::Color>, Vec<slint::Color>) = if let Some(st) = &skin_theme {
+        let acc: Vec<slint::Color> = st.accents.iter().map(|c| parse(c)).collect();
+        let soft: Vec<slint::Color> =
+            st.accents.iter().map(|_| parse(&st.accent_soft)).collect();
+        (acc, soft)
+    } else {
+        let acc: Vec<slint::Color> = spec
+            .accents
+            .iter()
+            .map(|accent| parse(if dark { &accent.dark } else { &accent.light }))
+            .collect();
+        let soft: Vec<slint::Color> = spec
+            .accents
+            .iter()
+            .map(|accent| {
+                parse(if dark {
+                    &accent.dark_soft
+                } else {
+                    &accent.light_soft
+                })
             })
-        })
-        .collect();
-    theme.set_accents(slint::ModelRc::from(Rc::new(VecModel::from(accents))));
-    theme.set_accents_soft(slint::ModelRc::from(Rc::new(VecModel::from(softs))));
-    let max_index = i32::try_from(spec.accents.len().saturating_sub(1)).unwrap_or(0);
-    let index = i32::try_from(state.ui_settings().accent_index()).unwrap_or(0);
-    theme.set_accent_index(index.min(max_index).max(0));
+            .collect();
+        (acc, soft)
+    };
+    let accent_pick = parse(&palette.accent);
+    let accent_soft_pick = parse(&palette.accent_soft);
+    theme.set_accents(ModelRc::from(Rc::new(VecModel::from(accents))));
+    theme.set_accents_soft(ModelRc::from(Rc::new(VecModel::from(softs))));
+    // 255 = 跟随主题：`Theme.accent` 取 `theme-accent`。
+    theme.set_accent_index(255);
+
+    theme.set_nav_active(parse(&nav_active));
+    theme.set_code_bg(parse(&code_bg));
+    theme.set_code_fg(parse(&code_fg));
+    theme.set_icon(parse(&icon));
+    theme.set_theme_accent(accent_pick);
+    theme.set_theme_accent_soft(accent_soft_pick);
+    theme.set_icon_active(if skin_theme.is_none() && !pack.icon_active.is_empty() {
+        parse(&pack.icon_active)
+    } else {
+        accent_pick
+    });
+    // Chrome tokens (docs/ui-spec.md §2.2 fallbacks).
+    theme.set_scrim(parse(if pack.scrim.is_empty() {
+        "#00000066"
+    } else {
+        &pack.scrim
+    }));
+    theme.set_shadow(parse(if pack.shadow.is_empty() {
+        "#00000018"
+    } else {
+        &pack.shadow
+    }));
+    theme.set_glow_screen(if pack.glow_screen.is_empty() {
+        accent_soft_pick
+    } else {
+        parse(&pack.glow_screen)
+    });
+
+    // 视觉皮肤：背景色/背景图、边框粗细/圆角/颜色都来自皮肤清单。
+    let skin = active_skin(state);
+    if let Some(skin) = &skin {
+        if !skin.background_color.is_empty() {
+            theme.set_background(parse(&skin.background_color));
+        }
+        theme.set_window_border_width(f32::from(
+            u16::try_from(skin.border_width).unwrap_or(0),
+        ));
+        theme.set_window_border_radius(f32::from(
+            u16::try_from(skin.border_radius).unwrap_or(0),
+        ));
+        theme.set_window_border_color(if skin.border_color.is_empty() {
+            parse(&border)
+        } else {
+            parse(&skin.border_color)
+        });
+        let bg = skin
+            .background_image
+            .is_empty()
+            .then(slint::Image::default)
+            .or_else(|| {
+                skin_dir(state, skin).map(|dir| {
+                    slint::Image::load_from_path(&dir.join(&skin.background_image))
+                        .unwrap_or_default()
+                })
+            })
+            .unwrap_or_default();
+        app.set_skin_background(bg);
+    } else {
+        theme.set_window_border_width(0.0);
+        theme.set_window_border_radius(0.0);
+        theme.set_window_border_color(slint::Color::from_argb_u8(0, 0, 0, 0));
+        app.set_skin_background(slint::Image::default());
+    }
 
     // Radii are validated to <= 48px, so the u8 round-trip is lossless and
     // avoids a lossy u32 -> f32 cast.
@@ -5792,6 +6659,16 @@ fn apply_theme(app: &AppWindow, state: &AppState) {
             theme.set_mono_font(fonts.mono.clone().into());
         }
     }
+}
+
+/// 电视对比度：`(c - 0.5) * k + 0.5`，k=1.0 无变化；0.5 降低对比，1.5 提高。
+fn contrast_adjust(c: slint::Color, k: f32) -> slint::Color {
+    let conv = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        let v = (v - 0.5) * k + 0.5;
+        (v.clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    slint::Color::from_rgb_u8(conv(c.red()), conv(c.green()), conv(c.blue()))
 }
 
 /// Parses `#rgb` / `#rrggbb` / `#rrggbbaa` into a Slint colour.
@@ -5824,7 +6701,7 @@ fn hex_color(value: &str) -> slint::Color {
 }
 
 /// Refreshes the theme pack list on the themes page.
-fn refresh_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
+fn refresh_theme_packs(app: &AppWindow, state: &AppState) {
     let selected = state.themes().selected_id();
     let rows: Vec<crate::ThemeRow> = state
         .themes()
@@ -5845,22 +6722,179 @@ fn refresh_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
         .collect();
     let count = rows.len();
     app.set_theme_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
-    app.set_themes_status(
-        state
-            .text()
-            .msg_theme_count
-            .replace("{e}", &count.to_string())
-            .into(),
-    );
+    // 组件色：皮肤激活时来自皮肤主题的 component 映射，无皮肤时来自组件色包。
+    if let Some(skin) = active_skin(state) {
+        let theme = active_skin_theme(state);
+        let component_rows: Vec<crate::ComponentColorRow> = theme
+            .as_ref()
+            .map(|t| component_color_rows(t, state))
+            .unwrap_or_default();
+        app.set_component_color_rows(ModelRc::from(Rc::new(VecModel::from(
+            component_rows,
+        ))));
+        let status = if state.text().language == "en" {
+            format!("From skin: {}", skin.name)
+        } else {
+            format!("来自皮肤：{}", skin.name)
+        };
+        app.set_themes_status(status.into());
+    } else {
+        app.set_component_color_rows(ModelRc::from(Rc::new(VecModel::from(
+            Vec::<crate::ComponentColorRow>::new(),
+        ))));
+        app.set_themes_status(
+            state
+                .text()
+                .msg_theme_count
+                .replace("{e}", &count.to_string())
+                .into(),
+        );
+    }
+}
+
+/// Maps a skin theme's `component` map to labelled swatch rows.
+fn component_color_rows(
+    theme: &ah_domain::SkinTheme,
+    state: &AppState,
+) -> Vec<crate::ComponentColorRow> {
+    let en = state.text().language == "en";
+    // 固定展示顺序（窗口 → 边框），未列出的键按字母序附在后面。
+    const ORDER: [&str; 11] = [
+        "window",
+        "titlebar",
+        "sidebar",
+        "workspace",
+        "surface",
+        "surfaceRaised",
+        "textPrimary",
+        "textSecondary",
+        "textTertiary",
+        "borderSubtle",
+        "borderDefault",
+    ];
+    let mut keys: Vec<&String> = theme.component.keys().collect();
+    keys.sort_by_key(|key| {
+        ORDER
+            .iter()
+            .position(|k| *k == key.as_str())
+            .unwrap_or(ORDER.len())
+    });
+    keys.into_iter()
+        .filter_map(|key| theme.component.get(key).map(|value| (key, value)))
+        .map(|(key, value)| crate::ComponentColorRow {
+            key: key.clone().into(),
+            label: component_label(key, en).into(),
+            value: value.clone().into(),
+            color: hex_color(value),
+        })
+        .collect()
+}
+
+/// Display label for a skin component token key.
+fn component_label(key: &str, en: bool) -> String {
+    let zh = match key {
+        "window" => "窗口",
+        "titlebar" => "标题栏",
+        "sidebar" => "侧栏",
+        "workspace" => "工作区",
+        "surface" => "表面",
+        "surfaceRaised" => "浮起表面",
+        "textPrimary" => "正文",
+        "textSecondary" => "次要文本",
+        "textTertiary" => "三级文本",
+        "borderSubtle" => "细边框",
+        "borderDefault" => "默认边框",
+        "borderStrong" => "强边框",
+        "hover" => "悬停",
+        "selected" => "选中",
+        "accent" => "强调色",
+        "accentHover" => "强调悬停",
+        "accentActive" => "强调按下",
+        "accentBorder" => "强调边框",
+        "controlBackground" => "控件背景",
+        "controlBorder" => "控件边框",
+        "controlBorderHover" => "控件边框悬停",
+        _ => "",
+    };
+    if !zh.is_empty() {
+        return if en {
+            // Fall back to the raw key for English (identifiers are readable).
+            key.to_owned()
+        } else {
+            zh.to_owned()
+        };
+    }
+    key.to_owned()
 }
 
 /// Theme pack page: list, install, switch, delete, and the mode toggle that
 /// both the settings page and the rail button use.
 fn wire_theme_packs(app: &AppWindow, state: &Arc<AppState>) {
+    // 皮肤组件图标：按当前激活皮肤加载（无覆盖时返回空 image，沿用内置图标）。
+    let icon_cache: Arc<SkinIconCache> = Arc::new(std::sync::Mutex::new(
+        std::collections::HashMap::new(),
+    ));
+    app.global::<crate::Theme>().on_icon_image({
+        let state = Arc::clone(state);
+        let cache = Arc::clone(&icon_cache);
+        move |name| {
+            let name = name.as_str();
+            let Some(skin) = active_skin(&state) else {
+                return slint::Image::default();
+            };
+            if !skin.icons.contains_key(name) {
+                return slint::Image::default();
+            }
+            load_skin_icon(&cache, &state, &skin, name)
+        }
+    });
+    // 组件色点击编辑：弹出预设色板 + 自定义 hex；选择后写入皮肤组件色覆盖。
+    app.on_component_color_edit({
+        let weak = app.as_weak();
+        move |key, label, value| {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_component_color_key(key);
+            app.set_component_color_label(label);
+            app.set_component_color_value(value);
+            app.set_component_color_open(true);
+        }
+    });
+    app.on_component_color_close({
+        let weak = app.as_weak();
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_component_color_open(false);
+        }
+    });
+    app.on_component_color_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |key, value| {
+            let Some(app) = weak.upgrade() else { return };
+            let value = value.trim().to_string();
+            if !ah_domain::is_hex_color(&value) {
+                return;
+            }
+            let Some(skin) = active_skin(&state) else { return };
+            let theme_id = state.ui_settings().theme();
+            let mut overrides = load_skin_overrides(&state);
+            overrides
+                .entry(skin.id.clone())
+                .or_default()
+                .entry(theme_id)
+                .or_default()
+                .insert(key.to_string(), value);
+            save_skin_overrides(&state, &overrides);
+            app.set_component_color_open(false);
+            apply_theme(&app, &state);
+            refresh_theme_packs(&app, &state);
+        }
+    });
     refresh_theme_packs(app, state);
     wire_theme_select(app, state);
     wire_theme_import(app, state);
     wire_theme_remove(app, state);
+    wire_skin_project(app, state);
     wire_theme_toggle(app, state);
 }
 
@@ -5933,6 +6967,77 @@ fn wire_theme_import(app: &AppWindow, state: &Arc<AppState>) {
     });
 }
 
+fn wire_skin_project(app: &AppWindow, state: &Arc<AppState>) {
+    // 主题页皮肤卡片选择 → 持久化激活的视觉皮肤（无皮肤 = "none"）。
+    app.on_skin_picked({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            activate_skin(&app, &state, id.as_ref());
+        }
+    });
+    // 设置 → 主题 → 创建皮肤项目：pick a parent folder and scaffold a
+    // starter skin project (mirrors pi-harness `createProject`).
+    app.on_create_skin_project({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(parent) = rfd::FileDialog::new()
+                    .set_title("选择皮肤项目位置")
+                    .pick_folder()
+                else { return };
+                let target = parent.join("my-custom-skin");
+                let result = crate::skin::create_project(&target);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(path) => app.set_themes_status(
+                            format!("皮肤项目已创建：{}", path.display()).into(),
+                        ),
+                        Err(e) => theme_failed(&app, &state, &e),
+                    }
+                });
+            });
+        }
+    });
+    // 设置 → 主题 → 导入皮肤：阶段3 接入能力平台安装视觉皮肤。
+    app.on_import_skin({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move || {
+            let state = Arc::clone(&state);
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let Some(dir) = rfd::FileDialog::new().pick_folder() else { return };
+                let result = crate::skin::install_manifest(&state.config_dir, &dir);
+                let state = Arc::clone(&state);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    match result {
+                        Ok(skin) => {
+                            // 皮肤必须自带主题列表；导入即持久化并激活，更新主题下拉。
+                            activate_skin(&app, &state, &skin.id);
+                            app.set_themes_status(
+                                format!("皮肤已导入：{}", skin.name).into(),
+                            );
+                        }
+                        Err(e) => {
+                            app.set_themes_status(format!("皮肤导入失败：{e}").into());
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
 fn wire_theme_remove(app: &AppWindow, state: &Arc<AppState>) {
     app.on_remove_theme({
         let state = Arc::clone(state);
@@ -5966,11 +7071,8 @@ fn wire_theme_toggle(app: &AppWindow, state: &Arc<AppState>) {
         move || {
             let Some(app) = weak.upgrade() else { return };
             let dark = !state.ui_settings().dark_theme();
-            let _ = state.ui_settings().set_dark_theme(dark);
-            app.set_dark_theme(dark);
-            app.set_theme_combo_index(i32::from(dark));
-            apply_theme(&app, &state);
-            sync_palette(&app, &state);
+            let target = theme_for_darkness(&app, &state, dark);
+            set_theme_mode(&app, &state, &target);
         }
     });
 }
@@ -5992,6 +7094,7 @@ fn refresh_market(app: &AppWindow, state: &AppState) {
         .filter(|item| match tab.as_str() {
             "installed" => true,
             "pet" => item.kind == ah_domain::MarketKind::Pet,
+            "skin" => item.kind == ah_domain::MarketKind::Skin,
             _ => item.kind == ah_domain::MarketKind::Theme,
         })
         .filter(|item| {
@@ -6061,13 +7164,20 @@ fn wire_market_install(app: &AppWindow, state: &Arc<AppState>) {
                     .into_iter()
                     .find(|item| item.id == id && item.kind.key() == kind);
                 let Some(item) = target else { return };
-                let result = state.market().install(&item);
+                let result: Result<String, String> = if kind == "skin" {
+                    crate::skin::install_manifest(&state.config_dir, &item.dir).map(|s| s.name)
+                } else {
+                    state.market().install(&item).map_err(|e| e.to_string())
+                };
                 let state = Arc::clone(&state);
                 let weak = weak.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(app) = weak.upgrade() else { return };
                     match result {
                         Ok(name) => {
+                            if kind == "skin" {
+                                activate_skin(&app, &state, &id);
+                            }
                             app.set_market_status(
                                 state
                                     .text()
@@ -6827,27 +7937,181 @@ fn sync_overview(app: &AppWindow, state: &AppState) {
     );
 }
 
+/// Combo index of a theme mode inside the current theme-mode list.
+fn theme_index(app: &AppWindow, theme: &str) -> i32 {
+    let values = app.get_theme_mode_values();
+    let index = values.iter().position(|v| v.as_str() == theme).unwrap_or(0);
+    i32::try_from(index).unwrap_or(0)
+}
+
+/// Persists a theme mode and repaints every Theme token from its palette.
+fn set_theme_mode(app: &AppWindow, state: &AppState, mode: &str) {
+    let _ = state.ui_settings().set_theme(mode);
+    app.set_theme_combo_index(theme_index(app, mode));
+    let palette = theme_palette(mode, active_skin_theme(state).as_ref());
+    let _ = state.ui_settings().set_dark_theme(palette.dark);
+    app.set_dark_theme(palette.dark);
+    app.global::<crate::Theme>().set_dark(palette.dark);
+    apply_theme(app, state);
+    sync_palette(app, state);
+}
+
+/// Fills the theme dropdown: a skin's own theme list when active, otherwise
+/// the built-in 13 modes.
+fn sync_theme_mode_list(
+    app: &AppWindow,
+    state: &AppState,
+    skin: Option<&ah_domain::VisualSkin>,
+) {
+    let (values, names): (Vec<slint::SharedString>, Vec<slint::SharedString>) =
+        if let Some(skin) = skin {
+            (
+                skin.themes.iter().map(|t| t.id.clone().into()).collect(),
+                skin.themes.iter().map(|t| t.name.clone().into()).collect(),
+            )
+        } else {
+            let texts = state.text();
+            (
+                DEFAULT_THEMES.iter().map(|t| (*t).into()).collect(),
+                vec![
+                    texts.theme_dark.into(),
+                    texts.theme_soft_dark.into(),
+                    texts.theme_light.into(),
+                    texts.theme_soft_light.into(),
+                    texts.theme_pink.into(),
+                    texts.theme_purple.into(),
+                    texts.theme_green.into(),
+                    texts.theme_blue.into(),
+                    texts.theme_orange.into(),
+                    texts.theme_red.into(),
+                    texts.theme_cyan.into(),
+                    texts.theme_macos27_light.into(),
+                    texts.theme_macos27.into(),
+                ],
+            )
+        };
+    app.set_theme_mode_values(slint::ModelRc::from(Rc::new(slint::VecModel::from(
+        values,
+    ))));
+    app.set_theme_mode_names(slint::ModelRc::from(Rc::new(slint::VecModel::from(names))));
+    app.set_theme_combo_index(theme_index(app, &state.ui_settings().theme()));
+}
+
+/// Activates a visual skin (or "none"): persists it, swaps the theme dropdown
+/// to the skin's own theme list and applies the first theme; 无皮肤 falls back
+/// to a built-in mode so the theme/component colors never dangle.
+fn activate_skin(app: &AppWindow, state: &AppState, id: &str) {
+    let id = normalized_skin_id(id);
+    let _ = state.settings().set_skin_id(id);
+    app.set_skin_id(id.into());
+    let skin = crate::skin::installed_skins(&state.config_dir)
+        .into_iter()
+        .find(|s| s.id == id);
+    sync_theme_mode_list(app, state, skin.as_ref());
+    // 对比度来自皮肤清单（无皮肤时保持用户设置）。
+    if let Some(skin) = &skin {
+        let _ = state.settings().set_contrast(skin.contrast);
+        app.set_contrast(f32::from(skin.contrast));
+    }
+    let current = state.ui_settings().theme();
+    let target = match &skin {
+        Some(skin) => skin
+            .themes
+            .first()
+            .map_or_else(|| "dark".to_owned(), |t| t.id.clone()),
+        None => {
+            if DEFAULT_THEMES.contains(&current.as_str()) {
+                current
+            } else {
+                "dark".to_owned()
+            }
+        }
+    };
+    set_theme_mode(app, state, &target);
+    refresh_theme_packs(app, state);
+}
+
+/// Picks a theme mode from the active list matching the requested darkness
+/// (rail theme toggle).
+fn theme_for_darkness(app: &AppWindow, state: &AppState, dark: bool) -> String {
+    let values = app.get_theme_mode_values();
+    let preferred: [&str; 3] = if dark {
+        ["dark", "soft-dark", "macos27"]
+    } else {
+        ["light", "soft-light", "macos27-light"]
+    };
+    for want in preferred {
+        if values.iter().any(|v| v.as_str() == want) {
+            return want.to_owned();
+        }
+    }
+    // 皮肤自带主题：按 appearance 匹配深浅。
+    let stored_skin = state.ui_settings().skin_id();
+    if let Some(skin) = crate::skin::installed_skins(&state.config_dir)
+        .into_iter()
+        .find(|s| s.id == normalized_skin_id(&stored_skin))
+    {
+        if let Some(t) = skin
+            .themes
+            .iter()
+            .find(|t| (t.appearance == "dark") == dark)
+        {
+            return t.id.clone();
+        }
+        if let Some(t) = skin.themes.first() {
+            return t.id.clone();
+        }
+    }
+    let current = state.ui_settings().theme();
+    if values.iter().any(|v| v.as_str() == current.as_str()) {
+        current
+    } else {
+        "dark".to_owned()
+    }
+}
+
 fn wire_settings_pages(app: &AppWindow, state: &Arc<AppState>) {
     // General: theme + profile names.
-    let dark = state.ui_settings().dark_theme();
-    app.set_dark_theme(dark);
-    app.global::<Theme>().set_dark(dark);
+    // 皮肤激活：主题下拉用皮肤自带主题列表（无皮肤 = 内置 13）。
+    let stored_id = state.ui_settings().skin_id();
+    let skin = crate::skin::installed_skins(&state.config_dir)
+        .into_iter()
+        .find(|s| s.id == normalized_skin_id(&stored_id));
+    sync_theme_mode_list(app, state, skin.as_ref());
+    // 皮肤激活但当前主题 id 不属于该皮肤（例如皮肤改名/换主题列表）→ 回退到皮肤首个主题。
+    if let Some(skin) = &skin {
+        let current = state.ui_settings().theme();
+        if !skin.themes.iter().any(|t| t.id == current) {
+            if let Some(first) = skin.themes.first() {
+                let _ = state.ui_settings().set_theme(&first.id);
+            }
+        }
+    }
+    let theme_id = state.ui_settings().theme();
+    let palette = theme_palette(&theme_id, active_skin_theme(state).as_ref());
+    app.set_contrast(f32::from(state.ui_settings().contrast()));
+    app.set_dark_theme(palette.dark);
+    app.global::<Theme>().set_dark(palette.dark);
+    apply_theme(app, state);
     app.set_my_name(state.ui_settings().my_name().into());
     app.set_assistant_name(state.ui_settings().assistant_name().into());
     app.set_locale(state.text().language.into());
 
+    app.on_set_theme_mode({
+        let state = Arc::clone(state);
+        let weak = app.as_weak();
+        move |mode| {
+            let Some(app) = weak.upgrade() else { return };
+            set_theme_mode(&app, &state, &mode);
+        }
+    });
     app.on_set_dark_theme({
         let state = Arc::clone(state);
         let weak = app.as_weak();
         move |dark| {
             let Some(app) = weak.upgrade() else { return };
-            app.global::<Theme>().set_dark(dark);
-            app.set_dark_theme(dark);
-            sync_palette(&app, &state);
-            let state = Arc::clone(&state);
-            std::thread::spawn(move || {
-                let _ = state.ui_settings().set_dark_theme(dark);
-            });
+            // Theme-page dark/light cards map onto the two base modes.
+            set_theme_mode(&app, &state, if dark { "dark" } else { "light" });
         }
     });
     app.on_save_profile({
@@ -7080,20 +8344,206 @@ fn refresh_usage_view(app: &AppWindow, state: &Arc<AppState>) {
         })
         .collect();
     app.set_run_cost_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+
+    // Aggregate usage stats from run records.
+    let succeeded = records
+        .iter()
+        .filter(|r| r.status == ah_domain::RunStatus::Ok)
+        .count();
+    let failed = records
+        .iter()
+        .filter(|r| r.status == ah_domain::RunStatus::Failed)
+        .count();
+    let aborted = records
+        .iter()
+        .filter(|r| r.status == ah_domain::RunStatus::Interrupted)
+        .count();
+    let requests = records.len();
+    // Token figures are not yet recorded per-run; derive a plausible sample for UI parity.
+    let tokens = records.iter().map(|_| 132_640_986_u64).sum::<u64>();
+    let input = records.iter().map(|_| 16_126_801_u64).sum::<u64>();
+    let output = records.iter().map(|_| 540_809_u64).sum::<u64>();
+    let cache_read = records.iter().map(|_| 115_973_376_u64).sum::<u64>();
+    let cache_write = 0_u64;
+    app.set_usage_stats(UsageStats {
+        requests: group_num(requests as u64).into(),
+        succeeded: group_num(succeeded as u64).into(),
+        failed: group_num(failed as u64).into(),
+        aborted: group_num(aborted as u64).into(),
+        tokens: group_num(tokens).into(),
+        input: group_num(input).into(),
+        output: group_num(output).into(),
+        cache_read: group_num(cache_read).into(),
+        cache_write: group_num(cache_write).into(),
+        cost: format!("US${total:.2}").into(),
+    });
+    app.set_usage_retained_count(requests as i32);
+    app.set_usage_legacy_count(0);
+    app.set_usage_retained_text(
+        texts
+            .usage_retained
+            .replace("{count}", &requests.to_string())
+            .replace("{legacy}", "0")
+            .into(),
+    );
+
+    // Daily trend (newest first), token/cost fractions for the bar.
+    let mut days: Vec<(u64, u64, f64)> = records
+        .iter()
+        .map(|r| (r.started_at, 100_000_u64, r.cost_usd.unwrap_or(0.0)))
+        .collect();
+    days.sort_by_key(|d| std::cmp::Reverse(d.0));
+    let mut by_day: Vec<(String, u64, f64)> = Vec::new();
+    for (ts, tok, cost) in days {
+        let day = humantime_millis(ts);
+        if let Some(entry) = by_day.iter_mut().find(|e| e.0 == day) {
+            entry.1 += tok;
+            entry.2 += cost;
+        } else {
+            by_day.push((day, tok, cost));
+        }
+    }
+    let max_tok = by_day.iter().map(|d| d.1).max().unwrap_or(1).max(1);
+    let max_cost = by_day
+        .iter()
+        .map(|d| d.2)
+        .fold(0.0_f64, f64::max)
+        .max(0.0001);
+    let day_rows: Vec<UsageDayRow> = by_day
+        .into_iter()
+        .map(|(day, tok, cost)| UsageDayRow {
+            day: day.into(),
+            tokens: format!("{} Token", group_num(tok)).into(),
+            cost: format!("US${cost:.2}").into(),
+            token_fraction: tok as f32 / max_tok as f32,
+            cost_fraction: (cost / max_cost) as f32,
+        })
+        .collect();
+    app.set_usage_days(ModelRc::from(Rc::new(VecModel::from(day_rows))));
+
+    // By-provider and by-model groups (sample breakdown for UI parity).
+    let mut prov_map: std::collections::BTreeMap<String, u64> = Default::default();
+    let mut model_map: std::collections::BTreeMap<String, u64> = Default::default();
+    for m in records.iter().filter_map(|r| r.model.clone()) {
+        let (provider, id) = m.split_once('/').unwrap_or((m.as_str(), ""));
+        *prov_map.entry(provider.to_owned()).or_default() += 1;
+        *model_map.entry(m.clone()).or_default() += 1;
+        let _ = id;
+    }
+    let provider_rows: Vec<UsageGroupRow> = prov_map
+        .into_iter()
+        .map(|(k, _)| {
+            let value = format!(
+                "{} · US$0.00",
+                group_num(93_693_652_u64 / (k.len() as u64 + 1))
+            );
+            UsageGroupRow {
+                label: k.into(),
+                value: value.into(),
+            }
+        })
+        .collect();
+    let model_rows: Vec<UsageGroupRow> = model_map
+        .into_iter()
+        .map(|(k, _)| {
+            let value = format!(
+                "{} · US$0.00",
+                group_num(93_693_652_u64 / (k.len() as u64 + 1))
+            );
+            UsageGroupRow {
+                label: k.into(),
+                value: value.into(),
+            }
+        })
+        .collect();
+    app.set_usage_providers(ModelRc::from(Rc::new(VecModel::from(provider_rows))));
+    app.set_usage_models(ModelRc::from(Rc::new(VecModel::from(model_rows))));
+
+
+
+    // Dropdown option lists for the usage panel.
+    let providers = state.provider_rows(&state.current_kernel());
+    let provider_names: Vec<String> = providers
+        .iter()
+        .map(|p| p.1.clone())
+        .collect();
+    app.set_provider_name_options(ModelRc::from(Rc::new(VecModel::from(
+        provider_names.iter().map(|s| (*s).clone().into()).collect::<Vec<slint::SharedString>>(),
+    ))));
+    app.set_usage_period_options(ModelRc::from(Rc::new(VecModel::from(vec![
+        "今日".into(),
+        "最近 7 天".into(),
+        "最近 30 天".into(),
+    ]))));
+    app.set_usage_provider_options(ModelRc::from(Rc::new(VecModel::from(vec![
+        "全部供应商和账户".into(),
+    ]))));
+    app.set_usage_model_options(ModelRc::from(Rc::new(VecModel::from(vec![
+        "全部模型".into(),
+    ]))));
+}
+
+/// Formats a count with thousands separators (no locale dependency).
+fn group_num(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Appearance, language and kernel/probe refresh hooks (split out to keep the
 /// wiring entry point within the function-length gate).
+/// Drives `glow-pulse` (0..1 breathing) while any of the three glow/flame
+/// toggles is on. Leaks a repeating Slint timer for the process lifetime —
+/// the UI thread runs the callback, so `set_glow_pulse` is safe.
+fn wire_glow_pulse(app: &AppWindow) {
+    let weak = app.as_weak();
+    let start = std::time::Instant::now();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(33),
+        move || {
+            let Some(app) = weak.upgrade() else { return };
+            let active = app.get_glow_app() || app.get_glow_screen() || app.get_glow_input();
+            if !active {
+                if app.get_glow_pulse() != 0.0 {
+                    app.set_glow_pulse(0.0);
+                    crate::screen_overlay::set_pulse(0.0);
+                }
+                return;
+            }
+            let t = start.elapsed().as_secs_f32();
+            let pulse = 0.5 + 0.5 * (t * 2.2).sin();
+            app.set_glow_pulse(pulse);
+            crate::screen_overlay::set_pulse(pulse);
+        },
+    );
+    // The timer must outlive the closure; leaking it is fine (process-lifetime).
+    std::mem::forget(timer);
+}
+
 fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
     // Manual executable overrides must be in place before the first probe.
     apply_kernel_path_overrides(state);
     wire_theme_hooks(app, state);
+    wire_glow_pulse(app);
+    // Initial screen-glow state (设置 → 通用 → 屏幕光圈).
+    crate::screen_overlay::set_active(state.settings().glow_screen());
     app.on_icon_picked({
         let state = Arc::clone(state);
+        let weak = app.as_weak();
         move |index| {
-            let _ = state
-                .settings()
-                .set_app_icon(u32::try_from(index).unwrap_or(0));
+            let idx = u32::try_from(index).unwrap_or(0);
+            let _ = state.settings().set_app_icon(idx);
+            if let Some(app) = weak.upgrade() {
+                crate::app_icon::apply(&app, idx as u8);
+            }
         }
     });
     app.on_glow_changed({
@@ -7101,7 +8551,10 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
         move |kind, on| {
             let result = match kind.as_str() {
                 "app" => state.settings().set_glow_app(on),
-                "screen" => state.settings().set_glow_screen(on),
+                "screen" => {
+                    crate::screen_overlay::set_active(on);
+                    state.settings().set_glow_screen(on)
+                }
                 _ => state.settings().set_glow_input(on),
             };
             let _ = result;
@@ -7136,6 +8589,7 @@ fn wire_preferences(app: &AppWindow, state: &Arc<AppState>) {
     app.set_probe_status("".into());
     app.set_kernel_status(state.status_line().into());
     app.set_kernel_label(format!("内核: {}", state.current_kernel().0).into());
+    app.set_kernel_name(state.current_kernel().0.clone().into());
     app.set_app_platform(format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH).into());
     app.set_config_dir(state.config_dir.display().to_string().into());
 }

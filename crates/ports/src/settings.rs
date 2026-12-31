@@ -67,6 +67,29 @@ pub trait UiSettingsStore: Send + Sync {
         Ok(())
     }
 
+    /// Active app theme (pi-harness `APP_THEMES`), e.g. `"dark"` / `"pink"`.
+    fn theme(&self) -> String {
+        "dark".to_owned()
+    }
+    fn set_theme(&self, _theme: &str) -> Result<()> {
+        Ok(())
+    }
+    /// Active visual skin id ("none" = 无主题).
+    fn skin_id(&self) -> String {
+        "none".to_owned()
+    }
+    fn set_skin_id(&self, _id: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// 对比度（0-100），默认 50。
+    fn contrast(&self) -> u8 {
+        50
+    }
+    fn set_contrast(&self, _value: u8) -> Result<()> {
+        Ok(())
+    }
+
     /// Rail visibility toggles (menu order page).
     fn nav_show_console(&self) -> bool {
         true

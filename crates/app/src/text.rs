@@ -6,6 +6,8 @@ use slint::ComponentHandle;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiTexts {
     pub language: &'static str,
+    pub nav_home: &'static str,
+    pub nav_image: &'static str,
     pub nav_sessions: &'static str,
     pub nav_files: &'static str,
     pub nav_git: &'static str,
@@ -34,7 +36,17 @@ pub struct UiTexts {
     pub msg_no_prompts: &'static str,
     pub msg_no_agents: &'static str,
     pub hint_no_sessions: &'static str,
+    pub msg_empty_chat: &'static str,
+    pub hint_empty_chat: &'static str,
+    pub btn_search: &'static str,
+    pub btn_import_project: &'static str,
+    pub btn_more: &'static str,
+    pub label_permission: &'static str,
+    pub label_network: &'static str,
     pub hint_keys: &'static str,
+    pub hint_kernel: &'static str,
+    pub btn_sound_on: &'static str,
+    pub btn_sound_off: &'static str,
     pub th_name: &'static str,
     pub th_protocol: &'static str,
     pub th_models: &'static str,
@@ -142,10 +154,21 @@ pub struct UiTexts {
     pub label_reserve_tokens: &'static str,
     pub label_retry: &'static str,
     pub label_theme: &'static str,
+    pub label_skin: &'static str,
     pub label_thinking_level: &'static str,
     pub opt_all_tools: &'static str,
     pub page_git: &'static str,
     pub page_settings_agents: &'static str,
+    pub page_settings_agents_sub: &'static str,
+    pub btn_new_subagent: &'static str,
+    pub btn_reload_agents: &'static str,
+    pub agent_search_ph: &'static str,
+    pub agent_empty: &'static str,
+    pub agent_inherit_model: &'static str,
+    pub agent_shared_ws: &'static str,
+    pub agent_isolated_ws: &'static str,
+    pub btn_run_task: &'static str,
+    pub btn_open_workspace: &'static str,
     pub page_settings_prompts: &'static str,
     pub page_settings_workspace: &'static str,
     pub section_diff: &'static str,
@@ -154,6 +177,23 @@ pub struct UiTexts {
     pub settings_prefs: &'static str,
     pub settings_workspace: &'static str,
     pub shortcuts_custom_hint: &'static str,
+    pub theme_soft_dark: &'static str,
+    pub theme_pink: &'static str,
+    pub theme_purple: &'static str,
+    pub theme_green: &'static str,
+    pub theme_blue: &'static str,
+    pub theme_orange: &'static str,
+    pub theme_red: &'static str,
+    pub theme_cyan: &'static str,
+    pub theme_macos27_light: &'static str,
+    pub theme_macos27: &'static str,
+    pub skin_none: &'static str,
+    pub skin_none_hint: &'static str,
+    pub skin_import: &'static str,
+    pub skin_create_project: &'static str,
+    pub skin_hint: &'static str,
+    pub skin_christmas: &'static str,
+    pub skin_christmas_hint: &'static str,
     pub theme_dark: &'static str,
     pub theme_light: &'static str,
     pub toggle_off: &'static str,
@@ -202,6 +242,7 @@ pub struct UiTexts {
     pub market_sub: &'static str,
     pub market_tab_themes: &'static str,
     pub market_tab_installed: &'static str,
+    pub market_tab_skin: &'static str,
     pub market_search_ph: &'static str,
     pub market_loading: &'static str,
     pub market_root: &'static str,
@@ -448,6 +489,7 @@ pub struct UiTexts {
     pub models_catalog_unsupported: &'static str,
     pub th_provider: &'static str,
     pub th_model: &'static str,
+    pub th_model_id: &'static str,
     pub th_capabilities: &'static str,
     pub th_context: &'static str,
     pub th_visible: &'static str,
@@ -490,6 +532,32 @@ pub struct UiTexts {
     pub section_budget: &'static str,
     pub ph_budget: &'static str,
     pub btn_save_budget: &'static str,
+    pub usage_balance: &'static str,
+    pub usage_provider: &'static str,
+    pub usage_refresh_quota: &'static str,
+    pub usage_auto: &'static str,
+    pub usage_subscription: &'static str,
+    pub usage_open_chatgpt: &'static str,
+    pub usage_local: &'static str,
+    pub usage_range: &'static str,
+    pub usage_refresh: &'static str,
+    pub usage_clear: &'static str,
+    pub usage_provider_filter: &'static str,
+    pub usage_model_filter: &'static str,
+    pub usage_retained: &'static str,
+    pub usage_trend: &'static str,
+    pub usage_by_provider: &'static str,
+    pub usage_by_model: &'static str,
+    pub metric_requests: &'static str,
+    pub metric_succeeded: &'static str,
+    pub metric_failed: &'static str,
+    pub metric_aborted: &'static str,
+    pub metric_tokens: &'static str,
+    pub metric_input: &'static str,
+    pub metric_output: &'static str,
+    pub metric_cache_read: &'static str,
+    pub metric_cache_write: &'static str,
+    pub metric_cost: &'static str,
     pub msg_budget_saved: &'static str,
     pub msg_ai_saved: &'static str,
     pub msg_reloaded_native: &'static str,
@@ -671,6 +739,8 @@ pub struct UiTexts {
 
 const ZH: UiTexts = UiTexts {
     language: "zh",
+    nav_home: "首页",
+    nav_image: "图片",
     nav_sessions: "会话",
     nav_files: "文件",
     nav_git: "Git",
@@ -699,7 +769,17 @@ const ZH: UiTexts = UiTexts {
     msg_no_prompts: "还没有指令模板，点「新建指令」添加第一条。",
     msg_no_agents: "还没有子智能体定义，点「新建子智能体」添加第一个。",
     hint_no_sessions: "无需打开项目，直接发送消息即可创建。",
+    msg_empty_chat: "还没有消息",
+    hint_empty_chat: "配置好模型后，直接向 Pi Coding Agent 发送提示。",
+    btn_search: "搜索",
+    btn_import_project: "导入项目",
+    btn_more: "更多",
+    label_permission: "权限模式",
+    label_network: "网络",
     hint_keys: "Enter 发送 · ⌘+Enter 加入队列 · Shift+Enter 换行 · Esc 终止",
+    hint_kernel: "当前运行内核",
+    btn_sound_on: "开启完成提示音",
+    btn_sound_off: "关闭完成提示音",
     th_name: "名称",
     th_protocol: "协议",
     th_models: "模型数",
@@ -774,8 +854,8 @@ const ZH: UiTexts = UiTexts {
     themes_sub: "选择界面的强调色调",
     label_accent: "强调色",
     themes_hint: "立即生效并持久化",
-    themes_packs: "主题包",
-    menu_order_sub: "控制左侧导航栏显示哪些入口",
+    themes_packs: "组件色",
+    menu_order_sub: "用上下按钮调整“更多”菜单中的入口顺序",
     opt_full_access: "完全访问权限",
     opt_agent_mode: "智能体",
     label_waterfall_run: "选择运行",
@@ -807,10 +887,21 @@ const ZH: UiTexts = UiTexts {
     label_reserve_tokens: "预留令牌数",
     label_retry: "自动重试临时错误",
     label_theme: "主题",
+    label_skin: "皮肤",
     label_thinking_level: "默认思考级别",
     opt_all_tools: "全部",
     page_git: "Git",
     page_settings_agents: "子智能体",
+    page_settings_agents_sub: "创建专门的助手，并让它们执行任务。",
+    btn_new_subagent: "新建子智能体",
+    btn_reload_agents: "重新加载",
+    agent_search_ph: "搜索子智能体…",
+    agent_empty: "还没有子智能体定义，点「新建子智能体」添加第一个。",
+    agent_inherit_model: "使用会话默认模型",
+    agent_shared_ws: "共享项目目录",
+    agent_isolated_ws: "独立工作树",
+    btn_run_task: "运行任务",
+    btn_open_workspace: "打开工作区",
     page_settings_prompts: "指令",
     page_settings_workspace: "工作区",
     section_diff: "Diff",
@@ -819,6 +910,23 @@ const ZH: UiTexts = UiTexts {
     settings_prefs: "偏好",
     settings_workspace: "工作区",
     shortcuts_custom_hint: "点击右侧键帽后按下新组合键；Esc 取消，退格清除。",
+    theme_soft_dark: "柔和深色",
+    theme_pink: "粉色",
+    theme_purple: "紫色",
+    theme_green: "绿色",
+    theme_blue: "蓝色",
+    theme_orange: "橙色",
+    theme_red: "红色",
+    theme_cyan: "青色",
+    theme_macos27_light: "浅色 macOS27",
+    theme_macos27: "深色 macOS27",
+    skin_none: "无皮肤",
+    skin_none_hint: "关闭皮肤背景与角色显示",
+    skin_import: "导入皮肤",
+    skin_create_project: "创建皮肤项目",
+    skin_hint: "支持外部声明式项目；可交给 Codex 或 Pi 按项目规范生成。",
+    skin_christmas: "古风",
+    skin_christmas_hint: "水墨金玉：墨色山水、金线朱砂",
     theme_dark: "深色",
     theme_light: "浅色",
     toggle_off: "关",
@@ -845,7 +953,7 @@ const ZH: UiTexts = UiTexts {
     pet_banner: "已保留这只桌宠，但对应资源包尚未安装。可打开资源市场获取。",
     pet_packs: "宠物包",
     pet_empty: "还没有安装桌宠资源包。资源包是一个包含 pet.toml 与 sheet.png 的文件夹。",
-    msg_theme_count: "{e} 个主题包",
+    msg_theme_count: "{e} 个组件色",
     msg_theme_failed: "主题操作失败：{e}",
     msg_theme_imported: "已导入主题 {e}",
     msg_theme_removed: "已删除主题 {e}",
@@ -867,6 +975,7 @@ const ZH: UiTexts = UiTexts {
     market_sub: "从资源清单安装主题与桌面宠物",
     market_tab_themes: "主题",
     market_tab_installed: "已安装",
+    market_tab_skin: "皮肤",
     market_search_ph: "搜索资源包",
     market_loading: "资源包列表暂不可用，稍后刷新重试。",
     market_root: "市场目录",
@@ -1112,6 +1221,7 @@ const ZH: UiTexts = UiTexts {
     models_catalog_unsupported: "当前内核不支持模型目录（仅 Pi 内核提供）。",
     th_provider: "提供商",
     th_model: "模型",
+    th_model_id: "模型 ID",
     th_capabilities: "能力",
     th_context: "上下文",
     th_visible: "可见",
@@ -1155,6 +1265,32 @@ const ZH: UiTexts = UiTexts {
     section_budget: "预算上限（美元/会话）",
     ph_budget: "如 0.50（0 = 不限制）",
     btn_save_budget: "保存预算",
+    usage_balance: "API 余额与额度",
+    usage_provider: "提供商",
+    usage_refresh_quota: "刷新额度",
+    usage_auto: "每 15 分钟刷新",
+    usage_subscription: "订阅额度",
+    usage_open_chatgpt: "在 ChatGPT 中查看额度",
+    usage_local: "Pi-Harness 本地用量",
+    usage_range: "最近 7 天",
+    usage_refresh: "刷新",
+    usage_clear: "清理用量历史",
+    usage_provider_filter: "供应商或账户",
+    usage_model_filter: "模型",
+    usage_retained: "范围内保留的运行记录 {count} 条，其中 {legacy} 条缺少请求明细。",
+    usage_trend: "每日用量和估算成本",
+    usage_by_provider: "按供应商和账户",
+    usage_by_model: "按模型",
+    metric_requests: "已记录请求",
+    metric_succeeded: "成功",
+    metric_failed: "失败",
+    metric_aborted: "已中断",
+    metric_tokens: "Token",
+    metric_input: "输入",
+    metric_output: "输出",
+    metric_cache_read: "缓存读取",
+    metric_cache_write: "缓存写入",
+    metric_cost: "估算成本",
     msg_budget_saved: "预算已保存",
     msg_ai_saved: "已写入内核设置",
     msg_reloaded_native: "已从内核重新加载",
@@ -1332,6 +1468,8 @@ const ZH: UiTexts = UiTexts {
 
 const EN: UiTexts = UiTexts {
     language: "en",
+    nav_home: "Home",
+    nav_image: "Images",
     nav_sessions: "Sessions",
     nav_files: "Files",
     nav_git: "Git",
@@ -1360,7 +1498,17 @@ const EN: UiTexts = UiTexts {
     msg_no_prompts: "No instruction templates yet — click “New instruction” to add one.",
     msg_no_agents: "No subagent definitions yet — click “New subagent” to add one.",
     hint_no_sessions: "Just send a message to start one — no need to open a project.",
+    msg_empty_chat: "No messages yet",
+    hint_empty_chat: "Once a model is configured, send a prompt straight to Pi Coding Agent.",
+    btn_search: "Search",
+    btn_import_project: "Import project",
+    btn_more: "More",
+    label_permission: "Permission mode",
+    label_network: "Network",
     hint_keys: "Enter to send · ⌘+Enter to queue · Shift+Enter newline · Esc to stop",
+    hint_kernel: "Current kernel",
+    btn_sound_on: "Enable completion sound",
+    btn_sound_off: "Disable completion sound",
     th_name: "Name",
     th_protocol: "Protocol",
     th_models: "Models",
@@ -1435,8 +1583,8 @@ const EN: UiTexts = UiTexts {
     themes_sub: "Pick the accent hue of the interface",
     label_accent: "Accent color",
     themes_hint: "Applies immediately and persists",
-    themes_packs: "Theme packs",
-    menu_order_sub: "Choose which rail entries are shown",
+    themes_packs: "Component colors",
+    menu_order_sub: "Reorder entries in the More menu",
     opt_full_access: "Full access",
     opt_agent_mode: "Agent",
     label_waterfall_run: "Pick a run",
@@ -1468,10 +1616,21 @@ const EN: UiTexts = UiTexts {
     label_reserve_tokens: "Reserve tokens",
     label_retry: "Auto-retry transient errors",
     label_theme: "Theme",
+    label_skin: "Skin",
     label_thinking_level: "Default thinking level",
     opt_all_tools: "All",
     page_git: "Git",
     page_settings_agents: "Subagents",
+    page_settings_agents_sub: "Create specialized assistants and run tasks with them.",
+    btn_new_subagent: "New subagent",
+    btn_reload_agents: "Reload",
+    agent_search_ph: "Search subagents…",
+    agent_empty: "No subagent definitions yet — click “New subagent” to add one.",
+    agent_inherit_model: "Use conversation default",
+    agent_shared_ws: "Shared project",
+    agent_isolated_ws: "Separate worktree",
+    btn_run_task: "Run task",
+    btn_open_workspace: "Open workspace",
     page_settings_prompts: "Instructions",
     page_settings_workspace: "Workspace",
     section_diff: "Diff",
@@ -1480,6 +1639,23 @@ const EN: UiTexts = UiTexts {
     settings_prefs: "Preferences",
     settings_workspace: "Workspace",
     shortcuts_custom_hint: "Click a key cap, then press the new combo; Esc cancels, Backspace clears.",
+    theme_soft_dark: "Soft dark",
+    theme_pink: "Pink",
+    theme_purple: "Purple",
+    theme_green: "Green",
+    theme_blue: "Blue",
+    theme_orange: "Orange",
+    theme_red: "Red",
+    theme_cyan: "Cyan",
+    theme_macos27_light: "macOS27 light",
+    theme_macos27: "macOS27 dark",
+    skin_none: "No skin",
+    skin_none_hint: "Disable skin background and character display",
+    skin_import: "Import skin",
+    skin_create_project: "Create skin project",
+    skin_hint: "Supports external declarative projects; hand to Codex or Pi to generate.",
+    skin_christmas: "Gufeng",
+    skin_christmas_hint: "Ink-wash landscape with gold and cinnabar",
     theme_dark: "Dark",
     theme_light: "Light",
     toggle_off: "Off",
@@ -1506,7 +1682,7 @@ const EN: UiTexts = UiTexts {
     pet_banner: "The pet is remembered, but its resource pack is not installed. Open the market to get it.",
     pet_packs: "Pet packs",
     pet_empty: "No pet pack installed yet. A pack is a folder with pet.toml and sheet.png.",
-    msg_theme_count: "{e} theme packs",
+    msg_theme_count: "{e} component colors",
     msg_theme_failed: "Theme operation failed: {e}",
     msg_theme_imported: "Imported theme {e}",
     msg_theme_removed: "Deleted theme {e}",
@@ -1528,6 +1704,7 @@ const EN: UiTexts = UiTexts {
     market_sub: "Install themes and desktop pets from the catalog",
     market_tab_themes: "Themes",
     market_tab_installed: "Installed",
+    market_tab_skin: "Skins",
     market_search_ph: "Search packs",
     market_loading: "Pack catalog is unavailable right now; refresh later.",
     market_root: "Catalog folder",
@@ -1773,6 +1950,7 @@ const EN: UiTexts = UiTexts {
     models_catalog_unsupported: "This kernel does not expose a model catalog (Pi only).",
     th_provider: "Provider",
     th_model: "Model",
+    th_model_id: "Model ID",
     th_capabilities: "Capabilities",
     th_context: "Context",
     th_visible: "Visible",
@@ -1816,6 +1994,32 @@ const EN: UiTexts = UiTexts {
     section_budget: "Budget (USD per session)",
     ph_budget: "e.g. 0.50 (0 = no limit)",
     btn_save_budget: "Save budget",
+    usage_balance: "API balance and limits",
+    usage_provider: "Provider",
+    usage_refresh_quota: "Refresh quota",
+    usage_auto: "Refresh every 15 minutes",
+    usage_subscription: "Subscription quota",
+    usage_open_chatgpt: "View quota in ChatGPT",
+    usage_local: "Pi-Harness usage",
+    usage_range: "Last 7 days",
+    usage_refresh: "Refresh",
+    usage_clear: "Clear usage history",
+    usage_provider_filter: "Provider or account",
+    usage_model_filter: "Model",
+    usage_retained: "Retained runs in range · {count}. Runs without request details · {legacy}.",
+    usage_trend: "Daily usage and estimated cost",
+    usage_by_provider: "By provider and account",
+    usage_by_model: "By model",
+    metric_requests: "Recorded requests",
+    metric_succeeded: "Succeeded",
+    metric_failed: "Failed",
+    metric_aborted: "Aborted",
+    metric_tokens: "Tokens",
+    metric_input: "Input",
+    metric_output: "Output",
+    metric_cache_read: "Cache read",
+    metric_cache_write: "Cache write",
+    metric_cost: "Estimated cost",
     msg_budget_saved: "Budget saved",
     msg_ai_saved: "Written to kernel settings",
     msg_reloaded_native: "Reloaded from kernel",
@@ -2003,6 +2207,8 @@ pub fn texts_for(language: &str) -> UiTexts {
 /// Pushes the active language into the Slint `Texts` global.
 pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
+    global.set_nav_home(t.nav_home.into());
+    global.set_nav_image(t.nav_image.into());
     global.set_nav_sessions(t.nav_sessions.into());
     global.set_nav_console(t.nav_console.into());
     global.set_page_console(t.page_console.into());
@@ -2013,8 +2219,18 @@ pub fn apply_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_side_workspace(t.side_workspace.into());
     global.set_side_tools(t.side_tools.into());
     global.set_msg_no_sessions(t.msg_no_sessions.into());
+    global.set_msg_empty_chat(t.msg_empty_chat.into());
+    global.set_hint_empty_chat(t.hint_empty_chat.into());
+    global.set_btn_search(t.btn_search.into());
+    global.set_btn_import_project(t.btn_import_project.into());
+    global.set_btn_more(t.btn_more.into());
+    global.set_label_permission(t.label_permission.into());
+    global.set_label_network(t.label_network.into());
     global.set_hint_no_sessions(t.hint_no_sessions.into());
     global.set_hint_keys(t.hint_keys.into());
+    global.set_hint_kernel(t.hint_kernel.into());
+    global.set_btn_sound_on(t.btn_sound_on.into());
+    global.set_btn_sound_off(t.btn_sound_off.into());
     global.set_th_name(t.th_name.into());
     global.set_th_protocol(t.th_protocol.into());
     global.set_th_models(t.th_models.into());
@@ -2128,6 +2344,32 @@ fn apply_git_settings_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_section_budget(t.section_budget.into());
     global.set_ph_budget(t.ph_budget.into());
     global.set_btn_save_budget(t.btn_save_budget.into());
+    global.set_usage_balance(t.usage_balance.into());
+    global.set_usage_provider(t.usage_provider.into());
+    global.set_usage_refresh_quota(t.usage_refresh_quota.into());
+    global.set_usage_auto(t.usage_auto.into());
+    global.set_usage_subscription(t.usage_subscription.into());
+    global.set_usage_open_chatgpt(t.usage_open_chatgpt.into());
+    global.set_usage_local(t.usage_local.into());
+    global.set_usage_range(t.usage_range.into());
+    global.set_usage_refresh(t.usage_refresh.into());
+    global.set_usage_clear(t.usage_clear.into());
+    global.set_usage_provider_filter(t.usage_provider_filter.into());
+    global.set_usage_model_filter(t.usage_model_filter.into());
+    global.set_usage_retained(t.usage_retained.into());
+    global.set_usage_trend(t.usage_trend.into());
+    global.set_usage_by_provider(t.usage_by_provider.into());
+    global.set_usage_by_model(t.usage_by_model.into());
+    global.set_metric_requests(t.metric_requests.into());
+    global.set_metric_succeeded(t.metric_succeeded.into());
+    global.set_metric_failed(t.metric_failed.into());
+    global.set_metric_aborted(t.metric_aborted.into());
+    global.set_metric_tokens(t.metric_tokens.into());
+    global.set_metric_input(t.metric_input.into());
+    global.set_metric_output(t.metric_output.into());
+    global.set_metric_cache_read(t.metric_cache_read.into());
+    global.set_metric_cache_write(t.metric_cache_write.into());
+    global.set_metric_cost(t.metric_cost.into());
     global.set_section_changes(t.section_changes.into());
     global.set_section_history(t.section_history.into());
     global.set_section_kernel(t.section_kernel.into());
@@ -2265,6 +2507,7 @@ fn apply_missing_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_market_search_ph(t.market_search_ph.into());
     global.set_market_sub(t.market_sub.into());
     global.set_market_tab_installed(t.market_tab_installed.into());
+    global.set_market_tab_skin(t.market_tab_skin.into());
     global.set_market_tab_themes(t.market_tab_themes.into());
     global.set_msg_coming_soon(t.msg_coming_soon.into());
     global.set_pet_banner(t.pet_banner.into());
@@ -2298,10 +2541,21 @@ fn apply_missing_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_label_reserve_tokens(t.label_reserve_tokens.into());
     global.set_label_retry(t.label_retry.into());
     global.set_label_theme(t.label_theme.into());
+    global.set_label_skin(t.label_skin.into());
     global.set_label_thinking_level(t.label_thinking_level.into());
     global.set_opt_all_tools(t.opt_all_tools.into());
     global.set_page_git(t.page_git.into());
     global.set_page_settings_agents(t.page_settings_agents.into());
+    global.set_page_settings_agents_sub(t.page_settings_agents_sub.into());
+    global.set_btn_new_subagent(t.btn_new_subagent.into());
+    global.set_btn_reload_agents(t.btn_reload_agents.into());
+    global.set_agent_search_ph(t.agent_search_ph.into());
+    global.set_agent_empty(t.agent_empty.into());
+    global.set_agent_inherit_model(t.agent_inherit_model.into());
+    global.set_agent_shared_ws(t.agent_shared_ws.into());
+    global.set_agent_isolated_ws(t.agent_isolated_ws.into());
+    global.set_btn_run_task(t.btn_run_task.into());
+    global.set_btn_open_workspace(t.btn_open_workspace.into());
     global.set_page_settings_prompts(t.page_settings_prompts.into());
     global.set_page_settings_workspace(t.page_settings_workspace.into());
     global.set_section_diff(t.section_diff.into());
@@ -2310,6 +2564,23 @@ fn apply_missing_texts(app: &crate::AppWindow, t: &UiTexts) {
     global.set_settings_prefs(t.settings_prefs.into());
     global.set_settings_workspace(t.settings_workspace.into());
     global.set_shortcuts_custom_hint(t.shortcuts_custom_hint.into());
+    global.set_theme_soft_dark(t.theme_soft_dark.into());
+    global.set_theme_pink(t.theme_pink.into());
+    global.set_theme_purple(t.theme_purple.into());
+    global.set_theme_green(t.theme_green.into());
+    global.set_theme_blue(t.theme_blue.into());
+    global.set_theme_orange(t.theme_orange.into());
+    global.set_theme_red(t.theme_red.into());
+    global.set_theme_cyan(t.theme_cyan.into());
+    global.set_theme_macos27_light(t.theme_macos27_light.into());
+    global.set_theme_macos27(t.theme_macos27.into());
+    global.set_skin_none(t.skin_none.into());
+    global.set_skin_none_hint(t.skin_none_hint.into());
+    global.set_skin_import(t.skin_import.into());
+    global.set_skin_create_project(t.skin_create_project.into());
+    global.set_skin_hint(t.skin_hint.into());
+    global.set_skin_christmas(t.skin_christmas.into());
+    global.set_skin_christmas_hint(t.skin_christmas_hint.into());
     global.set_theme_dark(t.theme_dark.into());
     global.set_theme_light(t.theme_light.into());
     global.set_toggle_off(t.toggle_off.into());
@@ -2324,6 +2595,7 @@ fn apply_models_texts(app: &crate::AppWindow, t: &UiTexts) {
     let global = app.global::<crate::Texts>();
     global.set_th_provider(t.th_provider.into());
     global.set_th_model(t.th_model.into());
+    global.set_th_model_id(t.th_model_id.into());
     global.set_th_capabilities(t.th_capabilities.into());
     global.set_th_context(t.th_context.into());
     global.set_th_visible(t.th_visible.into());

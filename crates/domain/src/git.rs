@@ -24,4 +24,8 @@ pub struct CommitInfo {
     pub summary: String,
     pub author: String,
     pub date: String,
+    /// Parent commit hashes (first is the main-line parent), for graph layout.
+    pub parents: Vec<String>,
+    /// Decoration refs, e.g. `["HEAD -> main", "tag: v0.1.0"]`.
+    pub refs: Vec<String>,
 }

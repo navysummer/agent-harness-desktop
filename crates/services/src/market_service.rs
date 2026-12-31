@@ -69,8 +69,18 @@ impl MarketService {
             item.installed = match item.kind {
                 MarketKind::Theme => installed_themes.contains(&item.id),
                 MarketKind::Pet => installed_pets.contains(&item.id),
+                MarketKind::Skin => true,
             };
         }
+        items.extend(ah_domain::builtin_skins().into_iter().map(|s| MarketItem {
+            kind: MarketKind::Skin,
+            id: s.id,
+            name: s.name,
+            author: "内置".to_owned(),
+            description: s.description,
+            dir: PathBuf::new(),
+            installed: true,
+        }));
         items
     }
 
@@ -101,6 +111,15 @@ impl MarketService {
             dir: pack.dir,
             installed: true,
         }));
+        items.extend(ah_domain::builtin_skins().into_iter().map(|s| MarketItem {
+            kind: MarketKind::Skin,
+            id: s.id,
+            name: s.name,
+            author: "内置".to_owned(),
+            description: s.description,
+            dir: PathBuf::new(),
+            installed: true,
+        }));
         items.sort_by(|a, b| {
             let kind = |kind: MarketKind| u8::from(kind == MarketKind::Pet);
             kind(a.kind)
@@ -116,6 +135,7 @@ impl MarketService {
         match kind {
             MarketKind::Theme => self.themes.remove(id).map(|()| id.to_owned()),
             MarketKind::Pet => self.pets.remove(id).map(|()| id.to_owned()),
+            MarketKind::Skin => Ok(id.to_owned()),
         }
     }
 
@@ -127,6 +147,7 @@ impl MarketService {
                 .pets
                 .import_dir(&item.dir)
                 .map(|pack| pack.manifest.name),
+            MarketKind::Skin => Ok(item.name.clone()),
         }
     }
 }

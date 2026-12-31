@@ -20,8 +20,14 @@ struct Settings {
     budget_usd: f64,
     #[serde(default)]
     my_name: String,
-    #[serde(default)]
+    #[serde(default = "default_accent_index")]
     accent_index: u32,
+    #[serde(default = "default_theme")]
+    theme: String,
+    #[serde(default = "default_skin")]
+    skin_id: String,
+    #[serde(default = "default_contrast")]
+    contrast: u8,
     #[serde(default = "default_true")]
     nav_show_console: bool,
     #[serde(default = "default_true")]
@@ -88,8 +94,30 @@ fn default_voice_protocol() -> String {
     "Realtime GA".to_owned()
 }
 
+/// Sentinel for `accent_index`: follow the active theme mode's own accent
+/// instead of one of the palette swatches.
+pub const FOLLOW_THEME: u32 = 255;
+
+fn default_accent_index() -> u32 {
+    FOLLOW_THEME
+}
+
 fn default_true() -> bool {
     true
+}
+
+/// The active app theme (pi-harness `APP_THEMES`); `dark` is the default.
+fn default_theme() -> String {
+    "dark".to_owned()
+}
+
+/// 对比度（0-100）默认 50（电视对比度中间值）。
+fn default_contrast() -> u8 {
+    50
+}
+
+fn default_skin() -> String {
+    "none".to_owned()
 }
 
 fn default_tools_preset() -> String {
@@ -99,12 +127,15 @@ fn default_tools_preset() -> String {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            language: String::new(),
+            language: "zh".to_owned(),
             tools_allowlist: String::new(),
             remote_roots: String::new(),
             budget_usd: 0.0,
-            my_name: String::new(),
-            accent_index: 0,
+            my_name: "navysummer".to_owned(),
+            accent_index: FOLLOW_THEME,
+            theme: "dark".to_owned(),
+            skin_id: "none".to_owned(),
+            contrast: default_contrast(),
             nav_show_console: true,
             nav_show_models: true,
             nav_show_prompts: true,
@@ -115,8 +146,8 @@ impl Default for Settings {
             glow_app: false,
             glow_screen: false,
             glow_input: false,
-            assistant_name: String::new(),
-            dark_theme: false,
+            assistant_name: "AI".to_owned(),
+            dark_theme: true,
             voice_enabled: false,
             voice_service: default_voice_service(),
             voice_account: String::new(),
@@ -233,6 +264,36 @@ impl UiSettingsStore for TomlSettingsStore {
         self.write(&settings)
     }
 
+    fn theme(&self) -> String {
+        self.read().theme
+    }
+
+    fn set_theme(&self, theme: &str) -> Result<()> {
+        let mut settings = self.read();
+        settings.theme = theme.trim().to_owned();
+        self.write(&settings)
+    }
+
+    fn skin_id(&self) -> String {
+        self.read().skin_id
+    }
+
+    fn set_skin_id(&self, id: &str) -> Result<()> {
+        let mut settings = self.read();
+        settings.skin_id = id.trim().to_owned();
+        self.write(&settings)
+    }
+
+    fn contrast(&self) -> u8 {
+        self.read().contrast
+    }
+
+    fn set_contrast(&self, value: u8) -> Result<()> {
+        let mut settings = self.read();
+        settings.contrast = value.clamp(0, 100);
+        self.write(&settings)
+    }
+
     fn nav_show_console(&self) -> bool {
         self.read().nav_show_console
     }
@@ -335,7 +396,7 @@ impl UiSettingsStore for TomlSettingsStore {
     fn assistant_name(&self) -> String {
         let name = self.read().assistant_name;
         if name.is_empty() {
-            "Pi".to_owned()
+            "AI".to_owned()
         } else {
             name
         }

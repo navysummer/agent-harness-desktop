@@ -28,7 +28,7 @@ pub use kernel::{
     FileChangeKind, ImageAttachment, KernelDetection, KernelEvent, KernelId, KernelState,
     ModelInfo, ModelSpec, SessionSummary, TranscriptEntry,
 };
-pub use market::{MarketItem, MarketKind};
+pub use market::{builtin_skins, MarketItem, MarketKind, SkinScene, SkinTheme, VisualSkin};
 pub use mcp::{McpScope, McpServer, ScannedMcp};
 pub use orchestration::{
     MergeOutcome, MergeStatus, OrchestrationPlan, OrchestrationTask, PlanRunRecord, PlanStatus,

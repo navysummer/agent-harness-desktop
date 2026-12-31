@@ -19,7 +19,7 @@ ah-kernel-generic.workspace = true
 ah-remote-server.workspace = true
 ah-ports.workspace = true
 ah-services.workspace = true
-slint.workspace = true
+slint = { workspace = true, features = ["unstable-winit-030"] }
 serde_json.workspace = true
 syntect.workspace = true
 rfd.workspace = true
@@ -37,8 +37,15 @@ tray-icon = "0.26"
 # Versions are pinned to what the tree already uses, so no extra C deps.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
-objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSWindow", "NSResponder"] }
+objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSWindow", "NSResponder", "NSBitmapImageRep", "NSImage", "NSGraphics"] }
 objc2-foundation = { version = "0.2", features = ["NSString", "NSArray"] }
+
+# Windows desktop-shortcut icon rewrite (设置 → 通用 → 应用图标). Only built
+# on Windows; `windows` for the IShellLinkW COM rewrite, `image` to emit the
+# per-variant `.ico` that a shortcut can point at.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation"] }
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 
 
 [build-dependencies]

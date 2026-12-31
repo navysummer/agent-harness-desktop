@@ -16,6 +16,7 @@
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod imp {
+    use std::cell::RefCell;
     use slint::ComponentHandle;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconEvent};
@@ -28,6 +29,14 @@ mod imp {
     pub(super) const TEMPLATE_RGBA: &[u8] =
         include_bytes!("../../../assets/icons/tray-template-22.rgba");
 
+    // The tray lives on the creating (main) thread; Slint's UI callbacks also
+    // run there, so `set_icon` can restyle it when the user picks a different
+    // app icon (设置 → 通用 → 应用图标). `TrayIcon` is `Rc`-backed on macOS,
+    // hence not `Send` — a `thread_local` is the only safe home.
+    thread_local! {
+        static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
+    }
+
     /// Keeps the tray icon alive for the whole process lifetime.
     pub struct Tray {
         _icon: TrayIcon,
@@ -35,7 +44,7 @@ mod imp {
 
     /// Installs the tray icon; `None` when the platform refuses (missing
     /// permissions, no notification area, …) — the app keeps working.
-    pub fn install(app: &crate::AppWindow, show_label: &str, quit_label: &str) -> Option<Tray> {
+    pub fn install(app: &crate::AppWindow, show_label: &str, quit_label: &str) -> Option<()> {
         let menu = Menu::new();
         let show = MenuItem::new(show_label, true, None);
         let quit = MenuItem::new(quit_label, true, None);
@@ -92,7 +101,27 @@ mod imp {
         }));
 
         tracing::info!("system tray installed");
-        Some(Tray { _icon: tray })
+        TRAY.with(|t| *t.borrow_mut() = Some(Tray { _icon: tray }));
+        Some(())
+    }
+
+    /// Restyles the tray icon for the selected app-icon variant
+    /// (设置 → 通用 → 应用图标). macOS uses the template glyph; Windows the
+    /// coloured glyph.
+    pub fn set_icon(variant: u8) {
+        TRAY.with(|slot| {
+            let guard = slot.borrow();
+            let Some(tray) = guard.as_ref() else { return };
+            let template = cfg!(target_os = "macos");
+            let rgba = crate::app_icon::rgba(variant, ICON_SIZE, template);
+            if let Ok(icon) = Icon::from_rgba(rgba, ICON_SIZE, ICON_SIZE) {
+                if template {
+                    let _ = tray._icon.set_icon_templated(Some(icon));
+                } else {
+                    let _ = tray._icon.set_icon(Some(icon));
+                }
+            }
+        });
     }
 
     fn reveal(app: &crate::AppWindow) {
@@ -106,13 +135,20 @@ mod imp {
     /// Placeholder so call sites stay platform-independent (see module docs).
     pub struct Tray;
 
-    pub fn install(_app: &crate::AppWindow, _show_label: &str, _quit_label: &str) -> Option<Tray> {
+    pub fn install(
+        _app: &crate::AppWindow,
+        _show_label: &str,
+        _quit_label: &str,
+    ) -> Option<std::sync::Arc<Tray>> {
         tracing::debug!("system tray is not available on this platform");
         None
     }
+
+    /// Linux has no tray; app-icon switching only updates the window icon.
+    pub fn set_icon(_variant: u8) {}
 }
 
-pub use imp::install;
+pub use imp::{install, set_icon};
 
 #[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
 mod tests {

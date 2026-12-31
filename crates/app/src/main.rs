@@ -2,10 +2,13 @@
 //! (architecture.md §2, rule 1). Everything below this file works against
 //! traits.
 
+mod app_icon;
 mod chat;
 mod highlight;
 mod pet_window;
 mod platform;
+mod screen_overlay;
+mod skin;
 mod sound;
 mod state;
 mod text;
@@ -186,11 +189,14 @@ fn main() {
     ));
 
     let app = AppWindow::new().expect("failed to create main window");
+    // Transparent click-through screen-glow overlay (设置 → 通用 → 屏幕光圈).
+    // Installed before `wire` so the initial `glow-screen` state can show it.
+    screen_overlay::install(&app);
     wiring::wire(&app, &app_state);
     // macOS requires the status item on the main thread before the run loop
     // starts; the handle stays alive for the whole process (ADR-0011).
     let texts = app_state.text();
-    let _tray = tray::install(&app, texts.tray_show, texts.tray_quit);
+    let _ = tray::install(&app, texts.tray_show, texts.tray_quit);
     app.run().expect("Slint event loop exited unexpectedly");
 }
 

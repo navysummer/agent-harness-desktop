@@ -8,6 +8,18 @@ use ah_domain::{CommitInfo, Error, GitChange, Result};
 use ah_ports::GitRunner;
 use tracing::instrument;
 
+/// Formats an ISO-8601 author date (`2026-12-30T…`) as `YY/MM/DD`, matching
+/// the pi-harness commit-graph date column.
+fn format_short_date(iso: &str) -> String {
+    let date_part = iso.split('T').next().unwrap_or(iso);
+    let mut it = date_part.split('-');
+    let y = it.next().unwrap_or("");
+    let m = it.next().unwrap_or("");
+    let d = it.next().unwrap_or("");
+    let yy = y.get(2..).unwrap_or(y);
+    format!("{yy}/{m}/{d}")
+}
+
 pub struct GitCli;
 
 impl GitCli {
@@ -69,19 +81,43 @@ impl GitRunner for GitCli {
     #[instrument(skip(self), name = "git.log")]
     fn log(&self, repo: &Path, limit: usize) -> Result<Vec<CommitInfo>> {
         let limit = limit.to_string();
+        // Mirrors pi-harness git-service log format: hash | parents | author
+        // | email | iso-date | decorations | subject, records split by \x1e.
         let out = Self::run(
             repo,
-            &["log", "--pretty=%h%x1f%s%x1f%an%x1f%cs", "-n", &limit],
+            &[
+                "log",
+                "--all",
+                "--topo-order",
+                "--decorate=short",
+                "--max-count",
+                &limit,
+                "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e",
+            ],
         )?;
         Ok(out
-            .lines()
-            .filter_map(|line| {
-                let mut parts = line.split('\u{1f}');
+            .split('\u{1e}')
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .filter_map(|record| {
+                let mut parts = record.split('\u{1f}');
+                let hash = parts.next()?;
+                if hash.is_empty() {
+                    return None;
+                }
+                let parents = parts.next().unwrap_or_default();
+                let author = parts.next().unwrap_or_default();
+                let _email = parts.next().unwrap_or_default();
+                let iso_date = parts.next().unwrap_or_default();
+                let refs = parts.next().unwrap_or_default();
+                let summary = parts.next().unwrap_or_default();
                 Some(CommitInfo {
-                    hash: parts.next()?.to_owned(),
-                    summary: parts.next().unwrap_or_default().to_owned(),
-                    author: parts.next().unwrap_or_default().to_owned(),
-                    date: parts.next().unwrap_or_default().to_owned(),
+                    hash: hash.to_owned(),
+                    summary: summary.to_owned(),
+                    author: author.to_owned(),
+                    date: format_short_date(iso_date),
+                    parents: parents.split(' ').filter(|p| !p.is_empty()).map(str::to_owned).collect(),
+                    refs: refs.split(',').map(str::trim).filter(|r| !r.is_empty()).map(str::to_owned).collect(),
                 })
             })
             .collect())
